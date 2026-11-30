@@ -16,6 +16,9 @@ export interface PipelineDeps {
   usdRate: UsdRate;
   saveCar: (car: NewCar) => Promise<void>;
   emit: (event: SseEvent) => void;
+  // Save of each dedupe key claimed so far in this search (in progress or done),
+  // shared by every site so the same car is saved once
+  dedupeClaims?: Map<string, Promise<void>>;
 }
 
 export type PipelineResult =
@@ -40,7 +43,38 @@ async function saveIfMatches(
   const priceUsd = await priceInUsd(listing.price_original, listing.currency_original, deps.toUsd);
   const facts = { ...listing, priceUsd };
   if (!matchesFilters(facts, filters)) return false;
-  await deps.saveCar({
+
+  const key = listing.dedupe_key;
+  const claims = deps.dedupeClaims;
+  if (key === undefined || claims === undefined) {
+    await deps.saveCar(toNewCar(listing, priceUsd));
+    return true;
+  }
+
+  // Sites run in parallel. A site that finds the key claimed waits for that save:
+  // if it worked the car is already saved, if it failed this site tries to save it.
+  for (let pending = claims.get(key); pending !== undefined; pending = claims.get(key)) {
+    try {
+      await pending;
+      return false;
+    } catch {
+      if (claims.get(key) === pending) claims.delete(key);
+    }
+  }
+  // No `await` between the check above and the claim below
+  const save = deps.saveCar(toNewCar(listing, priceUsd));
+  claims.set(key, save);
+  try {
+    await save;
+  } catch (err) {
+    if (claims.get(key) === save) claims.delete(key);
+    throw err;
+  }
+  return true;
+}
+
+function toNewCar(listing: ListingDetails, priceUsd: number | null): NewCar {
+  return {
     name: listing.name ?? listing.model ?? "Unknown",
     model: listing.model,
     year: listing.year,
@@ -52,8 +86,7 @@ async function saveIfMatches(
     color: listing.color,
     characteristics: listing.characteristics,
     link: listing.link,
-  });
-  return true;
+  };
 }
 
 // The search filters in the site's currency. Min rounds down and max rounds up,
