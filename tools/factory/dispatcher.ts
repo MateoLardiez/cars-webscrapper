@@ -423,7 +423,7 @@ function worktreeOf(repoRoot: string, task: Task): string {
   return join(worktreesDirOf(repoRoot), `CW-${task.number}`);
 }
 
-function planAgentRun(task: Task, repoRoot: string, prUrl: string | null): AgentRun {
+function planAgentRun(task: Task, repoRoot: string, prUrl: string | null, model: string): AgentRun {
   const branch = `agent/CW-${task.number}-${slugify(task.title)}`;
   const worktree = worktreeOf(repoRoot, task);
   const areas = task.labels.filter(isArea);
@@ -454,6 +454,8 @@ function planAgentRun(task: Task, repoRoot: string, prUrl: string | null): Agent
     prompt,
     "--output-format",
     "json",
+    "--model",
+    model, // explicit, so the agent does not inherit the model of the user's own settings
     "--permission-mode",
     "dontAsk",
     "--add-dir",
@@ -762,7 +764,8 @@ async function settleOpenPrs(apiKey: string, repoRoot: string, tasks: Task[], dr
 }
 
 /** One poll: settle open PRs, then launch agents for the free slots. Launched agents run in the background. */
-async function poll(apiKey: string, dryRun: boolean, maxAgents: number): Promise<void> {
+async function poll(apiKey: string, options: Options): Promise<void> {
+  const { dryRun, maxAgents, model } = options;
   const repoRoot = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
   const [tasks, blocks] = await Promise.all([fetchAllTasks(apiKey), fetchBlocks(apiKey)]);
   const now = new Date().toISOString();
@@ -788,7 +791,7 @@ async function poll(apiKey: string, dryRun: boolean, maxAgents: number): Promise
   for (const { kind, task } of plan.picks) {
     if (stopping) return;
     const existingPr = kind === "review" ? (needsFix.get(task.id) ?? null) : null;
-    const agentRun = planAgentRun(task, repoRoot, existingPr?.url ?? null);
+    const agentRun = planAgentRun(task, repoRoot, existingPr?.url ?? null, model);
     const what = kind === "review" ? `retomar el PR #${existingPr?.number}` : "implementar";
     if (dryRun) {
       console.log(`${now} [dry-run] lanzaría el agente para ${what}: ${describe(task)}`);
@@ -850,6 +853,8 @@ interface Options {
   intervalSeconds: number | null;
   dryRun: boolean;
   maxAgents: number;
+  /** Claude model alias or id for the agents (`claude --model`). */
+  model: string;
 }
 
 function parseOptions(): Options {
@@ -858,21 +863,24 @@ function parseOptions(): Options {
       interval: { type: "string" },
       "dry-run": { type: "boolean", default: false },
       "max-agents": { type: "string", default: "1" },
+      model: { type: "string", default: "sonnet" },
     },
   });
   const dryRun = values["dry-run"];
   const maxAgents = Number(values["max-agents"]);
   if (!Number.isInteger(maxAgents) || maxAgents < 1) throw new Error("--max-agents must be a positive integer");
-  if (values.interval === undefined) return { intervalSeconds: null, dryRun, maxAgents };
+  const model = values.model;
+  if (values.interval === undefined) return { intervalSeconds: null, dryRun, maxAgents, model };
   const seconds = Number(values.interval);
   if (!Number.isInteger(seconds) || seconds < 10) {
     throw new Error("--interval must be an integer of at least 10 seconds");
   }
-  return { intervalSeconds: seconds, dryRun, maxAgents };
+  return { intervalSeconds: seconds, dryRun, maxAgents, model };
 }
 
 async function main(): Promise<void> {
-  const { intervalSeconds, dryRun, maxAgents } = parseOptions();
+  const options = parseOptions();
+  const { intervalSeconds, maxAgents, model } = options;
   const apiKey = readSecret(ENV_FILE, "KANEO_API_KEY");
   childEnv = factoryEnv(process.env, readSecret(GITHUB_ENV_FILE, "GH_TOKEN"));
   process.on("SIGINT", onStopSignal);
@@ -880,18 +888,18 @@ async function main(): Promise<void> {
 
   if (intervalSeconds === null) {
     // One-shot: fill the slots once and wait for those agents to finish.
-    await poll(apiKey, dryRun, maxAgents);
+    await poll(apiKey, options);
     await Promise.all(inFlight.values());
     return;
   }
 
   console.log(
-    `Polling cada ${intervalSeconds}s, hasta ${maxAgents} agente(s) a la vez ` +
+    `Polling cada ${intervalSeconds}s, hasta ${maxAgents} agente(s) a la vez con ${model} ` +
       "(Ctrl+C: termina lo que está en curso y cierra; dos veces: corta ya)",
   );
   while (!stopping) {
     try {
-      await poll(apiKey, dryRun, maxAgents);
+      await poll(apiKey, options);
     } catch (error) {
       // In loop mode a failed poll (e.g. Kaneo restarting) should not kill the process.
       console.error(`${new Date().toISOString()} error:`, error instanceof Error ? error.message : error);

@@ -131,6 +131,7 @@ npx tsx tools/factory/dispatcher.ts --dry-run       # show the task and the agen
 npx tsx tools/factory/dispatcher.ts                 # run once: pick one task, run the agent, exit
 npx tsx tools/factory/dispatcher.ts --interval 600  # loop: when a run ends, fill its slot at once; when idle, check again every 600 s (Ctrl+C to stop)
 npx tsx tools/factory/dispatcher.ts --interval 600 --max-agents 3  # up to 3 agents in parallel
+npx tsx tools/factory/dispatcher.ts --model opus     # agents use Sonnet by default; pick another model for a run
 ```
 
 To stop it safely, press **Ctrl+C once**: it takes no new task, lets the running agent finish (review and merge included) and then exits. A second Ctrl+C stops everything at once. `kill` (SIGTERM) behaves like the first Ctrl+C.

@@ -36,7 +36,7 @@ Product management (tasks, projects, labels) lives in Kaneo, reachable through t
 
 `tools/factory/dispatcher.ts` picks the next Kaneo task in `to-do` with the `agent-task` label (skipping tasks blocked by unfinished ones) and launches a headless agent (`claude -p`, prompt in `tools/factory/agent-prompt.md`). That agent owns the task end to end: it moves it in Kaneo, works in its own worktree (`../cars-webscrapper-worktrees/CW-N`, branch `agent/CW-N-<slug>`), and **is allowed to commit, push its branch and open a PR**. It never pushes to `main`.
 
-- Run: `npx tsx tools/factory/dispatcher.ts` (once), `--interval <seconds>` (loop), `--max-agents <n>` (parallel agents, default 1), `--dry-run` (print only). Ctrl+C once lets running agents finish, twice kills them.
+- Run: `npx tsx tools/factory/dispatcher.ts` (once), `--interval <seconds>` (loop), `--max-agents <n>` (parallel agents, default 1), `--model <alias>` (default `sonnet`), `--dry-run` (print only). Ctrl+C once lets running agents finish, twice kills them.
 - Agents get their own Playwright MCP server (`mcp__browser`, `--isolated`) so parallel runs do not share a browser profile.
 - The Kaneo REST API key lives in `~/.config/factory/kaneo.env` (`KANEO_API_KEY`), outside the repo.
 - The factory reaches GitHub only through a fine-grained token limited to this repo: `GH_TOKEN` in `~/.config/factory/github.env`. `lib/factoryEnv.ts` builds the env of every child process: no SSH agent or keys, git over HTTPS with `gh auth git-credential`.
