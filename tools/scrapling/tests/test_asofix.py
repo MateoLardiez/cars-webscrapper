@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -47,6 +48,18 @@ def test_cards_come_from_the_api_answer():
     }
     assert cards[1]["brand"] == "Volkswagen"
     assert cards[1]["transmission"] == "Manual"
+
+
+def test_name_keeps_the_site_model_while_model_is_canonical():
+    answer = json.loads(fixture("asofix_list.json"))
+    answer["data"][0].update(brand_name="CITROEN", model_name="C3 AIRCROSS", version="1.2 FEEL")
+    card = SITE.parse_listing_cards(json.dumps(answer), START)[0]
+    assert (card["brand"], card["model"], card["name"]) == ("Citroën", "C3", "Citroën C3 AIRCROSS 1.2 FEEL")
+
+    detail = json.loads(fixture("asofix_detail.json"))
+    detail["data"].update(brand="CITROEN", model="C3 AIRCROSS", version="1.2 FEEL")
+    details = SITE.parse_listing_details(json.dumps(detail), CAR_URL)
+    assert (details["model"], details["name"]) == ("C3", "Citroën C3 AIRCROSS 1.2 FEEL")
 
 
 def test_a_card_priced_in_dollars_has_no_card_price():
@@ -139,25 +152,49 @@ def test_fetch_rejects_other_pages():
         SITE.fetch("https://grupoquijada.com.ar/0km", get=FakeGet("{}"))
 
 
-def test_get_waits_the_crawl_delay_before_each_request(monkeypatch):
-    class Page:
-        status = 200
-        body = b'{"data": []}'
+class FakeSend:
+    """Answers each GET with the next (status, body), or raises it."""
 
-    monkeypatch.setattr(asofix.Fetcher, "get", lambda url, **_kw: Page())
+    def __init__(self, *answers: Any):
+        self.answers = list(answers)
+        self.calls = 0
+
+    def __call__(self, url: str) -> tuple[int, bytes]:
+        self.calls += 1
+        answer = self.answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+OK = (200, b'{"data": []}')
+
+
+def test_get_waits_the_crawl_delay_before_each_request():
     waits: list[float] = []
-    assert asofix._get_once(f"{API}/x", sleep=waits.append) == '{"data": []}'
+    assert asofix._get(f"{API}/x", send=FakeSend(OK), sleep=waits.append) == '{"data": []}'
     assert waits == [asofix.CRAWL_DELAY_SECONDS]
 
 
-def test_get_raises_on_http_error(monkeypatch):
-    class Page:
-        status = 404
-        body = b""
+@pytest.mark.parametrize("first", [(503, b""), (429, b""), ConnectionError("reset")])
+def test_a_transient_failure_is_retried_once(first):
+    send = FakeSend(first, OK)
+    waits: list[float] = []
+    assert asofix._get(f"{API}/x", send=send, sleep=waits.append) == '{"data": []}'
+    assert send.calls == 2
+    assert waits == [asofix.CRAWL_DELAY_SECONDS, asofix.RETRY_DELAY_SECONDS]
 
-    monkeypatch.setattr(asofix.Fetcher, "get", lambda url, **_kw: Page())
+
+def test_a_second_failure_raises():
+    with pytest.raises(RuntimeError, match="HTTP 503"):
+        asofix._get(f"{API}/x", send=FakeSend((503, b""), (503, b"")), sleep=lambda _s: None)
+
+
+def test_a_client_error_is_not_retried():
+    send = FakeSend((404, b""))
     with pytest.raises(RuntimeError, match="HTTP 404"):
-        asofix._get_once(f"{API}/x", sleep=lambda _s: None)
+        asofix._get(f"{API}/x", send=send, sleep=lambda _s: None)
+    assert send.calls == 1
 
 
 def test_only_a_catalog_answer_is_a_results_page():

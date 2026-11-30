@@ -33,6 +33,7 @@ CARD_CURRENCY = "ARS"
 PAGE_SIZE = 100
 # robots.txt of the Asofix sites asks for `Crawl-delay: 1`
 CRAWL_DELAY_SECONDS = 1.0
+RETRY_DELAY_SECONDS = 2.0
 # The sites show a price below this as dollars ("USD 43.900"), whatever the
 # currency the API names, and a price above it as pesos
 USD_PRICE_LIMIT = 1_000_000
@@ -44,14 +45,35 @@ _FILTER_PARAMS = ("min_km", "max_km", "transmission")
 Get = Callable[[str], str]
 
 
-def _get_once(url: str, sleep: Callable[[float], None] = time.sleep) -> str:
-    """The body of a GET of the API. Waits the crawl delay first, so two
-    requests are never closer than that, even from two CLI processes."""
-    sleep(CRAWL_DELAY_SECONDS)
+def _send(url: str) -> tuple[int, bytes | str]:
     page = Fetcher.get(url, impersonate="chrome", stealthy_headers=True)
-    if page.status != 200:
-        raise RuntimeError(f"HTTP {page.status}")
-    body = page.body
+    return page.status, page.body
+
+
+def _is_transient(status: int) -> bool:
+    return status == 0 or status == 429 or status >= 500
+
+
+def _get(
+    url: str,
+    send: Callable[[str], tuple[int, bytes | str]] = _send,
+    sleep: Callable[[float], None] = time.sleep,
+) -> str:
+    """The body of a GET of the API. Waits the crawl delay first: a search asks
+    one site's pages one after the other, so its requests to the site are never
+    closer than that. Two searches running at once do not coordinate.
+    A network error, 429 or 5xx is retried once, so one blip does not lose a
+    page or a car."""
+    sleep(CRAWL_DELAY_SECONDS)
+    try:
+        status, body = send(url)
+    except Exception:
+        status, body = 0, b""
+    if _is_transient(status):
+        sleep(RETRY_DELAY_SECONDS)
+        status, body = send(url)  # a second failure raises to the caller
+    if status != 200:
+        raise RuntimeError(f"HTTP {status}")
     return body.decode("utf-8") if isinstance(body, bytes) else str(body)
 
 
@@ -73,6 +95,12 @@ def _text(value: Any) -> str | None:
 def _display(text: str | None) -> str | None:
     """The API writes labels in upper case ("AUTOMATICO", "NAFTA")."""
     return text.capitalize() if text else None
+
+
+def _name(brand: str | None, raw_model: str | None, version: str | None) -> str | None:
+    """The site's own model wording, not the catalog one: "C3 AIRCROSS" stays,
+    while `model` says "C3"."""
+    return " ".join(p for p in (brand, raw_model, version) if p) or None
 
 
 def price_and_currency(sale_price: Any) -> tuple[int | None, str | None]:
@@ -115,7 +143,7 @@ class AsofixSite:
     def _excluded(self, brand: str | None) -> bool:
         return normalize(brand or "") in {normalize(b) for b in self.excluded_brands}
 
-    def fetch(self, url: str, get: Get = _get_once) -> str:
+    def fetch(self, url: str, get: Get = _get) -> str:
         """The API answer (JSON text) for a car page or a results page URL."""
         car_id = self._car_id(url)
         if car_id is not None:
@@ -174,7 +202,7 @@ class AsofixSite:
             model = canonical_model(brand, raw_model)
             price, currency = price_and_currency((item.get("price") or {}).get("sale_price"))
             cards.append({
-                "name": " ".join(p for p in (brand, model, version) if p) or None,
+                "name": _name(brand, raw_model, version),
                 "brand": brand,
                 "model": model,
                 "link": self._link(item["id"], raw_brand, raw_model, version, year),
@@ -204,7 +232,7 @@ class AsofixSite:
             _text(car.get("SEGMENTO") or car.get("CLASI")),
         ]
         return {
-            "name": " ".join(p for p in (brand, model, version) if p) or None,
+            "name": _name(brand, raw_model, version),
             "brand": brand,
             "model": model,
             "year": year,
