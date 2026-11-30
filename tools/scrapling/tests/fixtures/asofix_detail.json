@@ -1,0 +1,27 @@
+{
+  "data": {
+    "id": "f0017a40-70cc-4b9a-a161-f92fed07cbb8",
+    "car_lot_id": "35f0684d-bfe1-4278-af99-6a5f954ffe71",
+    "version": "1.0 T PREMIERE EDITION EDC L24",
+    "nuevo": false,
+    "estado": "PUBLICADO",
+    "año": 2025,
+    "moneda": "PESO",
+    "kilometros": 30997,
+    "sale_price": 31500000,
+    "published": true,
+    "CLASI": "SUV",
+    "CAJAV": "AUTOMATICO",
+    "COMBU": "NAFTA",
+    "deletedAt": null,
+    "model": "KARDIAN",
+    "brand": "RENAULT",
+    "TRANSMI": "AUTOMATICO",
+    "SEGMENTO": "SUV",
+    "COMBUSTIBLE": "NAFTA",
+    "currency_name": "Peso Argentino",
+    "symbol": "$",
+    "stockColors": [{"id": "415d73ef-c743-4a4a-950c-e5bfbebf5c08", "name": "Naranja negro", "color": null}],
+    "images": []
+  }
+}

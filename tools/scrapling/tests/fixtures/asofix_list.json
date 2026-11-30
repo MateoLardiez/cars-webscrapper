@@ -1,0 +1,69 @@
+{
+  "data": [
+    {
+      "id": "f0017a40-70cc-4b9a-a161-f92fed07cbb8",
+      "car_lot_id": "35f0684d-bfe1-4278-af99-6a5f954ffe71",
+      "car_condition": "used",
+      "brand_name": "RENAULT",
+      "model_name": "KARDIAN",
+      "version": "1.0 T PREMIERE EDITION EDC L24",
+      "year": 2025,
+      "kilometres": 30997,
+      "car_fuel_type": "NAFTA",
+      "car_transmission": "AUTOMATICO",
+      "car_segment": "SUV",
+      "images": [],
+      "stocks": [{"branch_office_name": "Bs As - Casa Centrall", "location_name": "A RECIBIR", "status": "Activo", "best_price": false}],
+      "price": {"sale_price": 31500000, "currency_name": "Peso Argentino", "local_currency_sale_price": 31500000}
+    },
+    {
+      "id": "0b218e99-a7b4-4415-86d2-7f0092e2dbb4",
+      "car_lot_id": "a5bc9f25-007c-4f99-bff6-4149f194c524",
+      "car_condition": "used",
+      "brand_name": "VOLKSWAGEN",
+      "model_name": "SAVEIRO",
+      "version": "1.6 CABEXT PACK HIGH L17",
+      "year": 2016,
+      "kilometres": 142009,
+      "car_fuel_type": "NAFTA",
+      "car_transmission": "MANUAL",
+      "car_segment": "Pick Up Liviana",
+      "images": [],
+      "stocks": [{"branch_office_name": "Buenos Aires", "location_name": "A RECIBIR Cabrera", "status": "Activo", "best_price": false}],
+      "price": {"sale_price": 15200000, "currency_name": "Peso Argentino", "local_currency_sale_price": 15200000}
+    },
+    {
+      "id": "e3ad1219-3eab-4604-8d7e-cbc2993e22a2",
+      "car_lot_id": "e672cac3-7b4a-4fe3-89f6-a5e114820751",
+      "car_condition": "used",
+      "brand_name": "BMW",
+      "model_name": "X3",
+      "version": "30 I XDRIVE XLINE",
+      "year": 2021,
+      "kilometres": 44183,
+      "car_fuel_type": "NAFTA",
+      "car_transmission": "AUTOMATICO",
+      "car_segment": "SUV Plus",
+      "images": [],
+      "stocks": [{"branch_office_name": "Cordoba", "location_name": "CORDOBA", "status": "Activo", "best_price": false}],
+      "price": {"sale_price": 43900, "currency_name": "Peso Argentino", "local_currency_sale_price": 43900}
+    },
+    {
+      "id": "283febc7-7ccb-4a27-9f1f-a14f6b3a62d0",
+      "car_lot_id": "baa613a9-2f6f-4137-bb9c-e7c4822d802b",
+      "car_condition": "used",
+      "brand_name": "BMW MOTORRAD",
+      "model_name": "G310",
+      "version": "GS",
+      "year": 2018,
+      "kilometres": 12000,
+      "car_fuel_type": "NAFTA",
+      "car_transmission": "MANUAL",
+      "car_segment": "On-Off",
+      "images": [],
+      "stocks": [],
+      "price": {"sale_price": 7600, "currency_name": "Dolar BMW", "local_currency_sale_price": 7600}
+    }
+  ],
+  "pagination": {"total": 98, "page": 1, "pages": 25, "perPage": 4, "nextPage": "2", "prevPage": null}
+}
