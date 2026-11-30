@@ -82,9 +82,17 @@ const ALLOWED_TOOLS = [
   // Network access, needed to explore the sites an adapter scrapes (GraphQL needs curl for POST).
   "WebFetch",
   "Bash(curl *)",
-  "mcp__playwright",
+  "mcp__browser",
   "mcp__kaneo",
 ];
+
+/**
+ * The agent's own Playwright server. `--isolated` gives each instance a temporary browser profile,
+ * so agents running in parallel do not fight over the shared one of the user's `playwright` server.
+ */
+const BROWSER_MCP_CONFIG = JSON.stringify({
+  mcpServers: { browser: { command: "npx", args: ["-y", "@playwright/mcp@latest", "--isolated"] } },
+});
 
 // Prefix-based deny rules are a seatbelt, not a guarantee: the real protection for main
 // is GitHub branch protection (step 7). Merging is the dispatcher's job, never the agent's.
@@ -98,6 +106,7 @@ const DISALLOWED_TOOLS = [
   "Read(**/.env)",
   "Read(**/.env.*)",
   "Bash(gh pr comment * /crysk override*)",
+  "mcp__playwright", // the user's shared-profile server: agents use mcp__browser instead
   "mcp__kaneo__delete_task",
   "mcp__kaneo__delete_label",
   "mcp__kaneo__delete_task_comment",
@@ -281,6 +290,16 @@ async function removeAgentLabel(apiKey: string, task: Task): Promise<void> {
 const childGroups = new Set<number>();
 let stopping = false;
 let wakeUp: (() => void) | null = null;
+let wakeRequested = false;
+
+/** Tasks this dispatcher is working on (agent running or waiting for Crysk), by task id. */
+const inFlight = new Map<string, Promise<void>>();
+
+/** Ends the current wait early (or the next one, if the loop is not waiting right now). */
+function requestWake(): void {
+  wakeRequested = true;
+  wakeUp?.();
+}
 
 function killGroup(pid: number): void {
   try {
@@ -293,9 +312,9 @@ function killGroup(pid: number): void {
 function onStopSignal(): void {
   if (!stopping) {
     stopping = true;
-    const running = childGroups.size > 0 ? "espero a que termine lo que está en curso" : "no hay nada en curso";
+    const running = inFlight.size > 0 ? `espero a ${inFlight.size} task(s) en curso` : "no hay nada en curso";
     console.log(`\n${new Date().toISOString()} cerrando: no tomo tasks nuevas, ${running}. Ctrl+C otra vez corta ya.`);
-    wakeUp?.();
+    requestWake();
     return;
   }
   console.log(`\n${new Date().toISOString()} corte inmediato: las tasks en curso quedan en ${IN_PROGRESS_STATUS}.`);
@@ -303,12 +322,17 @@ function onStopSignal(): void {
   process.exit(130);
 }
 
-/** Waits `ms`, or less if a stop signal arrives. */
+/** Waits `ms`, or less if a task finishes or a stop signal arrives. */
 function sleep(ms: number): Promise<void> {
+  if (wakeRequested) {
+    wakeRequested = false;
+    return Promise.resolve();
+  }
   return new Promise((resolve) => {
     const done = (): void => {
       clearTimeout(timer);
       wakeUp = null;
+      wakeRequested = false;
       resolve();
     };
     const timer = setTimeout(done, ms);
@@ -338,6 +362,16 @@ function run(cmd: string, args: string[], cwd: string): Promise<{ code: number; 
       resolve({ code: code ?? 1, stdout, stderr });
     });
   });
+}
+
+/** MERGEABLE, CONFLICTING or UNKNOWN. GitHub computes it lazily after a push, so UNKNOWN is retried a few times. */
+async function prMergeable(repoRoot: string, pr: number): Promise<string> {
+  for (let attempt = 0; ; attempt++) {
+    const result = await run("gh", ["pr", "view", String(pr), "--json", "mergeable", "--jq", ".mergeable"], repoRoot);
+    const value = result.stdout.trim();
+    if (value !== "UNKNOWN" || attempt >= 4) return value || "UNKNOWN";
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+  }
 }
 
 async function prState(repoRoot: string, pr: number): Promise<string> {
@@ -424,6 +458,8 @@ function planAgentRun(task: Task, repoRoot: string, prUrl: string | null): Agent
     "dontAsk",
     "--add-dir",
     worktreesDirOf(repoRoot),
+    "--mcp-config",
+    BROWSER_MCP_CONFIG,
     "--allowedTools",
     ...ALLOWED_TOOLS,
     "--disallowedTools",
@@ -567,8 +603,23 @@ async function escalate(apiKey: string, repoRoot: string, task: Task, pr: number
   }
 }
 
-/** Squash-merges the PR, deletes its branch and closes the task. A failed merge escalates. */
-async function mergePr(apiKey: string, repoRoot: string, task: Task, pr: number, openSuggestions: string[]): Promise<void> {
+/**
+ * Squash-merges the PR, deletes its branch and closes the task. A failed merge escalates, except a
+ * conflict with main on a first attempt: then the task stays in review and the next poll sends an
+ * agent to merge main into the branch (another agent's PR got merged first).
+ */
+async function mergePr(
+  apiKey: string,
+  repoRoot: string,
+  task: Task,
+  pr: number,
+  openSuggestions: string[],
+  conflictRetry: boolean,
+): Promise<void> {
+  if (conflictRetry && (await prMergeable(repoRoot, pr)) === "CONFLICTING") {
+    console.log(`  CW-${task.number}: el PR #${pr} tiene conflictos con main; un agente lo va a actualizar`);
+    return;
+  }
   // The branch is checked out in the worktree, and git refuses to delete a branch in use.
   await removeWorktree(repoRoot, task);
   const merged = await run("gh", ["pr", "merge", String(pr), "--squash", "--delete-branch"], repoRoot);
@@ -583,10 +634,17 @@ async function mergePr(apiKey: string, repoRoot: string, task: Task, pr: number,
   await closeDone(apiKey, repoRoot, task, pr, `Mergeado por el dispatcher: la revisión de Crysk no dejó hallazgos bloqueantes (PR #${pr}).${pending}`);
 }
 
-async function applyReviewAction(apiKey: string, repoRoot: string, task: Task, pr: number, action: ReviewAction): Promise<void> {
+async function applyReviewAction(
+  apiKey: string,
+  repoRoot: string,
+  task: Task,
+  pr: number,
+  action: ReviewAction,
+  conflictRetry: boolean,
+): Promise<void> {
   switch (action.kind) {
     case "merge":
-      await mergePr(apiKey, repoRoot, task, pr, action.openSuggestions);
+      await mergePr(apiKey, repoRoot, task, pr, action.openSuggestions, conflictRetry);
       break;
     case "escalate":
       await escalate(apiKey, repoRoot, task, pr, action.reason);
@@ -650,7 +708,8 @@ async function afterAgent(
   }
   console.log(`  esperando el veredicto de Crysk sobre el PR #${pr}...`);
   const action = decideReview(await cryskStatus(repoRoot, pr, true), true);
-  await applyReviewAction(apiKey, repoRoot, task, pr, action);
+  // A conflict right after implementing gets one agent run to fix it; after that run, it escalates.
+  await applyReviewAction(apiKey, repoRoot, task, pr, action, isNewPr);
 }
 
 function describe(task: Task): string {
@@ -689,73 +748,89 @@ async function settleOpenPrs(apiKey: string, repoRoot: string, tasks: Task[], dr
       console.log(`  CW-${task.number}: el PR #${pr} está ${state}, lo dejo para un humano`);
       continue;
     }
+    if ((await prMergeable(repoRoot, pr)) === "CONFLICTING") {
+      console.log(`  CW-${task.number}: PR #${pr} -> conflictos con main`);
+      needsFix.set(task.id, { url, number: pr });
+      continue;
+    }
     const action = decideReview(await cryskStatus(repoRoot, pr, false), false);
     console.log(`  CW-${task.number}: PR #${pr} -> ${action.kind}`);
     if (action.kind === "fix") needsFix.set(task.id, { url, number: pr });
-    else if (action.kind !== "wait" && !dryRun) await applyReviewAction(apiKey, repoRoot, task, pr, action);
+    else if (action.kind !== "wait" && !dryRun) await applyReviewAction(apiKey, repoRoot, task, pr, action, false);
   }
   return needsFix;
 }
 
-/** One poll. Resolves true when an agent ran, so the loop can look for the next task right away. */
-async function tick(apiKey: string, dryRun: boolean): Promise<boolean> {
+/** One poll: settle open PRs, then launch agents for the free slots. Launched agents run in the background. */
+async function poll(apiKey: string, dryRun: boolean, maxAgents: number): Promise<void> {
   const repoRoot = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
   const [tasks, blocks] = await Promise.all([fetchAllTasks(apiKey), fetchBlocks(apiKey)]);
   const now = new Date().toISOString();
 
-  const needsFix = await settleOpenPrs(apiKey, repoRoot, tasks, dryRun);
+  // Our own in-flight tasks are settled by their job (afterAgent), never here.
+  const needsFix = await settleOpenPrs(apiKey, repoRoot, tasks.filter((task) => !inFlight.has(task.id)), dryRun);
   // Merges and closes above may have changed statuses (and unblocked tasks), so read them again.
   const current = dryRun ? tasks : await fetchAllTasks(apiKey);
-  const decision = decide(current, blocks, new Set(needsFix.keys()));
+  const plan = decide(current, blocks, new Set(needsFix.keys()), new Set(inFlight.keys()), maxAgents);
 
-  if (decision.kind !== "busy") {
-    for (const { task, blockers } of decision.skipped) {
-      console.log(`${now} salteo CW-${task.number}: bloqueada por ${blockers.join(", ")}`);
+  for (const { task, blockers } of plan.skipped) {
+    console.log(`${now} salteo CW-${task.number}: bloqueada por ${blockers.join(", ")}`);
+  }
+  if (plan.picks.length === 0) {
+    const reason =
+      plan.occupied.length >= maxAgents
+        ? `cupos llenos (${maxAgents}): ${plan.occupied.map((task) => `CW-${task.number}`).join(", ")}`
+        : `nada para tomar (ninguna task en ${READY_STATUS} con ${AGENT_LABEL} está libre)`;
+    console.log(`${now} ${reason}`);
+    return;
+  }
+
+  for (const { kind, task } of plan.picks) {
+    if (stopping) return;
+    const existingPr = kind === "review" ? (needsFix.get(task.id) ?? null) : null;
+    const agentRun = planAgentRun(task, repoRoot, existingPr?.url ?? null);
+    const what = kind === "review" ? `retomar el PR #${existingPr?.number}` : "implementar";
+    if (dryRun) {
+      console.log(`${now} [dry-run] lanzaría el agente para ${what}: ${describe(task)}`);
+      console.log(`  rama: ${agentRun.branch}\n  worktree: ${agentRun.worktree}`);
+      console.log(`  claude ${agentRun.args.filter((arg) => arg !== agentRun.prompt).map((arg) => JSON.stringify(arg)).join(" ")}`);
+      console.log(`  --- prompt ---\n${agentRun.prompt}`);
+      continue;
     }
+    console.log(`${now} lanzando agente para ${what}: ${describe(task)} en ${agentRun.worktree}`);
+    const job = runJob(apiKey, repoRoot, task, agentRun, existingPr).finally(() => {
+      inFlight.delete(task.id);
+      requestWake(); // a slot is free: look for the next task right away
+    });
+    inFlight.set(task.id, job);
   }
-  if (decision.kind === "busy") {
-    console.log(`${now} ocupado: ya está en curso ${describe(decision.running)}`);
-    return false;
-  }
-  if (decision.kind === "idle") {
-    console.log(`${now} nada para tomar (ninguna task en ${READY_STATUS} con ${AGENT_LABEL} está libre)`);
-    return false;
-  }
+}
 
-  const task = decision.task;
-  const existingPr = decision.kind === "review" ? (needsFix.get(task.id) ?? null) : null;
-  const agentRun = planAgentRun(task, repoRoot, existingPr?.url ?? null);
-  const what = decision.kind === "review" ? `corregir la revisión del PR #${existingPr?.number}` : "implementar";
-  if (stopping) return false;
-  if (dryRun) {
-    console.log(`${now} [dry-run] lanzaría el agente para ${what}: ${describe(task)}`);
-    console.log(`  rama: ${agentRun.branch}\n  worktree: ${agentRun.worktree}`);
-    console.log(`  claude ${agentRun.args.filter((arg) => arg !== agentRun.prompt).map((arg) => JSON.stringify(arg)).join(" ")}`);
-    console.log(`  --- prompt ---\n${agentRun.prompt}`);
-    return false;
-  }
-
+/** Runs one agent on one task, then settles its PR (merge, escalate or leave it for a retry). Never rejects. */
+async function runJob(apiKey: string, repoRoot: string, task: Task, agentRun: AgentRun, existingPr: OpenPr | null): Promise<void> {
   mkdirSync(worktreesDirOf(repoRoot), { recursive: true });
-  console.log(`${now} lanzando agente para ${what}: ${describe(task)} en ${agentRun.worktree}`);
   let prUrl: string | null = existingPr?.url ?? null;
   let failure: string | null = null;
   const runsDir = join(repoRoot, "tools", "factory", "runs");
   try {
     const result = await runAgent(agentRun, repoRoot, (pid) => registerRunningAgent(runsDir, task, agentRun, pid));
     console.log(
-      `${new Date().toISOString()} agente terminó: error=${result.isError} turnos=${result.numTurns ?? "?"} PR=${result.prUrl ?? "ninguno"}`,
+      `${new Date().toISOString()} CW-${task.number}: agente terminó: error=${result.isError} turnos=${result.numTurns ?? "?"} PR=${result.prUrl ?? "ninguno"}`,
     );
     console.log(result.summary);
     prUrl = result.prUrl ?? prUrl;
     if (result.isError) failure = "la ejecución del agente terminó con error";
   } catch (error) {
     failure = `el agente no terminó (${error instanceof Error ? error.message : String(error)})`;
-    console.error(`${new Date().toISOString()} ${failure}`);
+    console.error(`${new Date().toISOString()} CW-${task.number}: ${failure}`);
   } finally {
     rmSync(runningAgentFile(runsDir, task), { force: true });
   }
-  await afterAgent(apiKey, repoRoot, task, prUrl, existingPr === null, failure);
-  return true;
+  try {
+    await afterAgent(apiKey, repoRoot, task, prUrl, existingPr === null, failure);
+  } catch (error) {
+    console.error(`${new Date().toISOString()} CW-${task.number}: error al cerrar:`, error instanceof Error ? error.message : error);
+  }
 }
 
 /** Reads one key from an env file without putting it in process.env, so no child process inherits it by accident. */
@@ -774,46 +849,58 @@ function readSecret(file: string, key: string): string {
 interface Options {
   intervalSeconds: number | null;
   dryRun: boolean;
+  maxAgents: number;
 }
 
 function parseOptions(): Options {
   const { values } = parseArgs({
-    options: { interval: { type: "string" }, "dry-run": { type: "boolean", default: false } },
+    options: {
+      interval: { type: "string" },
+      "dry-run": { type: "boolean", default: false },
+      "max-agents": { type: "string", default: "1" },
+    },
   });
   const dryRun = values["dry-run"];
-  if (values.interval === undefined) return { intervalSeconds: null, dryRun };
+  const maxAgents = Number(values["max-agents"]);
+  if (!Number.isInteger(maxAgents) || maxAgents < 1) throw new Error("--max-agents must be a positive integer");
+  if (values.interval === undefined) return { intervalSeconds: null, dryRun, maxAgents };
   const seconds = Number(values.interval);
   if (!Number.isInteger(seconds) || seconds < 10) {
     throw new Error("--interval must be an integer of at least 10 seconds");
   }
-  return { intervalSeconds: seconds, dryRun };
+  return { intervalSeconds: seconds, dryRun, maxAgents };
 }
 
 async function main(): Promise<void> {
-  const { intervalSeconds, dryRun } = parseOptions();
+  const { intervalSeconds, dryRun, maxAgents } = parseOptions();
   const apiKey = readSecret(ENV_FILE, "KANEO_API_KEY");
   childEnv = factoryEnv(process.env, readSecret(GITHUB_ENV_FILE, "GH_TOKEN"));
   process.on("SIGINT", onStopSignal);
   process.on("SIGTERM", onStopSignal);
 
   if (intervalSeconds === null) {
-    await tick(apiKey, dryRun);
+    // One-shot: fill the slots once and wait for those agents to finish.
+    await poll(apiKey, dryRun, maxAgents);
+    await Promise.all(inFlight.values());
     return;
   }
 
-  console.log(`Polling cada ${intervalSeconds}s (Ctrl+C: termina lo que está en curso y cierra; dos veces: corta ya)`);
+  console.log(
+    `Polling cada ${intervalSeconds}s, hasta ${maxAgents} agente(s) a la vez ` +
+      "(Ctrl+C: termina lo que está en curso y cierra; dos veces: corta ya)",
+  );
   while (!stopping) {
-    let worked = false;
     try {
-      worked = await tick(apiKey, dryRun);
+      await poll(apiKey, dryRun, maxAgents);
     } catch (error) {
       // In loop mode a failed poll (e.g. Kaneo restarting) should not kill the process.
       console.error(`${new Date().toISOString()} error:`, error instanceof Error ? error.message : error);
     }
-    // After a run, look for the next task right away; wait only when there was nothing to do.
-    // A failed run removes agent-task (or escalates), so this cannot loop on the same task.
-    if (!worked && !stopping) await sleep(intervalSeconds * 1000);
+    // Woken early when an agent's job ends (a slot is free) or on Ctrl+C. A failed run removes
+    // agent-task (or escalates), so freeing a slot cannot loop on the same task.
+    if (!stopping) await sleep(intervalSeconds * 1000);
   }
+  await Promise.all(inFlight.values());
   console.log(`${new Date().toISOString()} dispatcher cerrado.`);
 }
 

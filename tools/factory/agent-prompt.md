@@ -23,7 +23,16 @@ Para esta ejecución, este prompt reemplaza explícitamente dos reglas que vas a
 Si "PR existente" no es `ninguno`, la task ya fue implementada y tu trabajo es cerrar la revisión:
 hacé los pasos 1 y 2, asegurate de tener el worktree al día (si no existe:
 `git -C {{REPO}} fetch origin` y `git -C {{REPO}} worktree add {{WORKTREE}} {{BRANCH}}`, después
-las instalaciones del paso 3; si existe: `git -C {{WORKTREE}} pull --ff-only`), y saltá al paso 7.
+las instalaciones del paso 3; si existe: `git -C {{WORKTREE}} pull --ff-only`).
+
+Después mirá si el PR choca con `main` (otro agente mergeó antes):
+`gh pr view <n> --json mergeable --jq .mergeable`. Si da `CONFLICTING`:
+`git -C {{WORKTREE}} fetch origin` y `git -C {{WORKTREE}} merge origin/main`, resolvé los conflictos
+conservando lo que ya está en `main` y lo que agrega tu task, corré la verificación del paso 5,
+commiteá el merge y hacé `git push` (sin `--force`: el PR se mergea con squash). Si no podés
+resolverlo con certeza, frená como dice "Cuándo frenar".
+
+Por último, saltá al paso 7.
 
 ## Flujo
 
@@ -73,7 +82,7 @@ las instalaciones del paso 3; si existe: `git -C {{WORKTREE}} pull --ff-only`), 
 ## Explorar sitios externos
 
 Tenés acceso de red: `WebFetch` (GET), `curl` (incluye POST, por ejemplo a una API GraphQL) y el
-navegador de Playwright (`mcp__playwright__*`) para páginas que necesitan JavaScript.
+navegador de Playwright (`mcp__browser__*`) para páginas que necesitan JavaScript.
 
 - En tasks de adapters, explorar el sitio real es parte del trabajo: descubrí la API o la
   estructura del HTML, verificá filtros e ids, y guardá respuestas reales recortadas como

@@ -80,7 +80,7 @@ Tasks are planned in [Kaneo](https://kaneo.app) (self-hosted). A dispatcher pick
 
 ```
 Kaneo task (to-do + agent-task)
-  -> dispatcher (tools/factory/dispatcher.ts) picks one, one at a time
+  -> dispatcher (tools/factory/dispatcher.ts) picks one (or several with --max-agents)
     -> agent (claude -p, prompt in tools/factory/agent-prompt.md)
          moves the task to in-progress, creates a worktree and a branch,
          implements, runs the tests, commits, pushes, opens the PR,
@@ -115,7 +115,7 @@ Kaneo task (to-do + agent-task)
 
 - The task is in the **To Do** column and has the **`agent-task`** label.
 - No task it depends on is unfinished: a Kaneo "blocks" relation from a task that is not in Done makes the dispatcher skip it.
-- Only one agent runs at a time. If an `agent-task` is already In Progress, nothing is picked.
+- At most `--max-agents` agents run at a time (default 1). An `agent-task` In Progress takes a slot, even one left by a dispatcher that was killed.
 - Highest priority first, then lowest task number.
 
 Optional area labels limit the folders the agent may change: `backend` (`apps/backend`, `apps/shared`), `frontend` (`apps/frontend`, `apps/shared`), `scrapling` (`tools/scrapling`, `apps/shared`). Without an area label the agent may change the whole repo except `.github/`.
@@ -129,7 +129,8 @@ From the repo root:
 ```bash
 npx tsx tools/factory/dispatcher.ts --dry-run       # show the task and the agent command, change nothing
 npx tsx tools/factory/dispatcher.ts                 # run once: pick one task, run the agent, exit
-npx tsx tools/factory/dispatcher.ts --interval 600  # loop: after a run, take the next task at once; when idle, check again every 600 s (Ctrl+C to stop)
+npx tsx tools/factory/dispatcher.ts --interval 600  # loop: when a run ends, fill its slot at once; when idle, check again every 600 s (Ctrl+C to stop)
+npx tsx tools/factory/dispatcher.ts --interval 600 --max-agents 3  # up to 3 agents in parallel
 ```
 
 To stop it safely, press **Ctrl+C once**: it takes no new task, lets the running agent finish (review and merge included) and then exits. A second Ctrl+C stops everything at once. `kill` (SIGTERM) behaves like the first Ctrl+C.
@@ -162,6 +163,8 @@ Then the dispatcher decides, without an LLM, from `crysk status --json`:
 
 - **No blocking finding left** (BLOCKER or CRITICAL): it squash-merges the PR, deletes the branch and the worktree, and moves the task to Done. Minor findings left unanswered do not block; they are listed in the Kaneo comment.
 - **Blocking findings left, the merge fails, or the agent crashed with a PR open:** it does not merge. It comments in Kaneo, leaves the task In Review without `agent-task`, sends a desktop notification (`notify-send`) and mentions you on the PR. Add `agent-task` again to let an agent retry. The PR mention goes to the repo owner (or `FACTORY_NOTIFY_GITHUB_USER`); GitHub does not notify you about comments made with your own token, so rely on the desktop notification.
+
+With several agents, two PRs can touch the same files. When a PR conflicts with `main` because another one was merged first, the dispatcher does not escalate right away: it sends an agent to merge `main` into the branch, and escalates only if the conflict is still there after that run.
 
 On every run the dispatcher also checks agent PRs that are already open: merged by hand means the task goes to Done; findings still pending send the agent back to fix them before it takes any new task.
 
