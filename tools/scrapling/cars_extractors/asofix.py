@@ -1,0 +1,230 @@
+"""Shared adapter for dealer sites built on the Asofix platform.
+
+Those sites are a Next.js front over their own JSON API, so nothing is read from
+the HTML. The URLs the backend sees are still the site's own pages (results:
+/usados, car: /usados/<id>_<slug>). `fetch` turns each URL into a GET of the
+API and returns the JSON answer, which the `parse_*` functions read:
+
+- results: /api/catalog?page=N&per_page=...&car_condition=used&...
+- car: /api/catalog/<id> (HTTP 404 when the car does not exist)
+
+Each site is an `AsofixSite` (hostname, site id, brands to skip). The site
+module exposes the bound methods as module attributes, as the registry expects.
+
+The API answers HTTP 500 to a parameter it does not know, so only filters
+checked against a real site are sent: km (both ends inclusive) and
+transmission. Price is not sent because a catalog mixes pesos and dollars, and
+brand and model are not sent because `model_name` only matches the exact name
+("C3" would miss "C3 AIRCROSS"). The backend filters those on the cards.
+"""
+
+import json
+import time
+from dataclasses import dataclass
+from typing import Any, Callable
+from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
+
+from scrapling.fetchers import Fetcher
+
+from .catalog import canonical_brand, canonical_model, normalize, slugify
+
+PATH_PREFIX = "/usados"
+CARD_CURRENCY = "ARS"
+PAGE_SIZE = 100
+# robots.txt of the Asofix sites asks for `Crawl-delay: 1`
+CRAWL_DELAY_SECONDS = 1.0
+# The sites show a price below this as dollars ("USD 43.900"), whatever the
+# currency the API names, and a price above it as pesos
+USD_PRICE_LIMIT = 1_000_000
+
+_TRANSMISSIONS = {"manual": "MANUAL", "automatic": "AUTOMATICO"}
+# Search filter -> query parameter of the results URL. Only the ones `fetch` sends
+_FILTER_PARAMS = ("min_km", "max_km", "transmission")
+
+Get = Callable[[str], str]
+
+
+def _get_once(url: str, sleep: Callable[[float], None] = time.sleep) -> str:
+    """The body of a GET of the API. Waits the crawl delay first, so two
+    requests are never closer than that, even from two CLI processes."""
+    sleep(CRAWL_DELAY_SECONDS)
+    page = Fetcher.get(url, impersonate="chrome", stealthy_headers=True)
+    if page.status != 200:
+        raise RuntimeError(f"HTTP {page.status}")
+    body = page.body
+    return body.decode("utf-8") if isinstance(body, bytes) else str(body)
+
+
+def _params(url: str) -> dict[str, str]:
+    return {name: values[0] for name, values in parse_qs(urlparse(url).query).items()}
+
+
+def _to_int(value: Any) -> int | None:
+    try:
+        return int(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def _text(value: Any) -> str | None:
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def _display(text: str | None) -> str | None:
+    """The API writes labels in upper case ("AUTOMATICO", "NAFTA")."""
+    return text.capitalize() if text else None
+
+
+def price_and_currency(sale_price: Any) -> tuple[int | None, str | None]:
+    """The price and its currency, read the way the site shows them."""
+    amount = _to_int(sale_price)
+    if not amount or amount <= 0:
+        return None, None
+    return amount, "USD" if amount < USD_PRICE_LIMIT else "ARS"
+
+
+@dataclass(frozen=True)
+class AsofixSite:
+    site_id: str
+    hostname: str
+    # Brands (as the API writes them) that are not cars, e.g. a motorcycle dealer
+    excluded_brands: tuple[str, ...] = ()
+
+    @property
+    def start_url(self) -> str:
+        return f"https://{self.hostname}{PATH_PREFIX}"
+
+    def _api_url(self, path: str, query: dict[str, str] | None = None) -> str:
+        url = f"https://{self.hostname}/api/catalog{path}"
+        return f"{url}?{urlencode(query)}" if query else url
+
+    def _car_id(self, url: str) -> str | None:
+        """The car id when the URL is a car page (/usados/<id>_<slug>)."""
+        path = urlparse(url).path
+        if not path.startswith(PATH_PREFIX + "/"):
+            return None
+        slug = path.removeprefix(PATH_PREFIX + "/").strip("/")
+        return slug.split("_", 1)[0] or None
+
+    def _link(self, car_id: str, brand: str | None, model: str | None,
+              version: str | None, year: int | None) -> str:
+        """The car page, with the same slug the site writes."""
+        slug = slugify(" ".join(str(p) for p in (brand, model, version, year) if p))
+        return f"https://{self.hostname}{PATH_PREFIX}/{car_id}_{slug}"
+
+    def _excluded(self, brand: str | None) -> bool:
+        return normalize(brand or "") in {normalize(b) for b in self.excluded_brands}
+
+    def fetch(self, url: str, get: Get = _get_once) -> str:
+        """The API answer (JSON text) for a car page or a results page URL."""
+        car_id = self._car_id(url)
+        if car_id is not None:
+            return get(self._api_url(f"/{car_id}"))
+        if urlparse(url).path.rstrip("/") != PATH_PREFIX:
+            raise ValueError("Not a results or car page of the site")
+        params = _params(url)
+        query = {
+            "page": str(_to_int(params.get("page")) or 1),
+            "per_page": str(PAGE_SIZE),
+            "car_condition": "used",
+            "only_available_stock": "true",
+            "include_stock_info": "true",
+        }
+        min_km, max_km = _to_int(params.get("min_km")), _to_int(params.get("max_km"))
+        if min_km is not None:
+            query["from_kms"] = str(min_km)
+        if max_km is not None:
+            query["to_kms"] = str(max_km)
+        transmission = _TRANSMISSIONS.get(params.get("transmission") or "")
+        if transmission:
+            query["car_transmission"] = transmission
+        return get(self._api_url("", query))
+
+    def filtered_url(self, url: str, filters: dict[str, Any]) -> str:
+        """Add the search filters the API can apply to a results URL. A parameter
+        already in the URL is kept."""
+        parsed = urlparse(url)
+        query = parse_qs(parsed.query)
+        for param in _FILTER_PARAMS:
+            value = filters.get(param)
+            if value is not None and value != "" and param not in query:
+                query[param] = [str(value)]
+        return urlunparse(parsed._replace(query=urlencode(query, doseq=True)))
+
+    def is_results_page(self, text: str) -> bool:
+        """Whether the text is an API answer to a results query, even one with no cars."""
+        try:
+            answer = json.loads(text)
+        except ValueError:
+            return False
+        return (isinstance(answer, dict) and isinstance(answer.get("data"), list)
+                and isinstance(answer.get("pagination"), dict))
+
+    def parse_listing_cards(self, text: str, base_url: str) -> list[dict[str, Any]]:
+        """One card per car in a results answer. A price in another currency
+        than CARD_CURRENCY is left out: the car page gives it with its currency."""
+        cards = []
+        for item in json.loads(text).get("data") or []:
+            raw_brand = _text(item.get("brand_name"))
+            if not item.get("id") or self._excluded(raw_brand):
+                continue
+            raw_model, version = _text(item.get("model_name")), _text(item.get("version"))
+            year = _to_int(item.get("year"))
+            brand = canonical_brand(raw_brand)
+            model = canonical_model(brand, raw_model)
+            price, currency = price_and_currency((item.get("price") or {}).get("sale_price"))
+            cards.append({
+                "name": " ".join(p for p in (brand, model, version) if p) or None,
+                "brand": brand,
+                "model": model,
+                "link": self._link(item["id"], raw_brand, raw_model, version, year),
+                "year": year,
+                "km": _to_int(item.get("kilometres")),
+                "transmission": _display(_text(item.get("car_transmission"))),
+                "price": price if currency == CARD_CURRENCY else None,
+            })
+        return cards
+
+    def parse_listing_details(self, text: str, url: str) -> dict[str, Any]:
+        """Fields of one car, from the API answer for its id. The site shows
+        no color, so there is none."""
+        car = json.loads(text).get("data")
+        if not isinstance(car, dict) or not car.get("id") or not car.get("published") or car.get("deletedAt"):
+            raise ValueError("Listing not available (not published)")
+        raw_brand, raw_model = _text(car.get("brand")), _text(car.get("model"))
+        version = _text(car.get("version"))
+        year = _to_int(car.get("año"))
+        brand = canonical_brand(raw_brand)
+        model = canonical_model(brand, raw_model)
+        price, currency = price_and_currency(car.get("sale_price"))
+        # The API gives each spec under two names (long and short code)
+        parts = [
+            version,
+            _display(_text(car.get("COMBUSTIBLE") or car.get("COMBU"))),
+            _text(car.get("SEGMENTO") or car.get("CLASI")),
+        ]
+        return {
+            "name": " ".join(p for p in (brand, model, version) if p) or None,
+            "brand": brand,
+            "model": model,
+            "year": year,
+            "km": _to_int(car.get("kilometros")),
+            "price_original": price,
+            "currency_original": currency,
+            "transmission": _display(_text(car.get("TRANSMI") or car.get("CAJAV"))),
+            "color": None,
+            "characteristics": ", ".join(p for p in parts if p) or None,
+            "link": self._link(car["id"], raw_brand, raw_model, version, year),
+        }
+
+    def next_page_url(self, text: str, current_url: str) -> str | None:
+        """The results URL of the next page, if the answer says there is one."""
+        pagination = json.loads(text).get("pagination") or {}
+        current = _to_int(pagination.get("page")) or 1
+        total = _to_int(pagination.get("pages")) or 1
+        if current >= total:
+            return None
+        parsed = urlparse(current_url)
+        query = parse_qs(parsed.query)
+        query["page"] = [str(current + 1)]
+        return urlunparse(parsed._replace(query=urlencode(query, doseq=True)))
