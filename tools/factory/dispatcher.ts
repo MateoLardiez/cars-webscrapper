@@ -632,7 +632,8 @@ async function settleOpenPrs(apiKey: string, repoRoot: string, tasks: Task[], dr
   return needsFix;
 }
 
-async function tick(apiKey: string, dryRun: boolean): Promise<void> {
+/** One poll. Resolves true when an agent ran, so the loop can look for the next task right away. */
+async function tick(apiKey: string, dryRun: boolean): Promise<boolean> {
   const repoRoot = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
   const [tasks, blocks] = await Promise.all([fetchAllTasks(apiKey), fetchBlocks(apiKey)]);
   const now = new Date().toISOString();
@@ -649,11 +650,11 @@ async function tick(apiKey: string, dryRun: boolean): Promise<void> {
   }
   if (decision.kind === "busy") {
     console.log(`${now} ocupado: ya está en curso ${describe(decision.running)}`);
-    return;
+    return false;
   }
   if (decision.kind === "idle") {
     console.log(`${now} nada para tomar (ninguna task en ${READY_STATUS} con ${AGENT_LABEL} está libre)`);
-    return;
+    return false;
   }
 
   const task = decision.task;
@@ -665,7 +666,7 @@ async function tick(apiKey: string, dryRun: boolean): Promise<void> {
     console.log(`  rama: ${agentRun.branch}\n  worktree: ${agentRun.worktree}`);
     console.log(`  claude ${agentRun.args.filter((arg) => arg !== agentRun.prompt).map((arg) => JSON.stringify(arg)).join(" ")}`);
     console.log(`  --- prompt ---\n${agentRun.prompt}`);
-    return;
+    return false;
   }
 
   mkdirSync(worktreesDirOf(repoRoot), { recursive: true });
@@ -688,6 +689,7 @@ async function tick(apiKey: string, dryRun: boolean): Promise<void> {
     rmSync(runningAgentFile(runsDir, task), { force: true });
   }
   await afterAgent(apiKey, repoRoot, task, prUrl, existingPr === null, failure);
+  return true;
 }
 
 /** Reads one key from an env file without putting it in process.env, so no child process inherits it by accident. */
@@ -733,13 +735,16 @@ async function main(): Promise<void> {
 
   console.log(`Polling cada ${intervalSeconds}s (Ctrl+C para cortar)`);
   for (;;) {
+    let worked = false;
     try {
-      await tick(apiKey, dryRun);
+      worked = await tick(apiKey, dryRun);
     } catch (error) {
       // In loop mode a failed poll (e.g. Kaneo restarting) should not kill the process.
       console.error(`${new Date().toISOString()} error:`, error instanceof Error ? error.message : error);
     }
-    await new Promise((resolve) => setTimeout(resolve, intervalSeconds * 1000));
+    // After a run, look for the next task right away; wait only when there was nothing to do.
+    // A failed run removes agent-task (or escalates), so this cannot loop on the same task.
+    if (!worked) await new Promise((resolve) => setTimeout(resolve, intervalSeconds * 1000));
   }
 }
 

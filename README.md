@@ -129,7 +129,7 @@ From the repo root:
 ```bash
 npx tsx tools/factory/dispatcher.ts --dry-run       # show the task and the agent command, change nothing
 npx tsx tools/factory/dispatcher.ts                 # run once: pick one task, run the agent, exit
-npx tsx tools/factory/dispatcher.ts --interval 600  # keep polling every 600 seconds (Ctrl+C to stop)
+npx tsx tools/factory/dispatcher.ts --interval 600  # loop: after a run, take the next task at once; when idle, check again every 600 s (Ctrl+C to stop)
 ```
 
 The agent can take a long time (the dispatcher kills it after 90 minutes). To run it once a day, schedule the one-shot command instead of a long `--interval`, for example with cron (cron has a minimal `PATH`, so set it to include `node`, `claude`, `gh` and `uv`):
