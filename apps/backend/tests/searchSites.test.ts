@@ -66,6 +66,10 @@ interface Options {
   broken?: string[];
   // hosts that answer with a list error
   failingList?: string[];
+  // dedupe key of each listing, none when it returns undefined
+  dedupeKey?: (host: string, id: number) => string | undefined;
+  // hosts whose saveCar throws
+  failingSave?: string[];
 }
 
 function setup(options: Options = {}) {
@@ -94,7 +98,12 @@ function setup(options: Options = {}) {
     async details(urls): Promise<DetailsResult> {
       return {
         supported: true,
-        results: urls.map((url) => ({ url, listing: listing(host(url), Number(url.split("/").pop())) })),
+        results: urls.map((url) => {
+          const id = Number(url.split("/").pop());
+          const key = options.dedupeKey?.(host(url), id);
+          const details = listing(host(url), id);
+          return { url, listing: key === undefined ? details : { ...details, dedupe_key: key } };
+        }),
       };
     },
   };
@@ -104,6 +113,7 @@ function setup(options: Options = {}) {
     toUsd: async (amount: number) => amount,
     usdRate: async () => 1,
     saveCar: async (car: SavedCar) => {
+      if (options.failingSave?.includes(host(car.link))) throw new Error("database is locked");
       saved.push(car);
     },
     emit: (event: SseEvent) => {
@@ -208,6 +218,43 @@ describe("searchSites", () => {
     const outcomes = await searchSites(filters, deps);
     expect(outcomes[1]).toMatchObject({ site: "beta", status: "failed", reason: "browser crashed" });
     expect(saved.filter((car) => car.site === "alpha")).toHaveLength(2);
+  });
+
+  it("saves a car listed by two sites with the same dedupe key only once", async () => {
+    // Car 1 is the same car on both sites; car 2 is a different car on each
+    const { deps, saved } = setup({ dedupeKey: (host, id) => (id === 1 ? "shared:1" : `${host}:${id}`) });
+
+    const outcomes = await searchSites(filters, deps);
+
+    expect(saved.filter((car) => car.link.endsWith("/car/1"))).toHaveLength(1);
+    expect(saved).toHaveLength(3);
+    // Each site counts only the cars it saved
+    expect(outcomes.map((o) => o.carsFound).sort()).toEqual([1, 2]);
+    expect(outcomes.reduce((sum, o) => sum + o.carsFound, 0)).toBe(saved.length);
+  });
+
+  it("saves every car without a dedupe key, as before", async () => {
+    const { deps, saved } = setup({ dedupeKey: () => undefined });
+    const outcomes = await searchSites(filters, deps);
+    expect(saved).toHaveLength(4);
+    expect(outcomes.map((o) => o.carsFound)).toEqual([2, 2]);
+  });
+
+  it("lets another site save a shared car when the first site could not save it", async () => {
+    const { deps, saved } = setup({ dedupeKey: (_host, id) => `shared:${id}`, failingSave: ["alpha.test"] });
+
+    const outcomes = await searchSites(filters, deps);
+
+    expect(outcomes[0]).toMatchObject({ site: "alpha", status: "failed", carsFound: 0 });
+    expect(outcomes[1]).toEqual({ site: "beta", status: "done", carsFound: 2, reason: null });
+    expect(saved.map((car) => car.link).sort()).toEqual(["https://beta.test/car/1", "https://beta.test/car/2"]);
+  });
+
+  it("does not share dedupe keys between searches", async () => {
+    const { deps, saved } = setup({ dedupeKey: (_host, id) => `shared:${id}` });
+    await searchSites(filters, deps);
+    await searchSites(filters, deps);
+    expect(saved).toHaveLength(4);
   });
 });
 

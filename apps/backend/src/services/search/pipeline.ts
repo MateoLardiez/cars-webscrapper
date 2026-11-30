@@ -16,6 +16,8 @@ export interface PipelineDeps {
   usdRate: UsdRate;
   saveCar: (car: NewCar) => Promise<void>;
   emit: (event: SseEvent) => void;
+  // Dedupe keys of the cars saved so far in this search, shared by every site
+  dedupeKeys?: Set<string>;
 }
 
 export type PipelineResult =
@@ -40,7 +42,26 @@ async function saveIfMatches(
   const priceUsd = await priceInUsd(listing.price_original, listing.currency_original, deps.toUsd);
   const facts = { ...listing, priceUsd };
   if (!matchesFilters(facts, filters)) return false;
-  await deps.saveCar({
+
+  // Check and claim the key with no `await` in between: sites run in parallel,
+  // so the first one to get here saves the car and the others skip it
+  const key = listing.dedupe_key;
+  if (key !== undefined && deps.dedupeKeys) {
+    if (deps.dedupeKeys.has(key)) return false;
+    deps.dedupeKeys.add(key);
+  }
+  try {
+    await deps.saveCar(toNewCar(listing, priceUsd));
+  } catch (err) {
+    // Not saved: another site may still save it
+    if (key !== undefined) deps.dedupeKeys?.delete(key);
+    throw err;
+  }
+  return true;
+}
+
+function toNewCar(listing: ListingDetails, priceUsd: number | null): NewCar {
+  return {
     name: listing.name ?? listing.model ?? "Unknown",
     model: listing.model,
     year: listing.year,
@@ -52,8 +73,7 @@ async function saveIfMatches(
     color: listing.color,
     characteristics: listing.characteristics,
     link: listing.link,
-  });
-  return true;
+  };
 }
 
 // The search filters in the site's currency. Min rounds down and max rounds up,

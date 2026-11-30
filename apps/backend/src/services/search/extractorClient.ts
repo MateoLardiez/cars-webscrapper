@@ -29,6 +29,8 @@ const ListingSchema = z.object({
   color: z.string().nullable(),
   characteristics: z.string().nullable(),
   link: z.string(),
+  // Same value for the same car on different sites. Sites without one leave it out
+  dedupe_key: z.string().optional(),
 });
 
 const UnsupportedSchema = z.object({ supported: z.literal(false), error: z.string() });

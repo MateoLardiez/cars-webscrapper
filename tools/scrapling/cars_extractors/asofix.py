@@ -243,6 +243,9 @@ class AsofixSite:
             "color": None,
             "characteristics": ", ".join(p for p in parts if p) or None,
             "link": self._link(car["id"], raw_brand, raw_model, version, year),
+            # Dealers on the Asofix platform share cars under the same id, so the
+            # search saves a car only once even if several of these sites list it
+            "dedupe_key": f"asofix:{car['id']}",
         }
 
     def next_page_url(self, text: str, current_url: str) -> str | None:

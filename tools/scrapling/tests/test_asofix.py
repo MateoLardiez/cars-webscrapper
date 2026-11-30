@@ -90,6 +90,7 @@ def test_details_of_one_car():
         "color": None,
         "characteristics": "1.0 T PREMIERE EDITION EDC L24, Nafta, SUV",
         "link": CAR_URL,
+        "dedupe_key": f"asofix:{CAR_ID}",
     }
 
 
