@@ -17,7 +17,7 @@
  *   npx tsx tools/factory/dispatcher.ts --interval 90   # run every 90 seconds
  *   npx tsx tools/factory/dispatcher.ts --dry-run       # print only, change nothing
  */
-import { execFile, execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
@@ -27,6 +27,7 @@ import { decideReview, parseCryskStatus, prNumberFromUrl, type ReviewAction } fr
 import {
   AGENT_LABEL,
   DONE_STATUS,
+  IN_PROGRESS_STATUS,
   IN_REVIEW_STATUS,
   PRIORITY_ORDER,
   READY_STATUS,
@@ -270,17 +271,71 @@ async function removeAgentLabel(apiKey: string, task: Task): Promise<void> {
   if (task.agentLabelId) await send(apiKey, "DELETE", `/label/${task.agentLabelId}/task`);
 }
 
+// ---------- graceful shutdown ----------
+
+/**
+ * Children run in their own process group (`detached`), so a Ctrl+C in the terminal reaches only the
+ * dispatcher, which decides: the first one stops taking tasks and lets running work finish, the
+ * second one kills every child group and exits.
+ */
+const childGroups = new Set<number>();
+let stopping = false;
+let wakeUp: (() => void) | null = null;
+
+function killGroup(pid: number): void {
+  try {
+    process.kill(-pid, "SIGTERM"); // negative pid: the whole group (claude and its MCP servers, shells, ...)
+  } catch {
+    // already gone
+  }
+}
+
+function onStopSignal(): void {
+  if (!stopping) {
+    stopping = true;
+    const running = childGroups.size > 0 ? "espero a que termine lo que está en curso" : "no hay nada en curso";
+    console.log(`\n${new Date().toISOString()} cerrando: no tomo tasks nuevas, ${running}. Ctrl+C otra vez corta ya.`);
+    wakeUp?.();
+    return;
+  }
+  console.log(`\n${new Date().toISOString()} corte inmediato: las tasks en curso quedan en ${IN_PROGRESS_STATUS}.`);
+  for (const pid of childGroups) killGroup(pid);
+  process.exit(130);
+}
+
+/** Waits `ms`, or less if a stop signal arrives. */
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const done = (): void => {
+      clearTimeout(timer);
+      wakeUp = null;
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    wakeUp = done;
+  });
+}
+
 // ---------- shell helpers (git, gh, crysk) ----------
 
 /** Runs a command and resolves with stdout even when it exits non-zero (some CLIs report through exit codes). */
 function run(cmd: string, args: string[], cwd: string): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
-    execFile(cmd, args, { cwd, env: childEnv, maxBuffer: 32 * 1024 * 1024 }, (error, stdout, stderr) => {
-      if (error && typeof error.code !== "number") {
-        reject(error); // the command could not start at all
-        return;
-      }
-      resolve({ code: typeof error?.code === "number" ? error.code : 0, stdout, stderr });
+    const child = spawn(cmd, args, { cwd, env: childEnv, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+    const pid = child.pid;
+    if (pid !== undefined) childGroups.add(pid);
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk: Buffer) => {
+      stdout += chunk.toString();
+    });
+    child.stderr.on("data", (chunk: Buffer) => {
+      stderr += chunk.toString();
+    });
+    child.on("error", reject); // the command could not start at all
+    child.on("close", (code) => {
+      if (pid !== undefined) childGroups.delete(pid);
+      resolve({ code: code ?? 1, stdout, stderr });
     });
   });
 }
@@ -409,16 +464,26 @@ function runAgent(agentRun: AgentRun, repoRoot: string, onStart: (pid: number) =
     const child = spawn("claude", agentRun.args, {
       cwd: repoRoot, // the Kaneo MCP server is configured with local scope for this folder
       env: childEnv,
+      detached: true, // own process group: see onStopSignal
       stdio: ["ignore", "pipe", "inherit"],
-      timeout: AGENT_TIMEOUT_MS,
     });
-    if (child.pid !== undefined) onStart(child.pid);
+    const pid = child.pid;
+    if (pid !== undefined) {
+      childGroups.add(pid);
+      onStart(pid);
+    }
+    // Our own timeout kills the whole group; spawn's `timeout` would leave claude's children behind.
+    const timer = setTimeout(() => {
+      if (pid !== undefined) killGroup(pid);
+    }, AGENT_TIMEOUT_MS);
     let stdout = "";
     child.stdout.on("data", (chunk: Buffer) => {
       stdout += chunk.toString();
     });
     child.on("error", reject);
     child.on("close", (code, signal) => {
+      clearTimeout(timer);
+      if (pid !== undefined) childGroups.delete(pid);
       if (signal) {
         reject(new Error(`claude was killed by ${signal} (timeout is ${AGENT_TIMEOUT_MS / 60000} min)`));
         return;
@@ -661,6 +726,7 @@ async function tick(apiKey: string, dryRun: boolean): Promise<boolean> {
   const existingPr = decision.kind === "review" ? (needsFix.get(task.id) ?? null) : null;
   const agentRun = planAgentRun(task, repoRoot, existingPr?.url ?? null);
   const what = decision.kind === "review" ? `corregir la revisión del PR #${existingPr?.number}` : "implementar";
+  if (stopping) return false;
   if (dryRun) {
     console.log(`${now} [dry-run] lanzaría el agente para ${what}: ${describe(task)}`);
     console.log(`  rama: ${agentRun.branch}\n  worktree: ${agentRun.worktree}`);
@@ -727,14 +793,16 @@ async function main(): Promise<void> {
   const { intervalSeconds, dryRun } = parseOptions();
   const apiKey = readSecret(ENV_FILE, "KANEO_API_KEY");
   childEnv = factoryEnv(process.env, readSecret(GITHUB_ENV_FILE, "GH_TOKEN"));
+  process.on("SIGINT", onStopSignal);
+  process.on("SIGTERM", onStopSignal);
 
   if (intervalSeconds === null) {
     await tick(apiKey, dryRun);
     return;
   }
 
-  console.log(`Polling cada ${intervalSeconds}s (Ctrl+C para cortar)`);
-  for (;;) {
+  console.log(`Polling cada ${intervalSeconds}s (Ctrl+C: termina lo que está en curso y cierra; dos veces: corta ya)`);
+  while (!stopping) {
     let worked = false;
     try {
       worked = await tick(apiKey, dryRun);
@@ -744,8 +812,9 @@ async function main(): Promise<void> {
     }
     // After a run, look for the next task right away; wait only when there was nothing to do.
     // A failed run removes agent-task (or escalates), so this cannot loop on the same task.
-    if (!worked) await new Promise((resolve) => setTimeout(resolve, intervalSeconds * 1000));
+    if (!worked && !stopping) await sleep(intervalSeconds * 1000);
   }
+  console.log(`${new Date().toISOString()} dispatcher cerrado.`);
 }
 
 main().catch((error: unknown) => {

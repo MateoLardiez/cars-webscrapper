@@ -132,6 +132,8 @@ npx tsx tools/factory/dispatcher.ts                 # run once: pick one task, r
 npx tsx tools/factory/dispatcher.ts --interval 600  # loop: after a run, take the next task at once; when idle, check again every 600 s (Ctrl+C to stop)
 ```
 
+To stop it safely, press **Ctrl+C once**: it takes no new task, lets the running agent finish (review and merge included) and then exits. A second Ctrl+C stops everything at once. `kill` (SIGTERM) behaves like the first Ctrl+C.
+
 The agent can take a long time (the dispatcher kills it after 90 minutes). To run it once a day, schedule the one-shot command instead of a long `--interval`, for example with cron (cron has a minimal `PATH`, so set it to include `node`, `claude`, `gh` and `uv`):
 
 ```cron
@@ -173,5 +175,5 @@ Dispatcher tests: `npm --workspace @cars-webscrapper/factory test` (selection an
 
 ### Known limits
 
-- If you stop the dispatcher while an agent is running, the agent stops too and the task stays In Progress with `agent-task`. The dispatcher then reports "busy" until you move that task by hand.
+- If you stop the dispatcher with a second Ctrl+C (or kill it) while an agent is running, the agent stops too and the task stays In Progress with `agent-task`. The dispatcher then reports "busy" until you move that task by hand.
 - `main` is protected (the `crysk` check must pass, no force push), but admins are exempt and the token is yours, so it does not stop an agent. What keeps agents off `main` are the prompt and the deny rules.
