@@ -21,7 +21,7 @@ import { execFile, execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
-import { parseArgs } from "node:util";
+import { parseArgs, parseEnv } from "node:util";
 import { decideReview, parseCryskStatus, prNumberFromUrl, type ReviewAction } from "./lib/review.ts";
 import {
   AGENT_LABEL,
@@ -88,6 +88,9 @@ const DISALLOWED_TOOLS = [
   "Bash(git push origin main *)",
   "Bash(git reset --hard *)",
   "Bash(gh pr merge *)",
+  // Env files hold secrets (e.g. apps/backend/.env); the agent never needs them.
+  "Read(**/.env)",
+  "Read(**/.env.*)",
   "Bash(gh pr comment * /crysk override*)",
   "mcp__kaneo__delete_task",
   "mcp__kaneo__delete_label",
@@ -396,10 +399,21 @@ function parseAgentOutput(stdout: string): AgentResult {
   };
 }
 
+/**
+ * The agent's environment: ours minus the internals of a Claude Code session that may have
+ * launched the dispatcher (they would make the agent behave as a nested session).
+ */
+function agentEnv(): NodeJS.ProcessEnv {
+  return Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => name !== "CLAUDECODE" && !name.startsWith("CLAUDE_CODE_")),
+  );
+}
+
 function runAgent(agentRun: AgentRun, repoRoot: string, onStart: (pid: number) => void): Promise<AgentResult> {
   return new Promise((resolve, reject) => {
     const child = spawn("claude", agentRun.args, {
       cwd: repoRoot, // the Kaneo MCP server is configured with local scope for this folder
+      env: agentEnv(),
       stdio: ["ignore", "pipe", "inherit"],
       timeout: AGENT_TIMEOUT_MS,
     });
@@ -679,13 +693,15 @@ async function tick(apiKey: string, dryRun: boolean): Promise<void> {
   await afterAgent(apiKey, repoRoot, task, prUrl, existingPr === null, failure);
 }
 
+/** Reads the Kaneo key without putting it in process.env, so no child process (the agent included) inherits it. */
 function loadApiKey(): string {
+  let content: string;
   try {
-    process.loadEnvFile(ENV_FILE);
+    content = readFileSync(ENV_FILE, "utf8");
   } catch {
     throw new Error(`Could not read ${ENV_FILE}`);
   }
-  const apiKey = process.env.KANEO_API_KEY;
+  const apiKey = parseEnv(content).KANEO_API_KEY;
   if (!apiKey) throw new Error(`KANEO_API_KEY is not set in ${ENV_FILE}`);
   return apiKey;
 }
