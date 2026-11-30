@@ -157,4 +157,4 @@ jobs:
           # The model profile (claude or openai) from a repository variable.
           # Unset, the claude profile. models still wins role by role.
           profile: ${{ vars.CRYSK_PROFILE }}
-          mode: advisory
+          mode: gate
