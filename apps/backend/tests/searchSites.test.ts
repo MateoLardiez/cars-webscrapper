@@ -68,8 +68,9 @@ interface Options {
   failingList?: string[];
   // dedupe key of each listing, none when it returns undefined
   dedupeKey?: (host: string, id: number) => string | undefined;
-  // hosts whose saveCar throws
+  // hosts whose saveCar throws, after waiting saveDelayMs
   failingSave?: string[];
+  saveDelayMs?: number;
 }
 
 function setup(options: Options = {}) {
@@ -113,7 +114,10 @@ function setup(options: Options = {}) {
     toUsd: async (amount: number) => amount,
     usdRate: async () => 1,
     saveCar: async (car: SavedCar) => {
-      if (options.failingSave?.includes(host(car.link))) throw new Error("database is locked");
+      if (options.failingSave?.includes(host(car.link))) {
+        await new Promise((resolve) => setTimeout(resolve, options.saveDelayMs ?? 0));
+        throw new Error("database is locked");
+      }
       saved.push(car);
     },
     emit: (event: SseEvent) => {
@@ -242,6 +246,21 @@ describe("searchSites", () => {
 
   it("lets another site save a shared car when the first site could not save it", async () => {
     const { deps, saved } = setup({ dedupeKey: (_host, id) => `shared:${id}`, failingSave: ["alpha.test"] });
+
+    const outcomes = await searchSites(filters, deps);
+
+    expect(outcomes[0]).toMatchObject({ site: "alpha", status: "failed", carsFound: 0 });
+    expect(outcomes[1]).toEqual({ site: "beta", status: "done", carsFound: 2, reason: null });
+    expect(saved.map((car) => car.link).sort()).toEqual(["https://beta.test/car/1", "https://beta.test/car/2"]);
+  });
+
+  it("saves a shared car on another site when the site saving it fails mid-save", async () => {
+    // alpha's save is still running when beta reaches the same key
+    const { deps, saved } = setup({
+      dedupeKey: (_host, id) => `shared:${id}`,
+      failingSave: ["alpha.test"],
+      saveDelayMs: 30,
+    });
 
     const outcomes = await searchSites(filters, deps);
 

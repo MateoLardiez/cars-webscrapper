@@ -32,7 +32,7 @@ async function searchSite(
   site: SiteEntry,
   filters: SearchFilters,
   deps: SearchSitesDeps,
-  dedupeKeys: Set<string>
+  dedupeClaims: Map<string, Promise<void>>
 ): Promise<SiteOutcome> {
   const emitStatus = (status: SiteStatus) => deps.emit({ type: "site_status", ...status });
   emitStatus({ site: site.id, status: "running", carsFound: 0, reason: null });
@@ -43,7 +43,7 @@ async function searchSite(
       ...deps,
       saveCar: (car) => deps.saveCar({ ...car, site: site.id }),
       emit: tagged(site.id, deps.emit),
-      dedupeKeys,
+      dedupeClaims,
     });
     if (result.kind === "done") {
       outcome = { site: site.id, status: "done", carsFound: result.saved, reason: null };
@@ -67,14 +67,14 @@ export async function searchSites(filters: SearchFilters, deps: SearchSitesDeps)
   const { sites } = await deps.extractor.sites();
   const outcomes: SiteOutcome[] = new Array<SiteOutcome>(sites.length);
   // The same car can be listed by several sites: it is saved once per search
-  const dedupeKeys = new Set<string>();
+  const dedupeClaims = new Map<string, Promise<void>>();
 
   let next = 0;
   const worker = async () => {
     while (next < sites.length) {
       const index = next++;
       const site = sites[index];
-      if (site) outcomes[index] = await searchSite(site, filters, deps, dedupeKeys);
+      if (site) outcomes[index] = await searchSite(site, filters, deps, dedupeClaims);
     }
   };
   await Promise.all(Array.from({ length: Math.min(MAX_PARALLEL_SITES, sites.length) }, worker));

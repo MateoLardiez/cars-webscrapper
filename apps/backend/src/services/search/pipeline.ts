@@ -16,8 +16,9 @@ export interface PipelineDeps {
   usdRate: UsdRate;
   saveCar: (car: NewCar) => Promise<void>;
   emit: (event: SseEvent) => void;
-  // Dedupe keys of the cars saved so far in this search, shared by every site
-  dedupeKeys?: Set<string>;
+  // Save of each dedupe key claimed so far in this search (in progress or done),
+  // shared by every site so the same car is saved once
+  dedupeClaims?: Map<string, Promise<void>>;
 }
 
 export type PipelineResult =
@@ -43,18 +44,30 @@ async function saveIfMatches(
   const facts = { ...listing, priceUsd };
   if (!matchesFilters(facts, filters)) return false;
 
-  // Check and claim the key with no `await` in between: sites run in parallel,
-  // so the first one to get here saves the car and the others skip it
   const key = listing.dedupe_key;
-  if (key !== undefined && deps.dedupeKeys) {
-    if (deps.dedupeKeys.has(key)) return false;
-    deps.dedupeKeys.add(key);
-  }
-  try {
+  const claims = deps.dedupeClaims;
+  if (key === undefined || claims === undefined) {
     await deps.saveCar(toNewCar(listing, priceUsd));
+    return true;
+  }
+
+  // Sites run in parallel. A site that finds the key claimed waits for that save:
+  // if it worked the car is already saved, if it failed this site tries to save it.
+  for (let pending = claims.get(key); pending !== undefined; pending = claims.get(key)) {
+    try {
+      await pending;
+      return false;
+    } catch {
+      if (claims.get(key) === pending) claims.delete(key);
+    }
+  }
+  // No `await` between the check above and the claim below
+  const save = deps.saveCar(toNewCar(listing, priceUsd));
+  claims.set(key, save);
+  try {
+    await save;
   } catch (err) {
-    // Not saved: another site may still save it
-    if (key !== undefined) deps.dedupeKeys?.delete(key);
+    if (claims.get(key) === save) claims.delete(key);
     throw err;
   }
   return true;
