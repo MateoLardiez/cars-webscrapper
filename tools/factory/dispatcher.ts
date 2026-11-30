@@ -22,6 +22,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { parseArgs, parseEnv } from "node:util";
+import { factoryEnv } from "./lib/factoryEnv.ts";
 import { decideReview, parseCryskStatus, prNumberFromUrl, type ReviewAction } from "./lib/review.ts";
 import {
   AGENT_LABEL,
@@ -41,6 +42,10 @@ import type { RunningAgent } from "./ui/src/lib/runningAgent.ts";
 const KANEO_URL = process.env.KANEO_URL ?? "http://localhost:5173";
 const PROJECT_ID = process.env.KANEO_PROJECT_ID ?? "zqkq7jtldcvxardzfsdyka33";
 const ENV_FILE = join(homedir(), ".config", "factory", "kaneo.env");
+const GITHUB_ENV_FILE = join(homedir(), ".config", "factory", "github.env");
+
+/** Set once in main(): the environment of every child process, reaching GitHub only through the repo-scoped token (lib/factoryEnv.ts). */
+let childEnv: NodeJS.ProcessEnv = {};
 
 const AREA_LABELS = ["backend", "frontend", "scrapling"] as const;
 type Area = (typeof AREA_LABELS)[number];
@@ -270,7 +275,7 @@ async function removeAgentLabel(apiKey: string, task: Task): Promise<void> {
 /** Runs a command and resolves with stdout even when it exits non-zero (some CLIs report through exit codes). */
 function run(cmd: string, args: string[], cwd: string): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
-    execFile(cmd, args, { cwd, maxBuffer: 32 * 1024 * 1024 }, (error, stdout, stderr) => {
+    execFile(cmd, args, { cwd, env: childEnv, maxBuffer: 32 * 1024 * 1024 }, (error, stdout, stderr) => {
       if (error && typeof error.code !== "number") {
         reject(error); // the command could not start at all
         return;
@@ -399,21 +404,11 @@ function parseAgentOutput(stdout: string): AgentResult {
   };
 }
 
-/**
- * The agent's environment: ours minus the internals of a Claude Code session that may have
- * launched the dispatcher (they would make the agent behave as a nested session).
- */
-function agentEnv(): NodeJS.ProcessEnv {
-  return Object.fromEntries(
-    Object.entries(process.env).filter(([name]) => name !== "CLAUDECODE" && !name.startsWith("CLAUDE_CODE_")),
-  );
-}
-
 function runAgent(agentRun: AgentRun, repoRoot: string, onStart: (pid: number) => void): Promise<AgentResult> {
   return new Promise((resolve, reject) => {
     const child = spawn("claude", agentRun.args, {
       cwd: repoRoot, // the Kaneo MCP server is configured with local scope for this folder
-      env: agentEnv(),
+      env: childEnv,
       stdio: ["ignore", "pipe", "inherit"],
       timeout: AGENT_TIMEOUT_MS,
     });
@@ -497,7 +492,9 @@ async function escalate(apiKey: string, repoRoot: string, task: Task, pr: number
   if (notify.code !== 0) console.error(`  notify-send falló: ${notify.stderr.trim()}`);
 
   if (pr) {
-    const user = process.env.FACTORY_NOTIFY_GITHUB_USER ?? (await run("gh", ["api", "user", "--jq", ".login"], repoRoot)).stdout.trim();
+    const user =
+      process.env.FACTORY_NOTIFY_GITHUB_USER ??
+      (await run("gh", ["repo", "view", "--json", "owner", "--jq", ".owner.login"], repoRoot)).stdout.trim();
     const mention = user ? `@${user} ` : "";
     const body = `${mention}la factory no pudo cerrar este PR sola: ${reason}. Necesita revisión humana.`;
     const posted = await run("gh", ["pr", "comment", String(pr), "--body", body], repoRoot);
@@ -693,17 +690,17 @@ async function tick(apiKey: string, dryRun: boolean): Promise<void> {
   await afterAgent(apiKey, repoRoot, task, prUrl, existingPr === null, failure);
 }
 
-/** Reads the Kaneo key without putting it in process.env, so no child process (the agent included) inherits it. */
-function loadApiKey(): string {
+/** Reads one key from an env file without putting it in process.env, so no child process inherits it by accident. */
+function readSecret(file: string, key: string): string {
   let content: string;
   try {
-    content = readFileSync(ENV_FILE, "utf8");
+    content = readFileSync(file, "utf8");
   } catch {
-    throw new Error(`Could not read ${ENV_FILE}`);
+    throw new Error(`Could not read ${file}`);
   }
-  const apiKey = parseEnv(content).KANEO_API_KEY;
-  if (!apiKey) throw new Error(`KANEO_API_KEY is not set in ${ENV_FILE}`);
-  return apiKey;
+  const value = parseEnv(content)[key];
+  if (!value) throw new Error(`${key} is not set in ${file}`);
+  return value;
 }
 
 interface Options {
@@ -726,7 +723,8 @@ function parseOptions(): Options {
 
 async function main(): Promise<void> {
   const { intervalSeconds, dryRun } = parseOptions();
-  const apiKey = loadApiKey();
+  const apiKey = readSecret(ENV_FILE, "KANEO_API_KEY");
+  childEnv = factoryEnv(process.env, readSecret(GITHUB_ENV_FILE, "GH_TOKEN"));
 
   if (intervalSeconds === null) {
     await tick(apiKey, dryRun);

@@ -38,6 +38,7 @@ Product management (tasks, projects, labels) lives in Kaneo, reachable through t
 
 - Run: `npx tsx tools/factory/dispatcher.ts` (once), `--interval <seconds>` (loop), `--dry-run` (print only).
 - The Kaneo REST API key lives in `~/.config/factory/kaneo.env` (`KANEO_API_KEY`), outside the repo.
+- The factory reaches GitHub only through a fine-grained token limited to this repo: `GH_TOKEN` in `~/.config/factory/github.env`. `lib/factoryEnv.ts` builds the env of every child process: no SSH agent or keys, git over HTTPS with `gh auth git-credential`.
 - Crysk (`.github/workflows/crysk.yml`, `.crysk/config.json`) reviews every PR in CI; it never edits code. The agent runs the `crysk-loop` procedure (`npx -y crysk skills load crysk-loop`) to fix findings, max 3 fix pushes. The dispatcher then merges (squash, task to `done`) when no BLOCKER/CRITICAL is left, or escalates: Kaneo comment, task stays `in-review` without `agent-task`, `notify-send` and a PR mention. Only the dispatcher merges.
 - Pure rules live in `tools/factory/lib/` (`select.ts`: which task; `review.ts`: merge/fix/escalate) with vitest tests (`npm --workspace @cars-webscrapper/factory test`).
 - If a run ends without a PR, the dispatcher comments "Necesita humano", moves the task to `to-do` and removes `agent-task`. Re-add the label to retry.

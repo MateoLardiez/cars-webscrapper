@@ -97,7 +97,13 @@ Kaneo task (to-do + agent-task)
   claude mcp add --transport http kaneo http://localhost:5173/api/mcp
   claude mcp list   # kaneo should show "Connected"
   ```
-- The GitHub CLI (`gh`) logged in with push access to this repo, and `uv` installed.
+- The GitHub CLI (`gh`) and `uv` installed.
+- A GitHub fine-grained token limited to this repo, so agents cannot push to your other repos. In GitHub, Settings, Developer settings, Fine-grained tokens: repository access "Only select repositories" (this one), permissions Contents, Pull requests and Issues set to Read and write. Store it outside the repo:
+  ```bash
+  printf 'GH_TOKEN=%s\n' 'YOUR_TOKEN' > ~/.config/factory/github.env
+  chmod 600 ~/.config/factory/github.env
+  ```
+  The dispatcher runs the agent and its own `git`/`gh` calls with only that token: over HTTPS, without your SSH agent or SSH keys.
 - A Kaneo API key for the dispatcher. Create it in Kaneo and store it outside the repo:
   ```bash
   mkdir -p ~/.config/factory
@@ -153,7 +159,7 @@ Crysk only reviews; it never edits code. The agent closes the loop in the same r
 Then the dispatcher decides, without an LLM, from `crysk status --json`:
 
 - **No blocking finding left** (BLOCKER or CRITICAL): it squash-merges the PR, deletes the branch and the worktree, and moves the task to Done. Minor findings left unanswered do not block; they are listed in the Kaneo comment.
-- **Blocking findings left, the merge fails, or the agent crashed with a PR open:** it does not merge. It comments in Kaneo, leaves the task In Review without `agent-task`, sends a desktop notification (`notify-send`) and mentions you on the PR. Add `agent-task` again to let an agent retry. The GitHub mention uses the account `gh` is logged in as (or `FACTORY_NOTIFY_GITHUB_USER`); GitHub does not notify you about your own comments, so it only reaches you once the agent pushes with a separate account.
+- **Blocking findings left, the merge fails, or the agent crashed with a PR open:** it does not merge. It comments in Kaneo, leaves the task In Review without `agent-task`, sends a desktop notification (`notify-send`) and mentions you on the PR. Add `agent-task` again to let an agent retry. The PR mention goes to the repo owner (or `FACTORY_NOTIFY_GITHUB_USER`); GitHub does not notify you about comments made with your own token, so rely on the desktop notification.
 
 On every run the dispatcher also checks agent PRs that are already open: merged by hand means the task goes to Done; findings still pending send the agent back to fix them before it takes any new task.
 
@@ -168,4 +174,4 @@ Dispatcher tests: `npm --workspace @cars-webscrapper/factory test` (selection an
 ### Known limits
 
 - If you stop the dispatcher while an agent is running, the agent stops too and the task stays In Progress with `agent-task`. The dispatcher then reports "busy" until you move that task by hand.
-- The deny rules for the agent (no force push, no push to `main`) are a safety net, not a guarantee. Protect `main` with GitHub branch protection.
+- `main` is protected (the `crysk` check must pass, no force push), but admins are exempt and the token is yours, so it does not stop an agent. What keeps agents off `main` are the prompt and the deny rules.
