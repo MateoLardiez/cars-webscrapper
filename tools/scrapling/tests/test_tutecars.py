@@ -80,7 +80,15 @@ def test_unpublished_cars_and_motorcycle_brands_are_left_out():
 
 def test_agent_contact_data_is_dropped():
     answer = '1:{"cars":[{"id":"a","agentName":"Someone","agentPhoneNumber":"123"}],"hasMore":false}'
-    assert json.loads(results(answer)) == {"cars": [{"id": "a"}]}
+    assert json.loads(results(answer)) == {"cars": [{"id": "a"}], "hasMore": False}
+
+
+def test_cars_beyond_what_the_page_loads_fail_the_site_after_the_first_ones():
+    answer = results(ANSWER.replace('"hasMore":false', '"hasMore":true'))
+    first = list_listings(LIST_URL, fetch_html=lambda _url: answer)
+    assert len(first["listings"]) == 5
+    second = list_listings(first["next_page_url"])
+    assert "more cars than its results page loads" in second["error"]
 
 
 def test_answer_without_cars_is_an_error():

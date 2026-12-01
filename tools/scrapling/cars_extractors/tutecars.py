@@ -32,6 +32,8 @@ START_URL = f"https://{HOSTNAME}{PATH_PREFIX}"
 CARD_CURRENCY = "ARS"
 # Every car is from this year or later, so this filter hides none
 ALL_CARS_URL = f"{START_URL}?minYear=1900"
+# "Next page" of a list the site says is not complete: reading it fails
+BEYOND_URL = f"{START_URL}?beyond=1"
 
 RETRY_DELAY_SECONDS = 2.0
 _LOAD_ATTEMPTS = 2
@@ -124,6 +126,8 @@ def _render(url: str, browse: Callable[..., Any] = StealthyFetcher.fetch) -> str
 
 def fetch(url: str, render: Get = _render, get: Get = _get) -> str:
     """The HTML of a car page, or every car of the site (JSON text) for the results URL."""
+    if url == BEYOND_URL:
+        raise RuntimeError("TuteCars has more cars than its results page loads: the rest were not read")
     path = urlparse(url).path
     if path.startswith(CAR_PREFIX + "/"):
         return get(url)
@@ -134,7 +138,8 @@ def fetch(url: str, render: Get = _render, get: Get = _get) -> str:
     if start < 0:
         raise ValueError("No cars in the answer of the results page")
     data, _end = json.JSONDecoder().raw_decode(answer, start)
-    return json.dumps({"cars": [{k: car[k] for k in _CAR_FIELDS if k in car} for car in data["cars"]]})
+    cars = [{k: car[k] for k in _CAR_FIELDS if k in car} for car in data["cars"]]
+    return json.dumps({"cars": cars, "hasMore": bool(data.get("hasMore"))})
 
 
 def is_results_page(text: str) -> bool:
@@ -233,5 +238,6 @@ def parse_listing_details(html: str, url: str) -> dict[str, Any]:
 
 
 def next_page_url(text: str, current_url: str) -> str | None:
-    """None: the first page has every car."""
-    return None
+    """None when the first page has every car. If the site says there are more,
+    a URL that fails: the cars read stay saved and the site is reported failed."""
+    return BEYOND_URL if json.loads(text).get("hasMore") else None
