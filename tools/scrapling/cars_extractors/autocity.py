@@ -22,7 +22,7 @@ from urllib.parse import parse_qs, urlencode, urljoin, urlparse, urlunparse
 from scrapling.fetchers import Fetcher
 from scrapling.parser import Selector
 
-from .catalog import canonical_brand, canonical_model, slugify, split_brand_model
+from .catalog import canonical_brand, canonical_model, model_from_slug, slugify, split_brand_model
 from .numbers import parse_es_ar_number
 
 SITE_ID = "autocity"
@@ -80,10 +80,12 @@ def _results_url(parsed: Any, terms: list[str], page: int) -> str:
     return urlunparse(parsed._replace(path="/".join(segments) + "/"))
 
 
-def _catalog_model(brand: str, model: str) -> str | None:
-    """The catalog model of a pair of path terms ("m-renault", "m-stepway")."""
+def _catalog_model(brand: str, model: str) -> str:
+    """The catalog model of a pair of path terms ("m-renault", "m-stepway"). A
+    slug of no catalog model is only equal to itself."""
     name = canonical_brand(brand.removeprefix("m-").replace("-", " "))
-    return canonical_model(name, model.removeprefix("m-").replace("-", " "))
+    slug = model.removeprefix("m-")
+    return model_from_slug(name, slug) or slug
 
 
 def _model_page_is_enough(brand_html: str, brand: str, model: str) -> bool:

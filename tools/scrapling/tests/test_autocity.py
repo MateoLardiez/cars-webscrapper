@@ -180,6 +180,11 @@ def test_model_page_is_used_when_the_site_lists_no_version_apart(brand, model, l
         ("m-honda", "m-hr-v", ("m-crv",)),
         # The site lists a version of the model under a name of its own
         ("m-renault", "m-sandero", ("m-sandero", "m-stepway")),
+        # The same for a model whose name has a hyphen
+        ("m-chevrolet", "m-s-10", ("m-s-10", "m-s-10-cabina-doble")),
+        ("m-honda", "m-hr-v", ("m-hr-v", "m-hrv")),
+        ("m-honda", "m-zr-v", ("m-zr-v", "m-zr-v-touring")),
+        ("m-toyota", "m-ch-r", ("m-ch-r", "m-chr")),
         # No model filter to check against
         ("m-ford", "m-ka", ()),
     ],
