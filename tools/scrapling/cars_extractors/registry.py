@@ -3,12 +3,13 @@
 from types import ModuleType
 from urllib.parse import urlparse
 
-from . import carone, grupoquijada, kavak
+from . import autocity, carone, grupoquijada, kavak
 
 _ADAPTERS: dict[str, tuple[str, ModuleType]] = {
     kavak.HOSTNAME: (kavak.PATH_PREFIX, kavak),
     carone.HOSTNAME: (carone.PATH_PREFIX, carone),
     grupoquijada.HOSTNAME: (grupoquijada.PATH_PREFIX, grupoquijada),
+    autocity.HOSTNAME: (autocity.PATH_PREFIX, autocity),
 }
 
 
