@@ -123,6 +123,13 @@ describe("runPipeline", () => {
     expect(listCalls).toEqual([]);
   });
 
+  it("finishes a site with no results as done, without opening any listing", async () => {
+    const { deps, detailCalls, saved } = setup({ pages: { p1: page([]) }, listings: {} });
+    expect(await runPipeline("p1", filters, deps)).toEqual({ kind: "done", saved: 0 });
+    expect(detailCalls).toEqual([]);
+    expect(saved).toEqual([]);
+  });
+
   it("passes the filters to the site in its currency, on every page", async () => {
     const { deps, listCalls } = setup({
       pages: { p1: page([], "p2"), p2: page([]) },
