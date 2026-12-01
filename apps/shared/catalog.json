@@ -186,7 +186,9 @@
       "models": [
         {
           "name": "C3",
-          "aliases": []
+          "aliases": [
+            "C 3"
+          ]
         }
       ]
     },
