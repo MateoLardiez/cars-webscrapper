@@ -18,7 +18,7 @@ The API answers HTTP 500 to a parameter it does not know, so only filters
 checked against a real site are sent: km (both ends inclusive) and
 transmission. Price is not sent because a catalog mixes pesos and dollars, and
 brand and model are not sent because `model_name` only matches the exact name
-("C3" would miss "C3 AIRCROSS"). The backend filters those on the cards.
+("Gol" would miss "GOL TREND"). The backend filters those on the cards.
 """
 
 import json
@@ -104,8 +104,8 @@ def _display(text: str | None) -> str | None:
 
 
 def _name(brand: str | None, raw_model: str | None, version: str | None) -> str | None:
-    """The site's own model wording, not the catalog one: "C3 AIRCROSS" stays,
-    while `model` says "C3"."""
+    """The site's own model wording, not the catalog one: "GOL TREND" stays,
+    while `model` says "Gol"."""
     return " ".join(p for p in (brand, raw_model, version) if p) or None
 
 

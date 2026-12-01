@@ -171,7 +171,7 @@ def listing_filter(params: dict[str, str], post: Post) -> dict[str, Any] | None:
             return None
         api_filter["carone_marca"] = {"in": brand_ids}
         if model:
-            # "C3 Aircross" counts as a "C3", the same as on the other sites
+            # The site's variants count as the model, the same as on the other sites
             model_ids = [m["id"] for m in _options(found.get("models"))
                          if m.get("brand_id") in brand_ids
                          and normalize(canonical_model(brand, m["label"]) or "") == normalize(model)]

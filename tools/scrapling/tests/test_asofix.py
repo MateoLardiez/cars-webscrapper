@@ -39,7 +39,7 @@ def test_cards_come_from_the_api_answer():
     assert cards[0] == {
         "name": "Renault KARDIAN 1.0 T PREMIERE EDITION EDC L24",
         "brand": "Renault",
-        "model": "KARDIAN",
+        "model": "Kardian",
         "link": CAR_URL,
         "year": 2025,
         "km": 30997,
@@ -54,12 +54,12 @@ def test_name_keeps_the_site_model_while_model_is_canonical():
     answer = json.loads(fixture("asofix_list.json"))
     answer["data"][0].update(brand_name="CITROEN", model_name="C3 AIRCROSS", version="1.2 FEEL")
     card = SITE.parse_listing_cards(json.dumps(answer), START)[0]
-    assert (card["brand"], card["model"], card["name"]) == ("Citroën", "C3", "Citroën C3 AIRCROSS 1.2 FEEL")
+    assert (card["brand"], card["model"], card["name"]) == ("Citroën", "C3 Aircross", "Citroën C3 AIRCROSS 1.2 FEEL")
 
     detail = json.loads(fixture("asofix_detail.json"))
     detail["data"].update(brand="CITROEN", model="C3 AIRCROSS", version="1.2 FEEL")
     details = SITE.parse_listing_details(json.dumps(detail), CAR_URL)
-    assert (details["model"], details["name"]) == ("C3", "Citroën C3 AIRCROSS 1.2 FEEL")
+    assert (details["model"], details["name"]) == ("C3 Aircross", "Citroën C3 AIRCROSS 1.2 FEEL")
 
 
 def test_a_card_priced_in_dollars_has_no_card_price():
@@ -81,7 +81,7 @@ def test_details_of_one_car():
     assert SITE.parse_listing_details(fixture("asofix_detail.json"), CAR_URL) == {
         "name": "Renault KARDIAN 1.0 T PREMIERE EDITION EDC L24",
         "brand": "Renault",
-        "model": "KARDIAN",
+        "model": "Kardian",
         "year": 2025,
         "km": 30997,
         "price_original": 31500000,

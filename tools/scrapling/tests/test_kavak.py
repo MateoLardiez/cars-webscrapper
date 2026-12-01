@@ -153,6 +153,35 @@ def test_filtered_url_puts_brand_and_model_in_query_params():
     )
 
 
+@pytest.mark.parametrize(
+    "brand, model, expected",
+    [
+        # Kavak writes spaces as "_" and ignores a value it does not know
+        ("Citroën", "C3 Aircross", "c3_aircross"),
+        ("Renault", "Mégane", "megane"),
+        ("Volkswagen", "T-Cross", "t-cross"),
+        # Variants Kavak lists apart are asked for together
+        ("Renault", "Sandero", "sandero%2Csandero_stepway"),
+        ("Ford", "Focus", "focus%2Cfocus_ii%2Cfocus_iii"),
+        ("Ford", "Fiesta", "fiesta%2Cfiesta_kinetic_design"),
+        ("Renault", "Oroch", "duster_oroch"),
+    ],
+)
+def test_filtered_url_writes_the_model_as_kavak_does(brand, model, expected):
+    from cars_extractors.kavak import filtered_url
+
+    start = "https://www.kavak.com/ar/usados"
+    assert filtered_url(start, {"brand": brand, "model": model}).endswith(f"&model={expected}")
+
+
+def test_filtered_url_reads_the_whole_brand_when_no_value_covers_the_model():
+    from cars_extractors.kavak import filtered_url
+
+    # Kavak lists "Onix +" apart and ignores its value
+    start = "https://www.kavak.com/ar/usados"
+    assert filtered_url(start, {"brand": "Chevrolet", "model": "Onix"}) == f"{start}?maker=chevrolet"
+
+
 def test_filtered_url_ignores_a_model_without_brand_and_keeps_user_params():
     from cars_extractors.kavak import filtered_url
 

@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlencode, urljoin, urlparse, urlunparse
 
 from scrapling.parser import Selector
 
-from .catalog import canonical_brand, canonical_model, slugify, split_brand_model
+from .catalog import canonical_brand, canonical_model, normalize, slugify, split_brand_model
 from .numbers import parse_es_ar_number
 
 SITE_ID = "kavak"
@@ -120,6 +120,30 @@ def results_url(url: str) -> str:
 _FILTER_PARAMS = ("min_km", "max_km", "min_price", "max_price", "transmission")
 _TRANSMISSION_VALUES = {"manual": "manual", "automatic": "automatico"}
 
+# What Kavak takes in `model` when it is not just the catalog name: the variants
+# it lists apart are asked for together, comma separated. None: Kavak ignores the
+# value of one of its variants ("onix_+"), so the whole brand is read
+_MODEL_VALUES: dict[tuple[str, str], str | None] = {
+    ("Chevrolet", "Cruze"): "cruze,cruze_ii",
+    ("Chevrolet", "Joy"): "joy,joy_plus",
+    ("Chevrolet", "Onix"): None,
+    ("Ford", "Fiesta"): "fiesta,fiesta_kinetic_design",
+    ("Ford", "Focus"): "focus,focus_ii,focus_iii",
+    ("Nissan", "Kicks"): "kicks,kicks_play",
+    ("Renault", "Oroch"): "duster_oroch",
+    ("Renault", "Sandero"): "sandero,sandero_stepway",
+    ("Volkswagen", "Fox"): "fox,crossfox",
+    ("Volkswagen", "Gol"): "gol,gol_trend",
+    ("Volkswagen", "Golf"): "golf,golf_variant",
+    ("Volkswagen", "Suran"): "suran,suran_cross",
+    ("Volkswagen", "Tiguan"): "tiguan,tiguan_allspace",
+}
+
+
+def _model_value(brand: str, model: str) -> str | None:
+    """Kavak writes spaces as "_" and ignores a value it does not know."""
+    return _MODEL_VALUES.get((brand, model), normalize(model).replace(" ", "_"))
+
 
 def filtered_url(url: str, filters: dict[str, Any]) -> str:
     """Add the search filters to a results URL so Kavak returns only matching
@@ -136,7 +160,7 @@ def filtered_url(url: str, filters: dict[str, Any]) -> str:
     if filters.get("brand"):
         values["maker"] = slugify(filters["brand"])
         if filters.get("model"):
-            values["model"] = slugify(filters["model"])
+            values["model"] = _model_value(filters["brand"], filters["model"])
     for param, value in values.items():
         if value is not None and param not in query:
             query[param] = [str(value)]

@@ -118,10 +118,11 @@ def test_brand_model_and_transmission_become_site_ids():
     }
 
 
-def test_a_model_includes_its_variants():
-    result = listing_filter({"brand": "Citroën", "model": "C3"}, FakeApi())
+@pytest.mark.parametrize("model, ids", [("C3", ["11971"]), ("C3 Aircross", ["25118"])])
+def test_a_model_does_not_take_another_that_starts_the_same_way(model, ids):
+    result = listing_filter({"brand": "Citroën", "model": model}, FakeApi())
     assert result is not None
-    assert result["carone_modelo"] == {"in": ["11971", "25118"]}  # C3 and C3 Aircross
+    assert result["carone_modelo"] == {"in": ids}
 
 
 def test_brand_the_site_does_not_sell_asks_no_products():

@@ -40,8 +40,41 @@ def test_canonical_model_uses_the_model_that_starts_the_text(raw, expected):
 
 
 def test_model_prefix_must_end_at_a_word_boundary():
-    # "Golf" is another model, not a "Gol"
-    assert canonical_model("Volkswagen", "Golf") == "Golf"
+    # "Gold" is not a "Gol"
+    assert canonical_model("Volkswagen", "Gold") == "Gold"
+
+
+@pytest.mark.parametrize(
+    "brand, raw, expected",
+    [
+        ("Renault", "Clio Mio", "Clio"),
+        ("Nissan", "March", "March"),
+        ("Peugeot", "308", "308"),
+        # The longest name wins over the one it starts with
+        ("Volkswagen", "Golf 7", "Golf"),
+        ("Citroën", "C3 AIRCROSS", "C3 Aircross"),
+        ("Citroën", "C 4 lounge", "C4 Lounge"),
+        ("Toyota", "Corolla Cross", "Corolla Cross"),
+        ("Renault", "DUSTER OROCH", "Oroch"),
+        # Versions the sites list apart
+        ("Renault", "Stepway", "Sandero"),
+        ("Renault", "Sandero Stepway", "Sandero"),
+        ("Volkswagen", "CrossFox", "Fox"),
+        # Other spellings
+        ("Honda", "Crv", "CR-V"),
+        ("Nissan", "X- Trail", "X-Trail"),
+        ("Toyota", "Ch-r", "C-HR"),
+        ("Ford", "Bronco", "Bronco Sport"),
+        ("Citroën", "C-Elysée", "C-Elysée"),
+    ],
+)
+def test_canonical_model_of_the_names_the_sites_use(brand, raw, expected):
+    assert canonical_model(brand, raw) == expected
+
+
+@pytest.mark.parametrize("model", ["CB300F", "CB 125F", "V-Men"])
+def test_motorcycle_models_are_not_in_the_catalog(model):
+    assert canonical_model("Honda", model) == model
 
 
 def test_unknown_model_or_brand_is_left_as_read():
@@ -57,7 +90,7 @@ def test_model_is_looked_up_only_under_its_brand():
 def test_split_brand_model_from_a_title():
     assert split_brand_model("Ford Focus III") == ("Ford", "Focus")
     assert split_brand_model("VW Gol Trend") == ("Volkswagen", "Gol")
-    assert split_brand_model("Citroën C3 Aircross") == ("Citroën", "C3")
+    assert split_brand_model("Citroën C3 Aircross") == ("Citroën", "C3 Aircross")
     assert split_brand_model("Lada Niva") == (None, None)
 
 
