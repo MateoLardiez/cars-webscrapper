@@ -210,7 +210,9 @@
       "models": [
         {
           "name": "HR-V",
-          "aliases": []
+          "aliases": [
+            "HRV"
+          ]
         }
       ]
     },

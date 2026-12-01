@@ -3,7 +3,7 @@
 from types import ModuleType
 from urllib.parse import urlparse
 
-from . import autocity, avec, carone, grupoquijada, kavak
+from . import autocity, avec, carone, grupoquijada, kavak, tutecars
 
 _ADAPTERS: dict[str, tuple[str, ModuleType]] = {
     kavak.HOSTNAME: (kavak.PATH_PREFIX, kavak),
@@ -11,6 +11,7 @@ _ADAPTERS: dict[str, tuple[str, ModuleType]] = {
     grupoquijada.HOSTNAME: (grupoquijada.PATH_PREFIX, grupoquijada),
     avec.HOSTNAME: (avec.PATH_PREFIX, avec),
     autocity.HOSTNAME: (autocity.PATH_PREFIX, autocity),
+    tutecars.HOSTNAME: (tutecars.PATH_PREFIX, tutecars),
 }
 
 
@@ -21,7 +22,9 @@ def get_adapter(url: str) -> ModuleType | None:
         return None
     prefix, module = entry
     path = parsed.path
-    return module if path == prefix or path.startswith(prefix + "/") else None
+    # A site whose car pages are not under the results path names the other prefixes
+    prefixes = (prefix, *getattr(module, "EXTRA_PATH_PREFIXES", ()))
+    return module if any(path == p or path.startswith(p + "/") for p in prefixes) else None
 
 
 def list_sites() -> list[dict[str, str | None]]:
