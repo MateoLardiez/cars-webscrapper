@@ -101,6 +101,7 @@ def test_sites_lists_every_adapter_with_its_start_url():
             {"id": "carone", "start_url": "https://carone.com.ar/comprar?carOptions=usados", "currency": "ARS"},
             {"id": "grupoquijada", "start_url": "https://grupoquijada.com.ar/usados", "currency": "ARS"},
             {"id": "avec", "start_url": "https://avec.com.ar/usados", "currency": "ARS"},
+            {"id": "autocity", "start_url": "https://autocity.com.ar/catalogo/usados/", "currency": "ARS"},
         ]
     }
 
