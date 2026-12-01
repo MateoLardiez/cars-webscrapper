@@ -186,7 +186,9 @@
       "models": [
         {
           "name": "C3",
-          "aliases": []
+          "aliases": [
+            "C 3"
+          ]
         }
       ]
     },
@@ -210,7 +212,9 @@
       "models": [
         {
           "name": "HR-V",
-          "aliases": []
+          "aliases": [
+            "HRV"
+          ]
         }
       ]
     },
