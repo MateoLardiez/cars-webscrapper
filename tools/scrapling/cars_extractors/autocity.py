@@ -37,9 +37,6 @@ _RESULTS_PATH = re.compile(rf"^{PATH_PREFIX}(?P<terms>(?:/m-[^/]+){{0,2}})(?:/pa
 
 # Catalog models whose slug on the site is not the slugified name
 _MODEL_SLUGS = {("Ford", "EcoSport"): "eco-sport", ("Chevrolet", "S10"): "s-10"}
-# Models the search also matches under a longer name ("C3 Aircross", "Corolla
-# Cross"), which the site lists in another path: only the brand goes in the URL
-_BRAND_ONLY_MODELS = {("Citroën", "C3"), ("Toyota", "Corolla")}
 
 _TRANSMISSION_VALUES = {"manual": "manual", "automatic": "automático"}
 # The site only takes closed km ranges
@@ -76,18 +73,41 @@ def _results_url(parsed: Any, terms: list[str], page: int) -> str:
     return urlunparse(parsed._replace(path="/".join(segments) + "/"))
 
 
+def _model_page_is_enough(parsed: Any, brand: str, model: str, get: Get) -> bool:
+    """Whether the model page has every car the search counts as the model.
+
+    The search also takes longer names ("C3 Aircross" is a "C3"), which the site
+    lists in other paths. Only the brand page says which models it has."""
+    try:
+        html = get(_results_url(parsed._replace(query=""), [brand], 1))
+    except RuntimeError as exc:
+        if str(exc) != "HTTP 404":
+            raise
+        return False
+    listed = {
+        node.attrib.get("data-slug", "")
+        for node in Selector(html).css("[data-parentitemslug]")
+        if node.attrib.get("data-parentitemslug") == brand
+    }
+    return model in listed and not any(slug.startswith(f"{model}-") for slug in listed)
+
+
 def fetch(url: str, get: Get = _get) -> str:
     """The HTML of a car page or a results page.
 
-    The site answers 404 for a brand or model it has no cars of (or names
-    differently), so a results page falls back to the brand and then to the
-    whole catalog. The search still checks brand and model of every car."""
+    A model page that could miss cars of the model is replaced by the brand
+    page. The site answers 404 for a brand or model it has no cars of, so a
+    results page then falls back to the brand and to the whole catalog. The
+    search still checks brand and model of every car."""
     parsed = urlparse(url)
     match = _RESULTS_PATH.match(parsed.path)
     if match is None:
         return get(url)
     terms = [t for t in match["terms"].split("/") if t]
     page = int(match["page"] or 1)
+    if len(terms) == 2 and not _model_page_is_enough(parsed, terms[0], terms[1], get):
+        terms.pop()
+        url = _results_url(parsed, terms, page)
     while True:
         try:
             return get(url)
@@ -105,7 +125,7 @@ def filtered_url(url: str, filters: dict[str, Any]) -> str:
     brand, model = filters.get("brand"), filters.get("model")
     if brand and parsed.path.rstrip("/") == PATH_PREFIX:
         terms = [f"m-{slugify(brand)}"]
-        if model and (brand, model) not in _BRAND_ONLY_MODELS:
+        if model:
             terms.append(f"m-{_MODEL_SLUGS.get((brand, model)) or slugify(model)}")
         parsed = urlparse(_results_url(parsed, terms, 1))
 
@@ -152,6 +172,13 @@ def _price(text: str) -> tuple[int | float | None, str | None]:
     return (amount, "ARS") if "$" in text else (None, None)
 
 
+def _is_catalog_link(link: str) -> bool:
+    """Whether a link read from a page stays in the site's used catalog. Any
+    other one would be fetched by the backend or shown to the user."""
+    parsed = urlparse(link)
+    return parsed.scheme == "https" and parsed.netloc == HOSTNAME and parsed.path.startswith(PATH_PREFIX + "/")
+
+
 def parse_listing_cards(html: str, base_url: str) -> list[dict[str, Any]]:
     """One card per car in a results page. A price in another currency than
     CARD_CURRENCY is left out: the car page gives it with its currency."""
@@ -160,7 +187,7 @@ def parse_listing_cards(html: str, base_url: str) -> list[dict[str, Any]]:
     for anchor in Selector(html).css("a[data-id]"):
         href = anchor.attrib.get("href", "")
         link = urljoin(base_url, href)
-        if not href or link in seen:
+        if not href or link in seen or not _is_catalog_link(link):
             continue
         seen.add(link)
         title = _text(anchor.css("h3"))
@@ -217,6 +244,7 @@ def parse_listing_details(html: str, url: str) -> dict[str, Any]:
     price, currency = _price(_text(page.css(".ac-product-financia-price")))
     # Redirects can answer with another car: the link must match the data
     canonical = page.css('link[rel="canonical"]')
+    link = canonical[0].attrib.get("href", "") if canonical else ""
     # First line: "1.6 Hatchback | Usado | Nafta". Second: "2013 | 140.500 km | Blanco"
     parts = [
         version,
@@ -234,7 +262,7 @@ def parse_listing_details(html: str, url: str) -> dict[str, Any]:
         "transmission": _feature(page, "Tipo de transmisión"),
         "color": _summary_field(page, ".ac-product-short-desc.secondOne", 2),
         "characteristics": ", ".join(p for p in parts if p) or None,
-        "link": (canonical[0].attrib.get("href") if canonical else None) or url,
+        "link": link if _is_catalog_link(link) else url,
     }
 
 

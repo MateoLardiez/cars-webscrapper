@@ -99,9 +99,6 @@ def test_details_of_another_page_is_an_error():
         ({"brand": "Peugeot", "model": "208"}, f"{BASE}m-peugeot/m-208/"),
         ({"brand": "Ford", "model": "EcoSport"}, f"{BASE}m-ford/m-eco-sport/"),
         ({"brand": "Chevrolet", "model": "S10"}, f"{BASE}m-chevrolet/m-s-10/"),
-        # The site keeps C3 Aircross and Corolla Cross apart, the search does not
-        ({"brand": "Citroën", "model": "C3"}, f"{BASE}m-citroen/"),
-        ({"brand": "Toyota", "model": "Corolla"}, f"{BASE}m-toyota/"),
         ({"model": "208"}, BASE),
         ({"min_km": 1000}, f"{BASE}?kms=1000-9999999"),
         ({"max_km": 60000}, f"{BASE}?kms=0-60000"),
@@ -133,18 +130,81 @@ def test_last_page_has_no_next():
     assert autocity.next_page_url(LIST_HTML, f"{BASE}page/22/") is None
 
 
+def brand_page(brand: str, *models: str) -> str:
+    """A brand page, with the model filter it offers."""
+    inputs = "".join(f'<input data-slug="{m}" data-parentitemslug="{brand}">' for m in models)
+    return f"<html><body>{inputs}</body></html>"
+
+
+def test_model_page_is_used_when_no_longer_model_name_exists():
+    requested: list[str] = []
+    pages = {
+        f"{BASE}m-peugeot/": brand_page("m-peugeot", "m-208", "m-2008"),
+        f"{BASE}m-peugeot/m-208/?t=manual": LIST_HTML,
+    }
+    assert autocity.fetch(f"{BASE}m-peugeot/m-208/?t=manual", get=fake_get(pages, requested)) == LIST_HTML
+    assert requested == [f"{BASE}m-peugeot/", f"{BASE}m-peugeot/m-208/?t=manual"]
+
+
+@pytest.mark.parametrize(
+    "brand, model, listed",
+    [
+        # The search counts these longer names as the model, the site keeps them apart
+        ("m-citroen", "m-c3", ("m-c3", "m-c3-aircross")),
+        ("m-toyota", "m-corolla", ("m-corolla", "m-corolla-cross")),
+        ("m-volkswagen", "m-gol", ("m-gol", "m-gol-trend")),
+        # The site does not list the model (no stock, or another slug)
+        ("m-honda", "m-hr-v", ("m-crv",)),
+        # No model filter to check against
+        ("m-ford", "m-ka", ()),
+    ],
+)
+def test_brand_page_is_used_when_the_model_page_could_miss_cars(brand, model, listed):
+    requested: list[str] = []
+    pages = {
+        f"{BASE}{brand}/": brand_page(brand, *listed),
+        f"{BASE}{brand}/page/2/?t=manual": LIST_HTML,
+    }
+    url = f"{BASE}{brand}/{model}/page/2/?t=manual"
+    assert autocity.fetch(url, get=fake_get(pages, requested)) == LIST_HTML
+    assert requested == [f"{BASE}{brand}/", f"{BASE}{brand}/page/2/?t=manual"]
+
+
 def test_missing_model_page_falls_back_to_the_brand_page():
     requested: list[str] = []
-    get = fake_get({f"{BASE}m-honda/page/2/?t=manual": LIST_HTML}, requested)
-    assert autocity.fetch(f"{BASE}m-honda/m-hr-v/page/2/?t=manual", get=get) == LIST_HTML
-    assert requested == [f"{BASE}m-honda/m-hr-v/page/2/?t=manual", f"{BASE}m-honda/page/2/?t=manual"]
+    pages = {
+        f"{BASE}m-honda/": brand_page("m-honda", "m-hr-v"),
+        f"{BASE}m-honda/?t=manual": LIST_HTML,
+    }
+    assert autocity.fetch(f"{BASE}m-honda/m-hr-v/?t=manual", get=fake_get(pages, requested)) == LIST_HTML
+    assert requested[1:] == [f"{BASE}m-honda/m-hr-v/?t=manual", f"{BASE}m-honda/?t=manual"]
+
+
+@pytest.mark.parametrize(
+    "href",
+    [
+        "http://169.254.169.254/latest/meta-data/",
+        "https://example.com/catalogo/usados/m-fiat/m-palio/x/",
+        "http://autocity.com.ar/catalogo/usados/m-fiat/m-palio/x/",
+        "https://autocity.com.ar@example.com/catalogo/usados/x/",
+        "javascript:alert(1)",
+        "/wp-admin/",
+    ],
+)
+def test_links_outside_the_catalog_are_not_followed(href):
+    html = LIST_HTML.replace(CAR_URL, href)
+    assert href not in [c["link"] for c in autocity.parse_listing_cards(html, BASE)]
+    assert len(autocity.parse_listing_cards(html, BASE)) == 2
+    detail = DETAIL_HTML.replace(f'href="{CAR_URL}"', f'href="{href}"')
+    assert autocity.parse_listing_details(detail, CAR_URL)["link"] == CAR_URL
 
 
 def test_missing_brand_page_falls_back_to_the_whole_catalog():
     requested: list[str] = []
     get = fake_get({BASE: LIST_HTML}, requested)
     assert autocity.fetch(f"{BASE}m-jeep/m-renegade/", get=get) == LIST_HTML
-    assert requested == [f"{BASE}m-jeep/m-renegade/", f"{BASE}m-jeep/", BASE]
+    # The first request looks for the brand's models
+    assert requested == [f"{BASE}m-jeep/", f"{BASE}m-jeep/", BASE]
 
 
 def test_missing_car_page_does_not_fall_back():
