@@ -122,8 +122,22 @@ def test_next_page():
     assert autocity.next_page_url(LIST_HTML, url) == f"{BASE}page/2/?t=manual"
 
 
+def pager(path: str, number: int) -> str:
+    return f'<html><body><a href="{BASE}{path}page/{number}/?utm_source=google">{number}</a></body></html>'
+
+
 def test_next_page_from_a_later_page():
-    assert autocity.next_page_url(LIST_HTML, f"{BASE}m-ford/page/2/") == f"{BASE}m-ford/page/3/"
+    assert autocity.next_page_url(pager("m-ford/", 3), f"{BASE}m-ford/page/2/") == f"{BASE}m-ford/page/3/"
+
+
+def test_next_page_follows_the_page_that_answered():
+    # The brand page replaced the model page: the next pages are the brand's
+    url = f"{BASE}m-citroen/m-c3/?t=manual"
+    assert autocity.next_page_url(pager("m-citroen/", 2), url) == f"{BASE}m-citroen/page/2/?t=manual"
+
+
+def test_next_page_ignores_the_pagination_of_another_listing():
+    assert autocity.next_page_url(pager("m-fiat/", 2), f"{BASE}m-ford/") is None
 
 
 def test_last_page_has_no_next():
@@ -163,11 +177,26 @@ def test_brand_page_is_used_when_the_model_page_could_miss_cars(brand, model, li
     requested: list[str] = []
     pages = {
         f"{BASE}{brand}/": brand_page(brand, *listed),
-        f"{BASE}{brand}/page/2/?t=manual": LIST_HTML,
+        f"{BASE}{brand}/?t=manual": LIST_HTML,
     }
-    url = f"{BASE}{brand}/{model}/page/2/?t=manual"
+    url = f"{BASE}{brand}/{model}/?t=manual"
     assert autocity.fetch(url, get=fake_get(pages, requested)) == LIST_HTML
-    assert requested == [f"{BASE}{brand}/", f"{BASE}{brand}/page/2/?t=manual"]
+    assert requested == [f"{BASE}{brand}/", f"{BASE}{brand}/?t=manual"]
+
+
+def test_brand_page_read_for_the_models_is_not_requested_again():
+    requested: list[str] = []
+    html = brand_page("m-citroen", "m-c3", "m-c3-aircross")
+    get = fake_get({f"{BASE}m-citroen/": html}, requested)
+    assert autocity.fetch(f"{BASE}m-citroen/m-c3/", get=get) == html
+    assert requested == [f"{BASE}m-citroen/"]
+
+
+def test_later_model_pages_do_not_ask_for_the_brand_page():
+    requested: list[str] = []
+    url = f"{BASE}m-peugeot/m-208/page/2/?t=manual"
+    assert autocity.fetch(url, get=fake_get({url: LIST_HTML}, requested)) == LIST_HTML
+    assert requested == [url]
 
 
 def test_missing_model_page_falls_back_to_the_brand_page():
@@ -203,8 +232,7 @@ def test_missing_brand_page_falls_back_to_the_whole_catalog():
     requested: list[str] = []
     get = fake_get({BASE: LIST_HTML}, requested)
     assert autocity.fetch(f"{BASE}m-jeep/m-renegade/", get=get) == LIST_HTML
-    # The first request looks for the brand's models
-    assert requested == [f"{BASE}m-jeep/", f"{BASE}m-jeep/", BASE]
+    assert requested == [f"{BASE}m-jeep/", BASE]
 
 
 def test_missing_car_page_does_not_fall_back():

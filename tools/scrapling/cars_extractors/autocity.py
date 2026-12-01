@@ -73,20 +73,14 @@ def _results_url(parsed: Any, terms: list[str], page: int) -> str:
     return urlunparse(parsed._replace(path="/".join(segments) + "/"))
 
 
-def _model_page_is_enough(parsed: Any, brand: str, model: str, get: Get) -> bool:
+def _model_page_is_enough(brand_html: str, brand: str, model: str) -> bool:
     """Whether the model page has every car the search counts as the model.
 
     The search also takes longer names ("C3 Aircross" is a "C3"), which the site
     lists in other paths. Only the brand page says which models it has."""
-    try:
-        html = get(_results_url(parsed._replace(query=""), [brand], 1))
-    except RuntimeError as exc:
-        if str(exc) != "HTTP 404":
-            raise
-        return False
     listed = {
         node.attrib.get("data-slug", "")
-        for node in Selector(html).css("[data-parentitemslug]")
+        for node in Selector(brand_html).css("[data-parentitemslug]")
         if node.attrib.get("data-parentitemslug") == brand
     }
     return model in listed and not any(slug.startswith(f"{model}-") for slug in listed)
@@ -96,18 +90,31 @@ def fetch(url: str, get: Get = _get) -> str:
     """The HTML of a car page or a results page.
 
     A model page that could miss cars of the model is replaced by the brand
-    page. The site answers 404 for a brand or model it has no cars of, so a
-    results page then falls back to the brand and to the whole catalog. The
-    search still checks brand and model of every car."""
+    page. This is decided once, on the first page: `next_page_url` then stays on
+    the path that answered. The site answers 404 for a brand or model it has no
+    cars of, so a results page falls back to the brand and to the whole catalog.
+    The search still checks brand and model of every car."""
     parsed = urlparse(url)
     match = _RESULTS_PATH.match(parsed.path)
     if match is None:
         return get(url)
     terms = [t for t in match["terms"].split("/") if t]
     page = int(match["page"] or 1)
-    if len(terms) == 2 and not _model_page_is_enough(parsed, terms[0], terms[1], get):
-        terms.pop()
-        url = _results_url(parsed, terms, page)
+    if len(terms) == 2 and page == 1:
+        brand_url = _results_url(parsed._replace(query=""), terms[:1], 1)
+        try:
+            brand_html = get(brand_url)
+        except RuntimeError as exc:
+            if str(exc) != "HTTP 404":
+                raise
+            terms = []  # no cars of the brand: neither of its pages exists
+            url = _results_url(parsed, terms, page)
+        else:
+            if not _model_page_is_enough(brand_html, *terms):
+                terms.pop()
+                url = _results_url(parsed, terms, page)
+                if url == brand_url:
+                    return brand_html
     while True:
         try:
             return get(url)
@@ -267,15 +274,21 @@ def parse_listing_details(html: str, url: str) -> dict[str, Any]:
 
 
 def next_page_url(html: str, current_url: str) -> str | None:
-    """URL of the next results page, if the pagination links to it. Only the page
-    number is taken from the links: the site caches them with old query strings."""
+    """URL of the next results page, if the pagination links to it.
+
+    The brand and model come from the link, since `fetch` may have answered with
+    a broader page than the one asked. The query comes from `current_url`: the
+    site caches its links with old query strings."""
     parsed = urlparse(current_url)
     match = _RESULTS_PATH.match(parsed.path)
     if match is None:
         return None
+    terms = [t for t in match["terms"].split("/") if t]
     following = int(match["page"] or 1) + 1
     for anchor in Selector(html).css("a[href]"):
         linked = _RESULTS_PATH.match(urlparse(anchor.attrib["href"]).path)
         if linked and linked["page"] == str(following):
-            return _results_url(parsed, [t for t in match["terms"].split("/") if t], following)
+            linked_terms = [t for t in linked["terms"].split("/") if t]
+            if linked_terms == terms[: len(linked_terms)]:
+                return _results_url(parsed, linked_terms, following)
     return None
