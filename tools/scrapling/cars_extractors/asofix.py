@@ -8,7 +8,10 @@ API and returns the JSON answer, which the `parse_*` functions read:
 - results: /api/catalog?page=N&per_page=...&car_condition=used&...
 - car: /api/catalog/<id> (HTTP 404 when the car does not exist)
 
-Each site is an `AsofixSite` (hostname, site id, brands to skip). The site
+Some sites have no API for one car (/api/catalog/<id> is a 404): their car page
+is rendered on the server, so the car is read from the data embedded in it.
+
+Each site is an `AsofixSite` (hostname, site id and how it differs). The site
 module exposes the bound methods as module attributes, as the registry expects.
 
 The API answers HTTP 500 to a parameter it does not know, so only filters
@@ -19,6 +22,7 @@ brand and model are not sent because `model_name` only matches the exact name
 """
 
 import json
+import re
 import time
 from dataclasses import dataclass
 from typing import Any, Callable
@@ -41,6 +45,8 @@ USD_PRICE_LIMIT = 1_000_000
 _TRANSMISSIONS = {"manual": "MANUAL", "automatic": "AUTOMATICO"}
 # Search filter -> query parameter of the results URL. Only the ones `fetch` sends
 _FILTER_PARAMS = ("min_km", "max_km", "transmission")
+# A chunk of the data a Next.js server-rendered page embeds, as a JSON string
+_PAGE_CHUNK = re.compile(r'self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)')
 
 Get = Callable[[str], str]
 
@@ -111,23 +117,42 @@ def price_and_currency(sale_price: Any) -> tuple[int | None, str | None]:
     return amount, "USD" if amount < USD_PRICE_LIMIT else "ARS"
 
 
+def car_from_page(html: str) -> dict[str, Any]:
+    """The car embedded in a server-rendered car page, with the same fields the
+    API gives for one car. A page without it (the site answers 200 with an error
+    page for a missing car) raises."""
+    data = "".join(json.loads(chunk) for chunk in _PAGE_CHUNK.findall(html))
+    marker = '"car":'
+    start = data.find(marker + "{")
+    if start < 0:
+        raise ValueError("Listing not available (no car in the page)")
+    car, _end = json.JSONDecoder().raw_decode(data, start + len(marker))
+    return car
+
+
 @dataclass(frozen=True)
 class AsofixSite:
     site_id: str
     hostname: str
     # Brands (as the API writes them) that are not cars, e.g. a motorcycle dealer
     excluded_brands: tuple[str, ...] = ()
+    # Branches whose stock the site shows. Empty: the whole catalog of the API
+    car_lot_ids: tuple[str, ...] = ()
+    # Whether car pages are /usados/<id>_<slug>; otherwise just /usados/<id>
+    slug_links: bool = True
+    # Read one car from its page instead of from /api/catalog/<id>
+    details_from_page: bool = False
 
     @property
     def start_url(self) -> str:
         return f"https://{self.hostname}{PATH_PREFIX}"
 
-    def _api_url(self, path: str, query: dict[str, str] | None = None) -> str:
+    def _api_url(self, path: str, query: dict[str, Any] | None = None) -> str:
         url = f"https://{self.hostname}/api/catalog{path}"
-        return f"{url}?{urlencode(query)}" if query else url
+        return f"{url}?{urlencode(query, doseq=True)}" if query else url
 
     def _car_id(self, url: str) -> str | None:
-        """The car id when the URL is a car page (/usados/<id>_<slug>)."""
+        """The car id when the URL is a car page (/usados/<id>[_<slug>])."""
         path = urlparse(url).path
         if not path.startswith(PATH_PREFIX + "/"):
             return None
@@ -136,28 +161,37 @@ class AsofixSite:
 
     def _link(self, car_id: str, brand: str | None, model: str | None,
               version: str | None, year: int | None) -> str:
-        """The car page, with the same slug the site writes."""
+        """The car page, written the way the site links it."""
+        page = f"https://{self.hostname}{PATH_PREFIX}/{car_id}"
+        if not self.slug_links:
+            return page
         slug = slugify(" ".join(str(p) for p in (brand, model, version, year) if p))
-        return f"https://{self.hostname}{PATH_PREFIX}/{car_id}_{slug}"
+        return f"{page}_{slug}"
 
     def _excluded(self, brand: str | None) -> bool:
         return normalize(brand or "") in {normalize(b) for b in self.excluded_brands}
 
     def fetch(self, url: str, get: Get = _get) -> str:
-        """The API answer (JSON text) for a car page or a results page URL."""
+        """The API answer (JSON text) for a car page or a results page URL. A car
+        read from its page is given the shape of the API answer."""
         car_id = self._car_id(url)
         if car_id is not None:
+            if self.details_from_page:
+                page_url = f"https://{self.hostname}{PATH_PREFIX}/{car_id}"
+                return json.dumps({"data": car_from_page(get(page_url))})
             return get(self._api_url(f"/{car_id}"))
         if urlparse(url).path.rstrip("/") != PATH_PREFIX:
             raise ValueError("Not a results or car page of the site")
         params = _params(url)
-        query = {
+        query: dict[str, Any] = {
             "page": str(_to_int(params.get("page")) or 1),
             "per_page": str(PAGE_SIZE),
             "car_condition": "used",
             "only_available_stock": "true",
             "include_stock_info": "true",
         }
+        if self.car_lot_ids:
+            query["car_lot_id[]"] = list(self.car_lot_ids)
         min_km, max_km = _to_int(params.get("min_km")), _to_int(params.get("max_km"))
         if min_km is not None:
             query["from_kms"] = str(min_km)
