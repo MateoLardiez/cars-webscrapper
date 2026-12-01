@@ -109,6 +109,25 @@ def test_cli_sites_command():
     assert cars_cli.run(["sites"])["sites"][0]["id"] == "kavak"
 
 
-def test_page_without_cards_is_still_an_error_for_an_adapter_without_the_hook():
+def test_page_that_is_not_a_results_page_is_an_error():
     result = list_listings(LIST_URL, fetch_html=fake_fetch({LIST_URL: "<html></html>"}))
+    assert result["error"].startswith("ValueError: No listing cards found")
+
+
+def test_search_with_no_results_is_an_empty_list():
+    html = (FIXTURES / "kavak_list_empty.html").read_text()
+    url = f"{LIST_URL}?maker=ferrari"
+    result = list_listings(LIST_URL, {"brand": "Ferrari"}, fetch_html=fake_fetch({url: html}))
+    assert result == {"supported": True, "url_used": url, "listings": [], "next_page_url": None}
+
+
+def test_page_with_only_reserved_cars_is_an_empty_list():
+    html = '<a data-testid="card-product-1" href="/ar/venta/ford-ka"><span>Reservado</span></a>'
+    result = list_listings(LIST_URL, fetch_html=fake_fetch({LIST_URL: html}))
+    assert result["listings"] == []
+
+
+def test_empty_state_outside_the_results_area_is_not_a_results_page():
+    html = '<article class="empty-state_empty-state__abc12"></article>'
+    result = list_listings(LIST_URL, fetch_html=fake_fetch({LIST_URL: html}))
     assert result["error"].startswith("ValueError: No listing cards found")

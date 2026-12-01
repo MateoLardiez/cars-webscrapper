@@ -143,13 +143,26 @@ def filtered_url(url: str, filters: dict[str, Any]) -> str:
     return urlunparse(parsed._replace(query=urlencode(query, doseq=True)))
 
 
+_CARD_SELECTOR = 'a[data-testid^="card-product-"]'
+# The block Kavak shows instead of the cards when a search has no results (CSS
+# module class names: only the prefix is stable)
+_NO_RESULTS_SELECTOR = '[class*="results-area_resultsSection"] [class*="empty-state_empty-state__"]'
+
+
+def is_results_page(html: str) -> bool:
+    """Whether the page is a results page, even one with no cars to list: the
+    "no results" block, or cards that are all reserved."""
+    page = Selector(html)
+    return bool(page.css(_CARD_SELECTOR)) or bool(page.css(_NO_RESULTS_SELECTOR))
+
+
 def parse_listing_cards(html: str, base_url: str) -> list[dict[str, Any]]:
     """Summary of each card in a results page (year, km, transmission, price).
     Reserved cars are left out."""
     page = Selector(html)
     cards: list[dict[str, Any]] = []
     seen: set[str] = set()
-    for anchor in page.css('a[data-testid^="card-product-"]'):
+    for anchor in page.css(_CARD_SELECTOR):
         href = anchor.attrib.get("href", "")
         if not href or _RESERVED_BADGE in anchor.get_all_text():
             continue
