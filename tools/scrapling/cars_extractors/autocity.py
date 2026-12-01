@@ -22,7 +22,7 @@ from urllib.parse import parse_qs, urlencode, urljoin, urlparse, urlunparse
 from scrapling.fetchers import Fetcher
 from scrapling.parser import Selector
 
-from .catalog import canonical_brand, canonical_model, slugify, split_brand_model
+from .catalog import canonical_brand, canonical_model, model_from_slug, slugify, split_brand_model
 from .numbers import parse_es_ar_number
 
 SITE_ID = "autocity"
@@ -36,7 +36,14 @@ RETRY_DELAY_SECONDS = 2.0
 _RESULTS_PATH = re.compile(rf"^{PATH_PREFIX}(?P<terms>(?:/m-[^/]+){{0,2}})(?:/page/(?P<page>\d+))?/?$")
 
 # Catalog models whose slug on the site is not the slugified name
-_MODEL_SLUGS = {("Ford", "EcoSport"): "eco-sport", ("Chevrolet", "S10"): "s-10"}
+_MODEL_SLUGS = {
+    ("Chevrolet", "S10"): "s-10",
+    ("Ford", "Bronco Sport"): "bronco",
+    ("Ford", "EcoSport"): "eco-sport",
+    ("Honda", "CR-V"): "crv",
+    ("Nissan", "X-Trail"): "xtrail",
+    ("Toyota", "C-HR"): "ch-r",
+}
 
 _TRANSMISSION_VALUES = {"manual": "manual", "automatic": "automático"}
 # The site only takes closed km ranges
@@ -73,17 +80,29 @@ def _results_url(parsed: Any, terms: list[str], page: int) -> str:
     return urlunparse(parsed._replace(path="/".join(segments) + "/"))
 
 
+def _catalog_model(brand: str, model: str) -> str:
+    """The catalog model of a pair of path terms ("m-renault", "m-stepway"). A
+    slug of no catalog model is only equal to itself."""
+    name = canonical_brand(brand.removeprefix("m-").replace("-", " "))
+    slug = model.removeprefix("m-")
+    return model_from_slug(name, slug) or slug
+
+
 def _model_page_is_enough(brand_html: str, brand: str, model: str) -> bool:
     """Whether the model page has every car the search counts as the model.
 
-    The search also takes longer names ("C3 Aircross" is a "C3"), which the site
-    lists in other paths. Only the brand page says which models it has."""
+    The site lists some versions in other paths, with a longer name ("Gol Trend"
+    is a "Gol") or another one ("Stepway" is a "Sandero"). Only the brand page
+    says which models it has."""
     listed = {
         node.attrib.get("data-slug", "")
         for node in Selector(brand_html).css("[data-parentitemslug]")
         if node.attrib.get("data-parentitemslug") == brand
     }
-    return model in listed and not any(slug.startswith(f"{model}-") for slug in listed)
+    wanted = _catalog_model(brand, model)
+    return model in listed and not any(
+        _catalog_model(brand, slug) == wanted for slug in listed - {model}
+    )
 
 
 def fetch(url: str, get: Get = _get) -> str:

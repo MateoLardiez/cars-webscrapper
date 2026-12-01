@@ -99,6 +99,10 @@ def test_details_of_another_page_is_an_error():
         ({"brand": "Peugeot", "model": "208"}, f"{BASE}m-peugeot/m-208/"),
         ({"brand": "Ford", "model": "EcoSport"}, f"{BASE}m-ford/m-eco-sport/"),
         ({"brand": "Chevrolet", "model": "S10"}, f"{BASE}m-chevrolet/m-s-10/"),
+        ({"brand": "Honda", "model": "CR-V"}, f"{BASE}m-honda/m-crv/"),
+        ({"brand": "Toyota", "model": "C-HR"}, f"{BASE}m-toyota/m-ch-r/"),
+        ({"brand": "Nissan", "model": "X-Trail"}, f"{BASE}m-nissan/m-xtrail/"),
+        ({"brand": "Ford", "model": "Bronco Sport"}, f"{BASE}m-ford/m-bronco/"),
         ({"model": "208"}, BASE),
         ({"min_km": 1000}, f"{BASE}?kms=1000-9999999"),
         ({"max_km": 60000}, f"{BASE}?kms=0-60000"),
@@ -150,25 +154,37 @@ def brand_page(brand: str, *models: str) -> str:
     return f"<html><body>{inputs}</body></html>"
 
 
-def test_model_page_is_used_when_no_longer_model_name_exists():
+@pytest.mark.parametrize(
+    "brand, model, listed",
+    [
+        ("m-peugeot", "m-208", ("m-208", "m-2008")),
+        # Another model that starts the same way
+        ("m-citroen", "m-c3", ("m-c3", "m-c3-aircross")),
+        ("m-toyota", "m-corolla", ("m-corolla", "m-corolla-cross")),
+    ],
+)
+def test_model_page_is_used_when_the_site_lists_no_version_apart(brand, model, listed):
     requested: list[str] = []
-    pages = {
-        f"{BASE}m-peugeot/": brand_page("m-peugeot", "m-208", "m-2008"),
-        f"{BASE}m-peugeot/m-208/?t=manual": LIST_HTML,
-    }
-    assert autocity.fetch(f"{BASE}m-peugeot/m-208/?t=manual", get=fake_get(pages, requested)) == LIST_HTML
-    assert requested == [f"{BASE}m-peugeot/", f"{BASE}m-peugeot/m-208/?t=manual"]
+    url = f"{BASE}{brand}/{model}/?t=manual"
+    pages = {f"{BASE}{brand}/": brand_page(brand, *listed), url: LIST_HTML}
+    assert autocity.fetch(url, get=fake_get(pages, requested)) == LIST_HTML
+    assert requested == [f"{BASE}{brand}/", url]
 
 
 @pytest.mark.parametrize(
     "brand, model, listed",
     [
-        # The search counts these longer names as the model, the site keeps them apart
-        ("m-citroen", "m-c3", ("m-c3", "m-c3-aircross")),
-        ("m-toyota", "m-corolla", ("m-corolla", "m-corolla-cross")),
+        # The search counts this longer name as the model, the site keeps it apart
         ("m-volkswagen", "m-gol", ("m-gol", "m-gol-trend")),
         # The site does not list the model (no stock, or another slug)
         ("m-honda", "m-hr-v", ("m-crv",)),
+        # The site lists a version of the model under a name of its own
+        ("m-renault", "m-sandero", ("m-sandero", "m-stepway")),
+        # The same for a model whose name has a hyphen
+        ("m-chevrolet", "m-s-10", ("m-s-10", "m-s-10-cabina-doble")),
+        ("m-honda", "m-hr-v", ("m-hr-v", "m-hrv")),
+        ("m-honda", "m-zr-v", ("m-zr-v", "m-zr-v-touring")),
+        ("m-toyota", "m-ch-r", ("m-ch-r", "m-chr")),
         # No model filter to check against
         ("m-ford", "m-ka", ()),
     ],
@@ -186,10 +202,10 @@ def test_brand_page_is_used_when_the_model_page_could_miss_cars(brand, model, li
 
 def test_brand_page_read_for_the_models_is_not_requested_again():
     requested: list[str] = []
-    html = brand_page("m-citroen", "m-c3", "m-c3-aircross")
-    get = fake_get({f"{BASE}m-citroen/": html}, requested)
-    assert autocity.fetch(f"{BASE}m-citroen/m-c3/", get=get) == html
-    assert requested == [f"{BASE}m-citroen/"]
+    html = brand_page("m-volkswagen", "m-gol", "m-gol-trend")
+    get = fake_get({f"{BASE}m-volkswagen/": html}, requested)
+    assert autocity.fetch(f"{BASE}m-volkswagen/m-gol/", get=get) == html
+    assert requested == [f"{BASE}m-volkswagen/"]
 
 
 def test_later_model_pages_do_not_ask_for_the_brand_page():

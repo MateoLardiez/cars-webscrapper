@@ -76,6 +76,19 @@ def canonical_model(brand: str | None, raw: str | None) -> str | None:
     return found[0]["name"] if found else (raw or "").strip()
 
 
+def model_from_slug(brand: str | None, slug: str) -> str | None:
+    """The catalog model whose longest name or alias, written as a slug, starts a
+    URL slug ("s-10-cabina-doble" gives "S10"). None when no model does."""
+    entry = _brand_entry(brand)
+    # Names are slugified like the URL, so a hyphen in a name still matches
+    models = [
+        {"name": m["name"], "aliases": [slugify(n).replace("-", " ") for n in _names(m)]}
+        for m in (entry["models"] if entry else [])
+    ]
+    found = _match(models, slug.replace("-", " "))
+    return found[0]["name"] if found else None
+
+
 def split_brand_model(title: str) -> tuple[str | None, str | None]:
     """Brand and model from a title such as "Ford Focus III". (None, None) when
     the title does not start with a known brand."""

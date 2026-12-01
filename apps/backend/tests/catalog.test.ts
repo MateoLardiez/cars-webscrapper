@@ -29,7 +29,17 @@ describe("catalog", () => {
   });
 
   it("does not take another model that merely starts the same way", () => {
-    expect(canonicalModel("Volkswagen", "Golf")).toBeNull();
+    expect(canonicalModel("Volkswagen", "Gold")).toBeNull();
+  });
+
+  it.each([
+    ["Renault", "Clio", "Clio"],
+    ["Nissan", "March", "March"],
+    ["Peugeot", "308", "308"],
+    ["Citroën", "C3 Aircross", "C3 Aircross"],
+    ["Renault", "Stepway", "Sandero"],
+  ])("resolves %s %s to %s", (brand, raw, expected) => {
+    expect(canonicalModel(brand, raw)).toBe(expected);
   });
 
   it("returns null for a model the brand does not have", () => {
