@@ -25,6 +25,15 @@ function rangeError(label: string, min: number | null, max: number | null): stri
   return min !== null && max !== null && min > max ? `${label}: el mínimo es mayor que el máximo` : null;
 }
 
+// Cars from 1900 on, and up to next year (cars are listed ahead of time)
+const MIN_YEAR = 1900;
+
+function yearRangeError(min: number | null, max: number | null): string | null {
+  const maxYear = new Date().getFullYear() + 1;
+  const outOfRange = (year: number | null) => year !== null && (year < MIN_YEAR || year > maxYear);
+  return outOfRange(min) || outOfRange(max) ? `Año: debe estar entre ${MIN_YEAR} y ${maxYear}` : null;
+}
+
 // Validates the body of POST /searches and turns brand and model into catalog names
 export function parseSearchRequest(body: unknown): SearchRequestResult {
   const parsed = RequestSchema.safeParse(body);
@@ -37,6 +46,7 @@ export function parseSearchRequest(body: unknown): SearchRequestResult {
   const error =
     rangeError("Precio", filters.minPriceUsd, filters.maxPriceUsd) ??
     rangeError("Kilometraje", filters.minKm, filters.maxKm) ??
+    yearRangeError(filters.minYear, filters.maxYear) ??
     rangeError("Año", filters.minYear, filters.maxYear);
   if (error !== null) return { ok: false, error };
 

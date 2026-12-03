@@ -64,9 +64,19 @@ describe("parseSearchRequest", () => {
     ["a negative number", { maxKm: -1 }],
     ["a number sent as text", { maxKm: "100000" }],
     ["an unknown transmission", { transmission: "semi" }],
+    ["a year before 1900", { minYear: 1800 }],
+    ["a year after next year", { maxYear: new Date().getFullYear() + 2 }],
   ])("rejects %s", (_label, body) => {
     const result = parseSearchRequest(body);
     expect(result.ok).toBe(false);
+  });
+
+  it("accepts the first and last years allowed", () => {
+    const lastYear = new Date().getFullYear() + 1;
+    expect(parseSearchRequest({ minYear: 1900, maxYear: lastYear })).toMatchObject({
+      ok: true,
+      filters: { minYear: 1900, maxYear: lastYear },
+    });
   });
 
   it("rejects a body that is not an object", () => {
