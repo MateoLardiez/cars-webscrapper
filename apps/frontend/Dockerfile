@@ -18,4 +18,7 @@ RUN npm run build --workspace @cars-webscrapper/frontend
 FROM nginx:alpine AS runtime
 COPY apps/frontend/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/apps/frontend/dist /usr/share/nginx/html
+# Fails the build on a broken config, or on an upstream that is resolved only once
+# at startup ("backend" does not resolve during the build)
+RUN nginx -t
 EXPOSE 80
