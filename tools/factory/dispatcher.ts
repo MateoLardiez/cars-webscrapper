@@ -24,6 +24,7 @@ import { basename, join } from "node:path";
 import { parseArgs, parseEnv } from "node:util";
 import { factoryEnv } from "./lib/factoryEnv.ts";
 import { isArea, needsHumanMerge, profileFor } from "./lib/profiles.ts";
+import { isUsageLimit } from "./lib/usageLimit.ts";
 import { decideReview, parseCryskStatus, prNumberFromUrl, type ReviewAction } from "./lib/review.ts";
 import {
   AGENT_LABEL,
@@ -51,6 +52,9 @@ let childEnv: NodeJS.ProcessEnv = {};
 
 // The agent may wait for Crysk reviews (up to 75 min each) inside its loop.
 const AGENT_TIMEOUT_MS = 180 * 60 * 1000;
+
+/** After Claude's usage limit, no agent is launched for this long (then one try shows if it reset). */
+const USAGE_LIMIT_PAUSE_MS = 15 * 60 * 1000;
 
 /**
  * The agent's own Playwright server. `--isolated` gives each instance a temporary browser profile,
@@ -258,6 +262,9 @@ let stopping = false;
 let wakeUp: (() => void) | null = null;
 let wakeRequested = false;
 
+/** No agent is launched before this time (Claude's usage limit was hit). */
+let pausedUntil = 0;
+
 /** Tasks this dispatcher is working on (agent running or waiting for Crysk), by task id. */
 const inFlight = new Map<string, Promise<void>>();
 
@@ -435,6 +442,8 @@ function planAgentRun(task: Task, repoRoot: string, prUrl: string | null, model:
 
 interface AgentResult {
   isError: boolean;
+  /** The run was cut by Claude's usage limit, not by the agent. */
+  usageLimit: boolean;
   numTurns: number | null;
   prUrl: string | null;
   summary: string;
@@ -446,14 +455,16 @@ function parseAgentOutput(stdout: string): AgentResult {
   try {
     body = JSON.parse(stdout);
   } catch {
-    return { isError: true, numTurns: null, prUrl: null, summary: stdout.slice(-500) };
+    return { isError: true, usageLimit: isUsageLimit(true, stdout), numTurns: null, prUrl: null, summary: stdout.slice(-500) };
   }
-  if (!isRecord(body)) return { isError: true, numTurns: null, prUrl: null, summary: "non-object output" };
+  if (!isRecord(body)) return { isError: true, usageLimit: false, numTurns: null, prUrl: null, summary: "non-object output" };
   const result = typeof body.result === "string" ? body.result : "";
   const prMatch = /^PR_URL:\s*(\S+)\s*$/m.exec(result);
   const prUrl = prMatch?.[1] && prMatch[1] !== "none" ? prMatch[1] : null;
+  const isError = body.is_error === true;
   return {
-    isError: body.is_error === true,
+    isError,
+    usageLimit: isUsageLimit(isError, result),
     numTurns: typeof body.num_turns === "number" ? body.num_turns : null,
     prUrl,
     summary: result.slice(-500),
@@ -490,7 +501,7 @@ function runAgent(agentRun: AgentRun, repoRoot: string, onStart: (pid: number) =
         return;
       }
       const result = parseAgentOutput(stdout);
-      resolve(code === 0 ? result : { ...result, isError: true });
+      resolve(code === 0 ? result : { ...result, isError: true, usageLimit: isUsageLimit(true, result.summary) });
     });
   });
 }
@@ -683,6 +694,39 @@ async function afterAgent(
   await applyReviewAction(apiKey, repoRoot, task, pr, action, isNewPr);
 }
 
+/** The open PR of a branch, if any: an agent cut short may have opened it without reporting it. */
+async function findOpenPr(repoRoot: string, branch: string): Promise<string | null> {
+  const result = await run("gh", ["pr", "list", "--head", branch, "--state", "open", "--json", "url", "--jq", ".[0].url // empty"], repoRoot);
+  const url = result.stdout.trim();
+  return result.code === 0 && url !== "" ? url : null;
+}
+
+/**
+ * Claude's usage limit cut the run: not a reason to call a human. The task keeps `agent-task` and goes
+ * back to the queue, in-review if its branch has a PR (the next poll settles it) or to-do if not
+ * (the next agent reuses the worktree and what the previous one left there).
+ */
+async function requeueAfterUsageLimit(apiKey: string, repoRoot: string, task: Task, branch: string, knownPrUrl: string | null, isNewPr: boolean): Promise<void> {
+  const prUrl = knownPrUrl ?? (await findOpenPr(repoRoot, branch));
+  const pr = prUrl ? prNumberFromUrl(prUrl) : null;
+  if (prUrl && isNewPr) {
+    await send(apiKey, "POST", `/external-link/task/${task.id}`, {
+      url: prUrl,
+      title: `Pull request ${pr ?? ""}`.trim(),
+      resourceType: "pull_request",
+    });
+  }
+  const status = prUrl ? IN_REVIEW_STATUS : READY_STATUS;
+  await setStatus(apiKey, task, status);
+  await comment(
+    apiKey,
+    task,
+    `El agente se cortó por el límite de uso de Claude. La task vuelve a ${status}${pr ? ` con el PR #${pr}` : ""} ` +
+      "y un agente la retoma cuando se renueve el límite.",
+  );
+  console.log(`  CW-${task.number} vuelve a ${status} por el límite de uso${pr ? ` (PR #${pr})` : ""}`);
+}
+
 function describe(task: Task): string {
   const areas = task.labels.filter(isArea);
   const scope = areas.length > 0 ? areas.join(", ") : "sin área (todo el repo)";
@@ -748,6 +792,10 @@ async function poll(apiKey: string, options: Options): Promise<void> {
   for (const { task, blockers } of plan.skipped) {
     console.log(`${now} salteo CW-${task.number}: bloqueada por ${blockers.join(", ")}`);
   }
+  if (plan.picks.length > 0 && Date.now() < pausedUntil) {
+    console.log(`${now} pausado por el límite de uso de Claude hasta ${new Date(pausedUntil).toISOString()}`);
+    return;
+  }
   if (plan.picks.length === 0) {
     const reason =
       plan.occupied.length >= maxAgents
@@ -791,6 +839,14 @@ async function runJob(apiKey: string, repoRoot: string, task: Task, agentRun: Ag
     );
     console.log(result.summary);
     prUrl = result.prUrl ?? prUrl;
+    if (result.usageLimit) {
+      pausedUntil = Date.now() + USAGE_LIMIT_PAUSE_MS;
+      console.log(`  límite de uso de Claude: no lanzo agentes hasta ${new Date(pausedUntil).toISOString()}`);
+      await requeueAfterUsageLimit(apiKey, repoRoot, task, agentRun.branch, prUrl, existingPr === null).catch((error: unknown) =>
+        console.error(`  CW-${task.number}: no pude devolverla a la cola:`, error instanceof Error ? error.message : error),
+      );
+      return;
+    }
     if (result.isError) failure = "la ejecución del agente terminó con error";
   } catch (error) {
     failure = `el agente no terminó (${error instanceof Error ? error.message : String(error)})`;
@@ -832,7 +888,7 @@ function parseOptions(): Options {
       interval: { type: "string" },
       "dry-run": { type: "boolean", default: false },
       "max-agents": { type: "string", default: "1" },
-      model: { type: "string", default: "sonnet" },
+      model: { type: "string", default: "haiku" },
     },
   });
   const dryRun = values["dry-run"];
