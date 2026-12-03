@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import { searchRepository } from "../repositories/searchRepository.js";
 import { runSearch } from "../services/searchService.js";
 import { parseSearchRequest } from "../services/search/request.js";
+import { canonicalTransmission } from "../services/search/filters.js";
 
 export const searchController = {
   async create(req: Request, res: Response) {
@@ -25,6 +26,11 @@ export const searchController = {
       res.status(404).json({ error: "Not found" });
       return;
     }
-    res.json(search);
+    // Searches saved before transmission was normalized still hold the raw site text
+    const cars = search.cars.map((car) => ({
+      ...car,
+      transmission: canonicalTransmission(car.transmission),
+    }));
+    res.json({ ...search, cars });
   },
 };
