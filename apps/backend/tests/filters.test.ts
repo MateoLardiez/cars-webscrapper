@@ -37,7 +37,7 @@ const goodCar: ListingFacts = {
   km: 75000,
   priceUsd: 9500,
   transmission: "Manual",
-  color: "Gris Plata",
+  color: "plata",
 };
 
 describe("matchesFilters", () => {
@@ -54,7 +54,7 @@ describe("matchesFilters", () => {
     ["price above the max", { priceUsd: 10001 }],
     ["km above the max", { km: 100001 }],
     ["automatic transmission", { transmission: "Automática" }],
-    ["excluded color", { color: "Verde Oscuro" }],
+    ["excluded color", { color: "verde" }],
   ])("rejects %s", (_label, change) => {
     expect(matchesFilters({ ...goodCar, ...change }, exampleFilters)).toBe(false);
   });
@@ -75,9 +75,17 @@ describe("matchesFilters", () => {
   });
 
   it("matches colors ignoring case and accents, and honors include lists", () => {
-    const filters = { ...noFilters, includeColors: ["gris", "blanco"] };
-    expect(matchesFilters({ ...goodCar, color: "GRIS" }, filters)).toBe(true);
-    expect(matchesFilters({ ...goodCar, color: "Rojo" }, filters)).toBe(false);
+    const filters = { ...noFilters, includeColors: ["gris", "Marron"] };
+    expect(matchesFilters({ ...goodCar, color: "gris" }, filters)).toBe(true);
+    expect(matchesFilters({ ...goodCar, color: "marrón" }, filters)).toBe(true);
+    expect(matchesFilters({ ...goodCar, color: "rojo" }, filters)).toBe(false);
+  });
+
+  it("compares whole colors, not substrings", () => {
+    const include = { ...noFilters, includeColors: ["plata"] };
+    expect(matchesFilters({ ...goodCar, color: "gris plata" }, include)).toBe(false);
+    const exclude = { ...noFilters, excludeColors: ["gris"] };
+    expect(matchesFilters({ ...goodCar, color: "gris plata" }, exclude)).toBe(true);
   });
 
   it.each([

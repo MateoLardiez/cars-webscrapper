@@ -1,5 +1,6 @@
 import type { SseEvent } from "@cars-webscrapper/shared";
 import type { CreateCarInput } from "../../repositories/carRepository.js";
+import { canonicalColor } from "./colors.js";
 import type { ToUsd, UsdRate } from "./currency.js";
 import type { DetailsResult, Extractor, ListingDetails, SiteFilters } from "./extractorClient.js";
 import { canonicalTransmission, isCandidate, matchesFilters, type SearchFilters } from "./filters.js";
@@ -52,10 +53,12 @@ async function priceInUsd(
 }
 
 async function saveIfMatches(
-  listing: ListingDetails,
+  found: ListingDetails,
   filters: SearchFilters,
   deps: PipelineDeps
 ): Promise<boolean> {
+  // The filter and the saved car use the same palette color
+  const listing = { ...found, color: canonicalColor(found.color) };
   const priceUsd = await priceInUsd(listing.price_original, listing.currency_original, deps.toUsd);
   const facts = { ...listing, priceUsd };
   if (!matchesFilters(facts, filters)) return false;

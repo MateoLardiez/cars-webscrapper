@@ -50,13 +50,14 @@ function transmissionVerdict(value: string | null, wanted: SearchFilters["transm
   return canonical === wanted ? "pass" : "fail";
 }
 
+// The color arrives as a palette color (see colors.ts): compare the names
 function colorVerdict(value: string | null, include: string[], exclude: string[]): Verdict {
   if (include.length === 0 && exclude.length === 0) return "pass";
   if (value === null) return "unknown";
   const color = normalize(value);
-  const mentions = (names: string[]) => names.some((name) => color.includes(normalize(name)));
-  if (mentions(exclude)) return "fail";
-  if (include.length > 0 && !mentions(include)) return "fail";
+  const listed = (names: string[]) => names.some((name) => normalize(name) === color);
+  if (listed(exclude)) return "fail";
+  if (include.length > 0 && !listed(include)) return "fail";
   return "pass";
 }
 
