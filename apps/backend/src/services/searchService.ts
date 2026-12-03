@@ -3,7 +3,8 @@ import type { SearchFilters, UsageSummary } from "@cars-webscrapper/shared";
 import { searchRepository } from "../repositories/searchRepository.js";
 import { carRepository } from "../repositories/carRepository.js";
 import { initSse, sendSseEvent } from "../lib/sse.js";
-import { createExtractor } from "./search/extractorClient.js";
+import { carsCli, createExtractor } from "./search/extractorClient.js";
+import { CANCELLED_REASON } from "./search/pipeline.js";
 import { createUsdConverter } from "./search/currency.js";
 import { describeFilters } from "./search/describe.js";
 import { searchSites, summarizeOutcomes } from "./search/searchSites.js";
@@ -18,6 +19,12 @@ const NO_USAGE: UsageSummary = {
 };
 
 export async function runSearch(filters: SearchFilters, res: Response) {
+  // The client closing the stream cancels the search. Listen before the first
+  // `await`: "close" is not emitted again for a late listener.
+  const abort = new AbortController();
+  res.on("close", () => {
+    if (!res.writableEnded) abort.abort();
+  });
   initSse(res);
 
   // No source URL: the search runs on every site with an adapter
@@ -27,7 +34,8 @@ export async function runSearch(filters: SearchFilters, res: Response) {
   try {
     const converter = createUsdConverter();
     const outcomes = await searchSites(filters, {
-      extractor: createExtractor(),
+      extractor: createExtractor(carsCli(abort.signal)),
+      signal: abort.signal,
       toUsd: converter.toUsd,
       usdRate: converter.usdRate,
       saveCar: async (car) => {
@@ -38,6 +46,11 @@ export async function runSearch(filters: SearchFilters, res: Response) {
     });
 
     const durationMs = Date.now() - startedAt;
+    // A disconnect after the last site finished leaves a complete search: not cancelled
+    if (outcomes.some((outcome) => outcome.reason === CANCELLED_REASON)) {
+      await searchRepository.markCancelled(search.id, CANCELLED_REASON, durationMs, NO_USAGE);
+      return;
+    }
     const { status, failureReason } = summarizeOutcomes(outcomes);
     if (status === "failed") {
       const reason = failureReason ?? "Unknown error";
@@ -50,6 +63,11 @@ export async function runSearch(filters: SearchFilters, res: Response) {
     sendSseEvent(res, { type: "done", carsFound: updated?.carsFound ?? 0, durationMs, usage: NO_USAGE });
   } catch (err) {
     const durationMs = Date.now() - startedAt;
+    // Reading the list of sites throws when the abort kills it
+    if (abort.signal.aborted) {
+      await searchRepository.markCancelled(search.id, CANCELLED_REASON, durationMs, NO_USAGE);
+      return;
+    }
     const reason = err instanceof Error ? err.message : "Unknown error";
     await searchRepository.markFailed(search.id, reason, durationMs, NO_USAGE);
     sendSseEvent(res, { type: "extraction_failed", reason });

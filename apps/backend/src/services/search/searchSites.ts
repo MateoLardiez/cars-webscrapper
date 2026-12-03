@@ -1,7 +1,7 @@
 import type { SearchFilters, SiteStatus, SseEvent } from "@cars-webscrapper/shared";
 import type { Extractor, SiteEntry } from "./extractorClient.js";
 import type { ToUsd, UsdRate } from "./currency.js";
-import { runPipeline, type NewCar } from "./pipeline.js";
+import { CANCELLED_REASON, runPipeline, type NewCar } from "./pipeline.js";
 
 // Sites read at the same time. Inside a site everything is sequential (one page or
 // one batch of details at a time), so no site gets more than one request at once.
@@ -15,6 +15,7 @@ export interface SearchSitesDeps {
   usdRate: UsdRate;
   saveCar: (car: SavedCar) => Promise<void>;
   emit: (event: SseEvent) => void;
+  signal?: AbortSignal;
 }
 
 export type SiteOutcome = SiteStatus & { status: "done" | "failed" };
@@ -35,6 +36,8 @@ async function searchSite(
   dedupeClaims: Map<string, Promise<void>>
 ): Promise<SiteOutcome> {
   const emitStatus = (status: SiteStatus) => deps.emit({ type: "site_status", ...status });
+  // A site still waiting for its turn when the search is cancelled never starts
+  if (deps.signal?.aborted) return { site: site.id, status: "failed", carsFound: 0, unreadable: 0, reason: CANCELLED_REASON };
   emitStatus({ site: site.id, status: "running", carsFound: 0, unreadable: 0, reason: null });
 
   let outcome: SiteOutcome;

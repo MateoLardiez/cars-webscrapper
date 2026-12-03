@@ -9,6 +9,8 @@ import { isCandidate, matchesFilters, type SearchFilters } from "./filters.js";
 export const BROAD_MAX_PAGES = 50;
 export const SAFETY_MAX_PAGES = 500;
 export const DETAILS_BATCH = 10;
+// Failure reason of a search the client abandoned
+export const CANCELLED_REASON = "Cancelada";
 
 export type NewCar = Omit<CreateCarInput, "searchId">;
 
@@ -23,6 +25,8 @@ export interface PipelineDeps {
   // Save of each dedupe key claimed so far in this search (in progress or done),
   // shared by every site so the same car is saved once
   dedupeClaims?: Map<string, Promise<void>>;
+  // Once aborted, no new page or batch of details is requested
+  signal?: AbortSignal;
 }
 
 // `unreadable`: listings whose page could not be read, so they may be missing
@@ -155,6 +159,7 @@ export async function runPipeline(
     ...(truncated ? { truncated: true as const } : {}),
   });
   const failed = (reason: string): PipelineResult => ({ kind: "failed", reason, saved, unreadable: unreadable.size });
+  const cancelled = (): PipelineResult => failed(CANCELLED_REASON);
 
   const requestDetails = (links: string[]) => {
     deps.emit({ type: "tool_call", name: "get_listing_details", summary: `${links.length} listings` });
@@ -188,6 +193,7 @@ export async function runPipeline(
   // fails they stay unreadable and the search goes on.
   const retry = async (links: string[]): Promise<void> => {
     for (const batch of inBatches(links)) {
+      if (deps.signal?.aborted) return;
       let details: DetailsResult;
       try {
         details = await requestDetails(batch);
@@ -201,6 +207,7 @@ export async function runPipeline(
   };
 
   try {
+    if (deps.signal?.aborted) return cancelled();
     const site = await deps.extractor.site(url);
     if (!site.supported) return { kind: "unsupported" };
     const siteFilters = await toSiteFilters(filters, site.currency, deps.usdRate);
@@ -213,6 +220,7 @@ export async function runPipeline(
         truncated = true;
         break;
       }
+      if (deps.signal?.aborted) return cancelled();
       readPages.add(pageUrl);
       deps.emit({ type: "tool_call", name: "list_listings", summary: pageUrl });
       const list = await deps.extractor.list(pageUrl, siteFilters);
@@ -232,6 +240,7 @@ export async function runPipeline(
       });
 
       for (const batch of inBatches(candidates)) {
+        if (deps.signal?.aborted) return cancelled();
         const details = await requestDetails(batch);
         if (!details.supported) return { kind: "unsupported" };
         if ("error" in details) return failed(details.error);
@@ -241,7 +250,11 @@ export async function runPipeline(
       pageUrl = list.next_page_url;
     }
   } catch (err) {
+    // The abort kills the request in progress, which then throws
+    if (deps.signal?.aborted) return cancelled();
     return failed(errorMessage(err));
   }
+  // An abort during the last batch or retry of the last page has no later check to stop it
+  if (deps.signal?.aborted) return cancelled();
   return done();
 }

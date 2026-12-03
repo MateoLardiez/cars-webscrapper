@@ -9,6 +9,7 @@ import type {
   SiteEntry,
 } from "../src/services/search/extractorClient.js";
 import type { SearchFilters } from "@cars-webscrapper/shared";
+import { CANCELLED_REASON } from "../src/services/search/pipeline.js";
 import { searchSites, summarizeOutcomes, type SavedCar, type SiteOutcome } from "../src/services/search/searchSites.js";
 
 const filters: SearchFilters = {
@@ -317,6 +318,44 @@ describe("searchSites", () => {
     await searchSites(filters, deps);
     await searchSites(filters, deps);
     expect(saved).toHaveLength(4);
+  });
+});
+
+describe("searchSites with an abort signal", () => {
+  it("starts no site when the signal is already aborted", async () => {
+    const { deps, saved, events } = setup();
+
+    const outcomes = await searchSites(filters, { ...deps, signal: AbortSignal.abort() });
+
+    expect(outcomes).toEqual([
+      { site: "alpha", status: "failed", carsFound: 0, unreadable: 0, reason: CANCELLED_REASON },
+      { site: "beta", status: "failed", carsFound: 0, unreadable: 0, reason: CANCELLED_REASON },
+    ]);
+    expect(saved).toEqual([]);
+    expect(events).toEqual([]);
+  });
+
+  it("stops the running sites and starts no pending one", async () => {
+    const many = Array.from({ length: 5 }, (_, i) => ({
+      id: `s${i}`,
+      start_url: `https://s${i}.test/start`,
+      currency: "USD",
+    }));
+    const { deps, saved, events } = setup({ sites: many });
+    const controller = new AbortController();
+    const list = deps.extractor.list;
+    deps.extractor.list = async (url) => {
+      const result = await list(url);
+      controller.abort();
+      return result;
+    };
+
+    const outcomes = await searchSites(filters, { ...deps, signal: controller.signal });
+
+    expect(outcomes).toHaveLength(5);
+    expect(outcomes.every((o) => o.reason === CANCELLED_REASON)).toBe(true);
+    expect(statusEvents(events).filter((e) => e.status === "running")).toHaveLength(3);
+    expect(saved).toEqual([]);
   });
 });
 
