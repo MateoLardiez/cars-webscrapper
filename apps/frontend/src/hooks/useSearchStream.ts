@@ -1,11 +1,14 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useRef } from "react";
 import type { Car, SearchFilters, SiteStatus, SseEvent, UsageSummary } from "@cars-webscrapper/shared";
 import { streamSearch } from "../lib/api.js";
+import { cancelSites } from "../lib/searchStatus.js";
 
-type Status = "idle" | "running" | "done" | "failed";
+type Status = "idle" | "running" | "done" | "failed" | "cancelled";
 
 export function useSearchStream() {
   const [status, setStatus] = useState<Status>("idle");
+  // Controller of the search in progress: cancel() aborts it
+  const controllerRef = useRef<AbortController | null>(null);
   const [events, setEvents] = useState<SseEvent[]>([]);
   const [cars, setCars] = useState<Car[]>([]);
   const [summary, setSummary] = useState<{
@@ -18,6 +21,8 @@ export function useSearchStream() {
   const [sites, setSites] = useState<SiteStatus[]>([]);
 
   const run = useCallback(async (filters: SearchFilters) => {
+    const controller = new AbortController();
+    controllerRef.current = controller;
     setStatus("running");
     setEvents([]);
     setCars([]);
@@ -51,12 +56,24 @@ export function useSearchStream() {
           setFailure(event.reason);
           setStatus("failed");
         }
-      });
+      }, controller.signal);
     } catch (err) {
+      // The user cancelled: the reader rejects with an AbortError, which is not a failure
+      if (controller.signal.aborted) {
+        setSites((prev) => cancelSites(prev));
+        setStatus("cancelled");
+        return;
+      }
       setFailure(err instanceof Error ? err.message : "Unknown error");
       setStatus("failed");
+    } finally {
+      controllerRef.current = null;
     }
   }, []);
 
-  return { status, events, cars, summary, failure, sites, run };
+  const cancel = useCallback(() => {
+    controllerRef.current?.abort();
+  }, []);
+
+  return { status, events, cars, summary, failure, sites, run, cancel };
 }

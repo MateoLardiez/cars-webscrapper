@@ -31,6 +31,7 @@ from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 from scrapling.fetchers import Fetcher
 
 from .catalog import canonical_brand, canonical_model, normalize, slugify
+from .errors import ListingGone
 
 PATH_PREFIX = "/usados"
 CARD_CURRENCY = "ARS"
@@ -47,6 +48,8 @@ _TRANSMISSIONS = {"manual": "MANUAL", "automatic": "AUTOMATICO"}
 _FILTER_PARAMS = ("min_km", "max_km", "transmission")
 # A chunk of the data a Next.js server-rendered page embeds, as a JSON string
 _PAGE_CHUNK = re.compile(r'self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)')
+# The title of the page a site shows (with HTTP 200) for a car that does not exist
+_MISSING_CAR_TITLE = "<title>Auto no encontrado"
 
 Get = Callable[[str], str]
 
@@ -119,13 +122,15 @@ def price_and_currency(sale_price: Any) -> tuple[int | None, str | None]:
 
 def car_from_page(html: str) -> dict[str, Any]:
     """The car embedded in a server-rendered car page, with the same fields the
-    API gives for one car. A page without it (the site answers 200 with an error
-    page for a missing car) raises."""
+    API gives for one car. A page without it raises: `ListingGone` when it is the
+    site's page for a missing car."""
     data = "".join(json.loads(chunk) for chunk in _PAGE_CHUNK.findall(html))
     marker = '"car":'
     start = data.find(marker + "{")
     if start < 0:
-        raise ValueError("Listing not available (no car in the page)")
+        if _MISSING_CAR_TITLE in html:
+            raise ListingGone("Listing not available (car not found)")
+        raise ValueError("No car data in the page")
     car, _end = json.JSONDecoder().raw_decode(data, start + len(marker))
     return car
 
@@ -251,8 +256,12 @@ class AsofixSite:
         """Fields of one car, from the API answer for its id. The site shows
         no color, so there is none."""
         car = json.loads(text).get("data")
-        if not isinstance(car, dict) or not car.get("id") or not car.get("published") or car.get("deletedAt"):
-            raise ValueError("Listing not available (not published)")
+        if not isinstance(car, dict) or not car.get("id"):
+            raise ValueError("No car data in the API answer")
+        if car.get("published") is False or car.get("deletedAt"):
+            raise ListingGone("Listing not available (not published)")
+        if not car.get("published"):
+            raise ValueError("The API answer does not say whether the car is published")
         raw_brand, raw_model = _text(car.get("brand")), _text(car.get("model"))
         version = _text(car.get("version"))
         year = _to_int(car.get("año"))

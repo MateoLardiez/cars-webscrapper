@@ -55,7 +55,8 @@ const DetailsResultSchema = z.union([
     results: z.array(
       z.union([
         z.object({ url: z.string(), listing: ListingSchema }),
-        z.object({ url: z.string(), error: z.string() }),
+        // `gone`: the car does not exist any more. Without it, the page could not be read
+        z.object({ url: z.string(), error: z.string(), gone: z.boolean().optional() }),
       ])
     ),
   }),
@@ -106,17 +107,21 @@ export interface Extractor {
 // Runs `python cars_cli.py <args>` and returns its stdout
 export type RunCli = (args: string[]) => Promise<string>;
 
-const runCarsCli: RunCli = async (args) => {
-  const { stdout } = await execFileAsync(SCRAPLING_PYTHON, [CARS_CLI_SCRIPT, ...args], {
-    cwd: SCRAPLING_DIR,
-    env: { ...process.env, ...SCRAPLING_ENV },
-    timeout: 180_000,
-    maxBuffer: 10 * 1024 * 1024,
-  });
-  return stdout;
-};
+// Aborting the signal kills the Python process in progress and rejects its call
+export function carsCli(signal?: AbortSignal): RunCli {
+  return async (args) => {
+    const { stdout } = await execFileAsync(SCRAPLING_PYTHON, [CARS_CLI_SCRIPT, ...args], {
+      cwd: SCRAPLING_DIR,
+      env: { ...process.env, ...SCRAPLING_ENV },
+      timeout: 180_000,
+      maxBuffer: 10 * 1024 * 1024,
+      signal,
+    });
+    return stdout;
+  };
+}
 
-export function createExtractor(runCli: RunCli = runCarsCli): Extractor {
+export function createExtractor(runCli: RunCli = carsCli()): Extractor {
   return {
     async sites() {
       return SiteListSchema.parse(JSON.parse(await runCli(["sites"])));

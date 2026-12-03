@@ -16,14 +16,17 @@ export async function getCatalog(): Promise<Catalog> {
   return res.json();
 }
 
+// `signal` cancels the request: fetch and reader.read() then reject with an AbortError
 export async function streamSearch(
   filters: SearchFilters,
-  onEvent: (event: SseEvent) => void
+  onEvent: (event: SseEvent) => void,
+  signal?: AbortSignal
 ): Promise<void> {
   const res = await fetch("/searches", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(filters),
+    signal,
   });
 
   if (!res.ok) {

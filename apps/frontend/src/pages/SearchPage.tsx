@@ -8,7 +8,7 @@ import StatusBanner from "../components/StatusBanner.js";
 
 export default function SearchPage() {
   const { catalog, error: catalogError } = useCatalog();
-  const { status, events, cars, summary, failure, sites, run } = useSearchStream();
+  const { status, events, cars, summary, failure, sites, run, cancel } = useSearchStream();
   const running = status === "running";
 
   return (
@@ -26,7 +26,7 @@ export default function SearchPage() {
             {catalogError}. Puedes buscar sin marca ni modelo.
           </p>
         )}
-        <SearchForm catalog={catalog} running={running} onSubmit={run} />
+        <SearchForm catalog={catalog} running={running} onSubmit={run} onCancel={cancel} />
       </section>
 
       {status !== "idle" && (

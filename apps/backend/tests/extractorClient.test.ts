@@ -63,7 +63,10 @@ describe("createExtractor", () => {
   it("parses details with a failing listing in the batch", async () => {
     const result = {
       supported: true,
-      results: [{ url: "https://a.com/1", error: "ValueError: Listing not available" }],
+      results: [
+        { url: "https://a.com/1", error: "ListingGone: Listing not available", gone: true },
+        { url: "https://a.com/2", error: "RuntimeError: HTTP 500" },
+      ],
     };
     const { extractor } = cliReturning(result);
     expect(await extractor.details(["https://a.com/1"])).toEqual(result);

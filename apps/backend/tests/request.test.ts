@@ -1,5 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { parseSearchRequest } from "../src/services/search/request.js";
+import { parseSearchId, parseSearchRequest } from "../src/services/search/request.js";
+
+describe("parseSearchId", () => {
+  it("accepts a positive integer", () => {
+    expect(parseSearchId("12")).toBe(12);
+  });
+
+  it.each([
+    ["text", "abc"],
+    ["a negative number", "-1"],
+    ["a decimal", "1.5"],
+    ["zero", "0"],
+    ["an empty string", ""],
+    ["a number too big to be exact", "99999999999999999999"],
+  ])("rejects %s", (_label, raw) => {
+    expect(parseSearchId(raw)).toBeNull();
+  });
+});
 
 describe("parseSearchRequest", () => {
   it("fills every missing filter with null or an empty list", () => {

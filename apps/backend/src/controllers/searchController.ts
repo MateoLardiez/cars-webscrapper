@@ -1,7 +1,7 @@
 import type { Request, Response } from "express";
 import { searchRepository } from "../repositories/searchRepository.js";
 import { runSearch } from "../services/searchService.js";
-import { parseSearchRequest } from "../services/search/request.js";
+import { parseSearchId, parseSearchRequest } from "../services/search/request.js";
 import { canonicalTransmission } from "../services/search/filters.js";
 
 export const searchController = {
@@ -20,7 +20,12 @@ export const searchController = {
   },
 
   async getById(req: Request, res: Response) {
-    const id = Number(req.params["id"]);
+    const raw = req.params["id"];
+    const id = typeof raw === "string" ? parseSearchId(raw) : null;
+    if (id === null) {
+      res.status(400).json({ error: "Invalid id" });
+      return;
+    }
     const search = await searchRepository.findById(id);
     if (!search) {
       res.status(404).json({ error: "Not found" });

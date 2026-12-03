@@ -2,6 +2,8 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 import cars_cli
 from cars_extractors.service import get_listing_details, list_listings, site_info
 
@@ -49,7 +51,56 @@ def test_one_failing_detail_does_not_fail_the_batch():
     result = get_listing_details([DETAIL_URL, missing], fetch_html=fake_fetch({DETAIL_URL: html}))
     ok, failed = result["results"]
     assert ok["listing"]["year"] == 2018
-    assert failed == {"url": missing, "error": "RuntimeError: HTTP 404"}
+    assert failed == {"url": missing, "error": "RuntimeError: HTTP 404", "gone": True}
+
+
+@pytest.mark.parametrize("failure", [RuntimeError("HTTP 429"), RuntimeError("HTTP 500"), TimeoutError("timed out")])
+def test_a_detail_that_cannot_be_read_is_not_gone(failure):
+    def fetch(url: str) -> str:
+        raise failure
+
+    result = get_listing_details([DETAIL_URL], fetch_html=fetch)
+    assert "gone" not in result["results"][0]
+
+
+def test_a_page_the_parser_does_not_understand_is_not_gone():
+    result = get_listing_details([DETAIL_URL], fetch_html=lambda _url: "<html></html>")
+    assert result["results"][0]["error"].startswith("ValueError: No Car data")
+    assert "gone" not in result["results"][0]
+
+
+def test_a_reserved_car_is_gone():
+    result = get_listing_details([DETAIL_URL], fetch_html=lambda _url: "<p>Este auto está reservado</p>")
+    assert result["results"][0]["gone"] is True
+
+
+@pytest.mark.parametrize("url, page", [
+    # CarOne answers an empty list for a car out of stock
+    ("https://carone.com.ar/comprar/usados/x", '{"products": {"page_info": {}, "items": []}}'),
+    # Autonorte answers 200 with an empty car
+    ("https://autonortepilar.com.ar/vehiculos/x", "<script>$_TSR.router={vehiculo:null}</script>"),
+    ("https://grupoquijada.com.ar/usados/x", '{"data": {"id": "x", "published": false}}'),
+])
+def test_a_car_the_site_says_it_does_not_offer_is_gone(url, page):
+    result = get_listing_details([url], fetch_html=lambda _url: page)
+    assert result["results"][0]["gone"] is True
+
+
+@pytest.mark.parametrize("url, page", [
+    ("https://carone.com.ar/comprar/usados/x", "{}"),
+    ("https://autonortepilar.com.ar/vehiculos/x", "<html></html>"),
+    ("https://grupoquijada.com.ar/usados/x", '{"data": {"id": "x"}}'),
+    ("https://autocity.com.ar/catalogo/usados/m-ford/m-ka/x/", "<html></html>"),
+])
+def test_an_answer_with_another_shape_is_not_gone(url, page):
+    result = get_listing_details([url], fetch_html=lambda _url: page)
+    assert "error" in result["results"][0]
+    assert "gone" not in result["results"][0]
+
+
+def test_a_404_of_the_carone_api_is_not_a_missing_car():
+    result = get_listing_details(["https://carone.com.ar/comprar/usados/x"], fetch_html=fake_fetch({}))
+    assert result["results"][0] == {"url": "https://carone.com.ar/comprar/usados/x", "error": "RuntimeError: HTTP 404"}
 
 
 def test_details_batch_limit():
