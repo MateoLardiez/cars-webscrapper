@@ -2,7 +2,7 @@ import type { SseEvent } from "@cars-webscrapper/shared";
 import type { CreateCarInput } from "../../repositories/carRepository.js";
 import type { ToUsd, UsdRate } from "./currency.js";
 import type { Extractor, ListingDetails, SiteFilters } from "./extractorClient.js";
-import { isCandidate, matchesFilters, type SearchFilters } from "./filters.js";
+import { canonicalTransmission, isCandidate, matchesFilters, type SearchFilters } from "./filters.js";
 
 // Pages read per site. A broad search (see `isBroadSearch`) may be cut; any other
 // one must bring every car, so its limit only guards against endless pagination.
@@ -91,7 +91,7 @@ function toNewCar(listing: ListingDetails, priceUsd: number | null): NewCar {
     priceOriginal: listing.price_original,
     currencyOriginal: listing.currency_original,
     priceUsd,
-    transmission: listing.transmission,
+    transmission: canonicalTransmission(listing.transmission),
     color: listing.color,
     characteristics: listing.characteristics,
     link: listing.link,
