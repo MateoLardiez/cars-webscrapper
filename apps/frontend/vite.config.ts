@@ -2,6 +2,9 @@ import { fileURLToPath, URL } from "node:url";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
+// The backend the dev server proxies to. Override it to run several copies side by side (e.g. agents in worktrees).
+const backendUrl = process.env.BACKEND_URL ?? "http://localhost:3001";
+
 export default defineConfig({
   plugins: [react()],
   resolve: {
@@ -13,11 +16,11 @@ export default defineConfig({
     port: 5173,
     proxy: {
       "/searches": {
-        target: "http://localhost:3001",
+        target: backendUrl,
         changeOrigin: true,
       },
       "/catalog": {
-        target: "http://localhost:3001",
+        target: backendUrl,
         changeOrigin: true,
       },
     },
