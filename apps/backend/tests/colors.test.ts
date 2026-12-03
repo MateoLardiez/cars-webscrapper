@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canonicalColor } from "../src/services/search/colors.js";
+import { canonicalColor, OFF_PALETTE } from "../src/services/search/colors.js";
 
 describe("canonicalColor", () => {
   it.each([
@@ -48,12 +48,13 @@ describe("canonicalColor", () => {
     expect(canonicalColor(raw)).toBe(expected);
   });
 
-  it.each(["Otro", "Dorado", "Violeta", "Grisáceo", "constructor", "", "   "])(
-    "has no palette color for %j",
-    (raw) => {
-      expect(canonicalColor(raw)).toBeNull();
-    }
-  );
+  it.each(["Otro", "Dorado", "Violeta", "Grisáceo", "constructor"])("marks %s as off the palette", (raw) => {
+    expect(canonicalColor(raw)).toBe(OFF_PALETTE);
+  });
+
+  it.each(["", "   ", "-"])("treats %j as no color published", (raw) => {
+    expect(canonicalColor(raw)).toBeNull();
+  });
 
   it("keeps an unknown color unknown", () => {
     expect(canonicalColor(null)).toBeNull();

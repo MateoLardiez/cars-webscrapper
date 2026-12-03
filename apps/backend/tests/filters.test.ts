@@ -1,3 +1,4 @@
+import { OFF_PALETTE } from "../src/services/search/colors.js";
 import { describe, expect, it } from "vitest";
 import {
   canonicalTransmission,
@@ -86,6 +87,18 @@ describe("matchesFilters", () => {
     expect(matchesFilters({ ...goodCar, color: "gris plata" }, include)).toBe(false);
     const exclude = { ...noFilters, excludeColors: ["gris"] };
     expect(matchesFilters({ ...goodCar, color: "gris plata" }, exclude)).toBe(true);
+  });
+
+  it("treats an off-palette color as known: it passes an exclude and fails an include", () => {
+    const car = { ...goodCar, color: OFF_PALETTE };
+    expect(matchesFilters(car, { ...noFilters, excludeColors: ["verde"] })).toBe(true);
+    expect(matchesFilters(car, { ...noFilters, includeColors: ["verde"] })).toBe(false);
+  });
+
+  it("does not match off-palette cars by an off-palette name asked for", () => {
+    const car = { ...goodCar, color: OFF_PALETTE };
+    expect(matchesFilters(car, { ...noFilters, includeColors: ["violeta"] })).toBe(false);
+    expect(matchesFilters(car, { ...noFilters, excludeColors: ["violeta"] })).toBe(true);
   });
 
   it("maps synonyms in the filter lists to their palette color", () => {

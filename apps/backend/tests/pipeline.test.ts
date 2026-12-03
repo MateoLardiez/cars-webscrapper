@@ -206,7 +206,7 @@ describe("runPipeline", () => {
       listings: { [`${BASE}/1`]: listing(1, { color: "Otro" }) },
     });
 
-    await runPipeline("start", { ...filters, excludeColors: [] }, deps);
+    await runPipeline("start", filters, deps); // excludes "verde"
 
     expect(saved.map((car) => car.color)).toEqual([null]);
   });
