@@ -75,7 +75,7 @@ export default function HistoryPage() {
                   </TableCell>
                   <TableCell className="text-right font-mono tabular-nums">{s.carsFound}</TableCell>
                   <TableCell>
-                    <StatusBadge status={s.status} />
+                    <StatusBadge search={s} />
                   </TableCell>
                 </TableRow>
               ))}

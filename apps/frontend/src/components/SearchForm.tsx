@@ -33,9 +33,10 @@ interface Props {
   catalog: Catalog | null;
   running: boolean;
   onSubmit: (filters: SearchFilters) => void;
+  onCancel: () => void;
 }
 
-export default function SearchForm({ catalog, running, onSubmit }: Props) {
+export default function SearchForm({ catalog, running, onSubmit, onCancel }: Props) {
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const error = formError(form);
   const models = catalog?.brands.find((b) => b.name === form.brand)?.models ?? [];
@@ -151,19 +152,26 @@ export default function SearchForm({ catalog, running, onSubmit }: Props) {
         <p role="alert" className="text-xs text-destructive">
           {error}
         </p>
-        <Button size="lg" type="submit" disabled={error !== null || running}>
-          {running ? (
-            <>
-              <LoaderCircle className="animate-spin" aria-hidden="true" data-icon="inline-start" />
-              En ejecución…
-            </>
-          ) : (
-            <>
-              <Search aria-hidden="true" data-icon="inline-start" />
-              Buscar en todos los sitios
-            </>
+        <div className="flex items-center gap-2">
+          {running && (
+            <Button size="lg" type="button" variant="outline" onClick={onCancel}>
+              Cancelar
+            </Button>
           )}
-        </Button>
+          <Button size="lg" type="submit" disabled={error !== null || running}>
+            {running ? (
+              <>
+                <LoaderCircle className="animate-spin" aria-hidden="true" data-icon="inline-start" />
+                En ejecución…
+              </>
+            ) : (
+              <>
+                <Search aria-hidden="true" data-icon="inline-start" />
+                Buscar en todos los sitios
+              </>
+            )}
+          </Button>
+        </div>
       </div>
     </form>
   );
