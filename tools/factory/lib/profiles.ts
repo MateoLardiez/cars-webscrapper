@@ -38,12 +38,28 @@ const BASE_TOOLS = [
   // Crysk review loop: read the diff and review threads, post /crysk commands.
   "Bash(gh pr diff *)",
   "Bash(gh pr comment *)",
+  "Bash(gh pr edit *)",
   "Bash(gh api *)",
   "Bash(npm *)",
   "Bash(npx *)",
   "Bash(uv *)",
   "Bash(cd *)",
   "Bash(ls *)",
+  // Read-only filters. In a compound command (`npm ci 2>&1 | tail -3`) every part must be allowed,
+  // so without these a piped command is denied as a whole.
+  "Bash(tail *)",
+  "Bash(head *)",
+  "Bash(grep *)",
+  "Bash(wc *)",
+  "Bash(sort *)",
+  "Bash(cat *)",
+  "Bash(echo *)",
+  "Bash(mkdir *)",
+  // Running the app on the task's ports: an env var before the command does not match `npm *`.
+  "Bash(PORT=* npm *)",
+  "Bash(PORT=* npx *)",
+  "Bash(BACKEND_URL=* npm *)",
+  "Bash(BACKEND_URL=* npx *)",
   "WebFetch", // read docs (GET only)
   "mcp__kaneo",
 ];
@@ -58,7 +74,14 @@ const AREA_TOOLS: Record<Area, string[]> = {
   // The internet: explore the sites, and check what the adapter extracts against the real page.
   scrapling: ["Bash(curl *)", "mcp__browser"],
   // Build images and validate compose files, but never run containers (docker run ≈ root on the host).
-  infra: ["Bash(docker build *)", "Bash(docker compose config*)", "Bash(gh run list *)", "Bash(gh run view *)"],
+  infra: [
+    "Bash(docker build *)",
+    "Bash(docker compose config*)",
+    "Bash(docker version*)",
+    "Bash(docker compose version*)",
+    "Bash(docker buildx version*)",     "Bash(gh run list *)",
+    "Bash(gh run view *)",
+  ],
 };
 
 export interface Profile {

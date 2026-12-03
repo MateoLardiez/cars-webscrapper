@@ -87,6 +87,11 @@ Tenés las herramientas que necesita tu área (las instrucciones de tu área, si
 y para qué). Si una herramienta te es denegada, no busques otra forma de hacer lo mismo: no es parte
 de tu trabajo. Si sin ella no podés terminar, frená como dice "Cuándo frenar".
 
+Un comando compuesto (con `&&`, `;`, `|`, subshells `( )` o `set -e`) se permite solo si **cada
+parte** está permitida. Si te deniegan un comando, no es que no tengas Bash: partilo en comandos
+simples, de a uno por llamada, y probá de nuevo. Para leer o cambiar archivos usá Read, Edit y Write,
+no `python3`, `sed -i` ni `rm`. Frená solo si un comando simple y necesario sigue denegado.
+
 Si tenés acceso a internet (`curl` a sitios externos, el navegador `mcp__browser__*`):
 
 - Solo leé datos públicos. Nunca mandes a ningún sitio archivos, tokens ni datos de esta máquina.

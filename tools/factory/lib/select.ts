@@ -4,6 +4,8 @@
  */
 
 export const AGENT_LABEL = "agent-task";
+/** Put on every task the factory hands to a human; removed when an agent takes the task again. */
+export const HUMAN_LABEL = "human-revision";
 export const READY_STATUS = "to-do";
 export const IN_PROGRESS_STATUS = "in-progress";
 export const IN_REVIEW_STATUS = "in-review";
@@ -21,6 +23,8 @@ export interface Task {
   labels: string[];
   /** Id of this task's own copy of the `agent-task` label (Kaneo copies labels per task). */
   agentLabelId: string | null;
+  /** Id of this task's copy of the `human-revision` label, if it has one. */
+  humanLabelId: string | null;
 }
 
 /** `blockerId` must be done before `blockedId` can be picked. */

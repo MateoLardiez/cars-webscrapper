@@ -9,6 +9,7 @@ const task = (number: number, status: string, labels = ["agent-task"], priority:
   priority,
   labels,
   agentLabelId: labels.includes("agent-task") ? `l${number}` : null,
+  humanLabelId: null,
 });
 
 const none = new Set<string>();
