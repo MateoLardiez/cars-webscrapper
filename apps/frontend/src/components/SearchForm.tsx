@@ -233,7 +233,7 @@ function RangeField(props: {
         />
       </div>
       {props.error !== null && (
-        <p id={errorId} className="text-xs text-destructive">
+        <p id={errorId} role="alert" className="text-xs text-destructive">
           {props.error}
         </p>
       )}
