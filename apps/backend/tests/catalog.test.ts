@@ -13,6 +13,8 @@ describe("catalog", () => {
     ["VW", "Volkswagen"],
     ["  vw ", "Volkswagen"],
     ["citroen", "Citroën"],
+    ["Mercedes Benz", "Mercedes-Benz"],
+    ["DS Automobiles", "DS"],
   ])("resolves brand %s to %s", (raw, expected) => {
     expect(canonicalBrand(raw)).toBe(expected);
   });

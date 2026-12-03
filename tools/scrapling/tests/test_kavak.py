@@ -153,6 +153,14 @@ def test_filtered_url_puts_brand_and_model_in_query_params():
     )
 
 
+def test_filtered_url_writes_maker_as_kavak_does_when_the_slug_differs():
+    from cars_extractors.kavak import filtered_url
+
+    # Kavak's value for Mercedes-Benz is "mercedes_benz": "mercedes-benz" finds nothing
+    start = "https://www.kavak.com/ar/usados"
+    assert filtered_url(start, {"brand": "Mercedes-Benz"}) == f"{start}?maker=mercedes_benz"
+
+
 @pytest.mark.parametrize(
     "brand, model, expected",
     [

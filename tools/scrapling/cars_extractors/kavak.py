@@ -120,6 +120,8 @@ def results_url(url: str) -> str:
 # Search filters that Kavak takes under the same name as a query parameter
 _FILTER_PARAMS = ("min_km", "max_km", "min_price", "max_price", "transmission")
 _TRANSMISSION_VALUES = {"manual": "manual", "automatic": "automatico"}
+# What Kavak takes in `maker` when the slug of the catalog name is not its value
+_MAKER_VALUES: dict[str, str] = {"Mercedes-Benz": "mercedes_benz"}
 
 # What Kavak takes in `model` when it is not just the catalog name: the variants
 # it lists apart are asked for together, comma separated. None: Kavak ignores the
@@ -159,7 +161,7 @@ def filtered_url(url: str, filters: dict[str, Any]) -> str:
     if filters.get("transmission") is not None:
         values["transmission"] = _TRANSMISSION_VALUES.get(filters["transmission"])
     if filters.get("brand"):
-        values["maker"] = slugify(filters["brand"])
+        values["maker"] = _MAKER_VALUES.get(filters["brand"], slugify(filters["brand"]))
         if filters.get("model"):
             values["model"] = _model_value(filters["brand"], filters["model"])
     for param, value in values.items():
