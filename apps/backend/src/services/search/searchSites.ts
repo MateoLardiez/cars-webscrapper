@@ -47,6 +47,7 @@ async function searchSite(
     });
     if (result.kind === "done") {
       outcome = { site: site.id, status: "done", carsFound: result.saved, reason: null };
+      if (result.truncated) outcome.truncated = true;
     } else if (result.kind === "unsupported") {
       outcome = { site: site.id, status: "failed", carsFound: 0, reason: "No adapter for this site" };
     } else {
