@@ -33,14 +33,21 @@ function sameName(value: string | null, wanted: string | null): Verdict {
   return normalize(value) === normalize(wanted) ? "pass" : "fail";
 }
 
+// Maps a site's transmission text ("Automático", "CVT", "Manual"...) to one of two values.
+// Null when the text says neither.
+export function canonicalTransmission(value: string | null): "manual" | "automatic" | null {
+  if (value === null) return null;
+  const text = normalize(value);
+  if (/autom|cvt|dsg|tiptronic/.test(text)) return "automatic";
+  if (text.includes("manual") || text.includes("mecanic")) return "manual";
+  return null;
+}
+
 function transmissionVerdict(value: string | null, wanted: SearchFilters["transmission"]): Verdict {
   if (wanted === null) return "pass";
-  if (value === null) return "unknown";
-  const text = normalize(value);
-  const isAutomatic = /autom|cvt|dsg|tiptronic/.test(text);
-  const isManual = text.includes("manual") || text.includes("mecanic");
-  if (!isAutomatic && !isManual) return "unknown";
-  return (wanted === "automatic") === isAutomatic ? "pass" : "fail";
+  const canonical = canonicalTransmission(value);
+  if (canonical === null) return "unknown";
+  return canonical === wanted ? "pass" : "fail";
 }
 
 function colorVerdict(value: string | null, include: string[], exclude: string[]): Verdict {

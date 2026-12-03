@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { isCandidate, matchesFilters, type ListingFacts, type SearchFilters } from "../src/services/search/filters.js";
+import {
+  canonicalTransmission,
+  isCandidate,
+  matchesFilters,
+  type ListingFacts,
+  type SearchFilters,
+} from "../src/services/search/filters.js";
 
 const noFilters: SearchFilters = {
   minPriceUsd: null,
@@ -83,6 +89,21 @@ describe("matchesFilters", () => {
   ] as const)("transmission %s for %s is %s", (value, wanted, expected) => {
     const filters = { ...noFilters, transmission: wanted };
     expect(matchesFilters({ ...goodCar, transmission: value }, filters)).toBe(expected);
+  });
+
+  it.each([
+    ["Automatico", "automatic"],
+    ["Automático", "automatic"],
+    ["Automática", "automatic"],
+    ["Automática secuencial", "automatic"],
+    ["CVT", "automatic"],
+    ["Manual", "manual"],
+    ["Mecánica", "manual"],
+    ["Pedales", null],
+    ["", null],
+    [null, null],
+  ] as const)("canonicalTransmission(%s) is %s", (value, expected) => {
+    expect(canonicalTransmission(value)).toBe(expected);
   });
 });
 

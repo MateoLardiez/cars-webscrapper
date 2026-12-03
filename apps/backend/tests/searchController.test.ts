@@ -47,4 +47,19 @@ describe("searchController.getById", () => {
     expect(res.status).not.toHaveBeenCalled();
     expect(res.json).toHaveBeenCalledWith(search);
   });
+
+  it("returns cars with canonical transmission, including rows saved with raw site text", async () => {
+    vi.mocked(searchRepository.findById).mockResolvedValue({
+      id: 1,
+      cars: [
+        { id: 10, transmission: "Automático" },
+        { id: 11, transmission: "Manual" },
+        { id: 12, transmission: null },
+      ],
+    } as never);
+    const res = fakeResponse();
+    await searchController.getById(requestWithId("1"), res as unknown as Response);
+    const body = res.json.mock.calls[0]?.[0] as { cars: { transmission: string | null }[] };
+    expect(body.cars.map((car) => car.transmission)).toEqual(["automatic", "manual", null]);
+  });
 });

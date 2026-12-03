@@ -37,6 +37,14 @@ function sortCars(cars: Car[], sort: Sort | null): Car[] {
 
 const money = (n: number) => n.toLocaleString("es-AR", { maximumFractionDigits: 0 });
 
+// Solo los dos valores canónicos del backend tienen etiqueta; el resto (texto crudo
+// de búsquedas viejas) se muestra como vacío.
+function transmissionLabel(value: string | null): string {
+  if (value === "manual") return "Manual";
+  if (value === "automatic") return "Automática";
+  return "—";
+}
+
 interface Props {
   cars: Car[];
   /** true mientras la búsqueda sigue en curso y todavía no llegó ningún auto */
@@ -156,7 +164,7 @@ function CarRow({ car, showColor }: { car: Car; showColor: boolean }) {
       </TableCell>
       <NumCell value={car.year?.toString()} />
       <NumCell value={car.km?.toLocaleString("es-AR")} />
-      <TableCell className="text-muted-foreground">{car.transmission ?? "—"}</TableCell>
+      <TableCell className="text-muted-foreground">{transmissionLabel(car.transmission)}</TableCell>
       <TableCell className="capitalize text-muted-foreground">{car.site ?? "—"}</TableCell>
       {showColor && <TableCell className="text-muted-foreground">{car.color ?? "—"}</TableCell>}
     </TableRow>
