@@ -1,11 +1,11 @@
-import { CircleAlert, CircleCheck, LoaderCircle } from "lucide-react";
+import { Ban, CircleAlert, CircleCheck, LoaderCircle } from "lucide-react";
 import type { UsageSummary } from "@cars-webscrapper/shared";
 import { formatUsage } from "@/lib/format";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { cn } from "@/lib/utils";
 
 interface Props {
-  status: "idle" | "running" | "done" | "failed";
+  status: "idle" | "running" | "done" | "failed" | "cancelled";
   summary: { carsFound: number; durationMs: number; usage: UsageSummary | null } | null;
   failure: string | null;
 }
@@ -40,6 +40,13 @@ export default function StatusBanner({ status, summary, failure }: Props) {
       detail: failure ?? "Error desconocido",
       Icon: CircleAlert,
       tone: "",
+      spin: false,
+    },
+    cancelled: {
+      title: "Cancelada",
+      detail: "Se detuvo la búsqueda. Los autos recibidos hasta ahora se conservan.",
+      Icon: Ban,
+      tone: "text-muted-foreground",
       spin: false,
     },
   }[status];
