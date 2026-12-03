@@ -55,3 +55,11 @@ export function parseSearchRequest(body: unknown): SearchRequestResult {
   }
   return { ok: true, filters };
 }
+
+// Turns the :id of GET /searches/:id into a positive integer, or null if it is not one.
+// The regex rejects "abc", "-1", "1.5" and "" before Number() runs, so NaN never reaches Prisma.
+export function parseSearchId(raw: string): number | null {
+  if (!/^\d+$/.test(raw)) return null;
+  const id = Number(raw);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}

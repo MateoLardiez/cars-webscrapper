@@ -138,8 +138,8 @@ describe("searchSites", () => {
     const outcomes = await searchSites(filters, deps);
 
     expect(outcomes).toEqual([
-      { site: "alpha", status: "done", carsFound: 2, reason: null },
-      { site: "beta", status: "done", carsFound: 2, reason: null },
+      { site: "alpha", status: "done", carsFound: 2, unreadable: 0, reason: null },
+      { site: "beta", status: "done", carsFound: 2, unreadable: 0, reason: null },
     ]);
     expect(saved.map((car) => [car.site, car.link]).sort()).toEqual([
       ["alpha", "https://alpha.test/car/1"],
@@ -155,8 +155,8 @@ describe("searchSites", () => {
     const outcomes = await searchSites(filters, deps);
 
     expect(outcomes).toEqual([
-      { site: "alpha", status: "failed", carsFound: 0, reason: "spawn python ENOENT" },
-      { site: "beta", status: "done", carsFound: 2, reason: null },
+      { site: "alpha", status: "failed", carsFound: 0, unreadable: 0, reason: "spawn python ENOENT" },
+      { site: "beta", status: "done", carsFound: 2, unreadable: 0, reason: null },
     ]);
     expect(saved.every((car) => car.site === "beta")).toBe(true);
     expect(saved).toHaveLength(2);
@@ -165,6 +165,7 @@ describe("searchSites", () => {
       site: "alpha",
       status: "failed",
       carsFound: 0,
+      unreadable: 0,
       reason: "spawn python ENOENT",
     });
   });
@@ -172,7 +173,32 @@ describe("searchSites", () => {
   it("reports a site that answers with an error, as failed", async () => {
     const { deps } = setup({ failingList: ["beta.test"] });
     const outcomes = await searchSites(filters, deps);
-    expect(outcomes[1]).toEqual({ site: "beta", status: "failed", carsFound: 0, reason: "HTTP 500" });
+    expect(outcomes[1]).toEqual({ site: "beta", status: "failed", carsFound: 0, unreadable: 0, reason: "HTTP 500" });
+  });
+
+  it("reports in the site status how many listings could not be read", async () => {
+    const { deps, events } = setup();
+    const original = deps.extractor.details;
+    deps.extractor.details = async (urls) => {
+      const result = await original(urls);
+      if (!("results" in result)) return result;
+      return {
+        ...result,
+        results: result.results.map((r) =>
+          r.url === "https://beta.test/car/2" ? { url: r.url, error: "RuntimeError: HTTP 500" } : r
+        ),
+      };
+    };
+
+    const outcomes = await searchSites(filters, deps);
+
+    const expected = { site: "beta", status: "done", carsFound: 1, unreadable: 1, reason: null };
+    expect(outcomes[1]).toEqual(expected);
+    expect(statusEvents(events)).toContainEqual({ type: "site_status", ...expected });
+    expect(events).toContainEqual({
+      type: "agent_thinking",
+      text: "[beta] 1 cars saved, 1 listings could not be read.",
+    });
   });
 
   it("emits a running and a final status for every site", async () => {
@@ -202,6 +228,23 @@ describe("searchSites", () => {
     await searchSites(filters, deps);
     expect(maxRunning()).toBeGreaterThan(1);
     expect(maxRunning()).toBeLessThanOrEqual(3);
+  });
+
+  it("reports a site cut by the page limit as partial", async () => {
+    const { deps, events } = setup();
+    const original = deps.extractor.list;
+    // alpha never runs out of pages
+    deps.extractor.list = async (url) => {
+      if (!url.includes("alpha.test")) return original(url);
+      return { supported: true, url_used: url, listings: [], next_page_url: `${url}/next` };
+    };
+
+    const outcomes = await searchSites(filters, deps);
+
+    const partial = { site: "alpha", status: "done", carsFound: 0, unreadable: 0, reason: null, truncated: true };
+    expect(outcomes[0]).toEqual(partial);
+    expect(statusEvents(events)).toContainEqual({ type: "site_status", ...partial });
+    expect(outcomes[1]).not.toHaveProperty("truncated");
   });
 
   it("throws when the list of sites cannot be read", async () => {
@@ -251,7 +294,7 @@ describe("searchSites", () => {
     const outcomes = await searchSites(filters, deps);
 
     expect(outcomes[0]).toMatchObject({ site: "alpha", status: "failed", carsFound: 0 });
-    expect(outcomes[1]).toEqual({ site: "beta", status: "done", carsFound: 2, reason: null });
+    expect(outcomes[1]).toEqual({ site: "beta", status: "done", carsFound: 2, unreadable: 0, reason: null });
     expect(saved.map((car) => car.link).sort()).toEqual(["https://beta.test/car/1", "https://beta.test/car/2"]);
   });
 
@@ -266,7 +309,7 @@ describe("searchSites", () => {
     const outcomes = await searchSites(filters, deps);
 
     expect(outcomes[0]).toMatchObject({ site: "alpha", status: "failed", carsFound: 0 });
-    expect(outcomes[1]).toEqual({ site: "beta", status: "done", carsFound: 2, reason: null });
+    expect(outcomes[1]).toEqual({ site: "beta", status: "done", carsFound: 2, unreadable: 0, reason: null });
     expect(saved.map((car) => car.link).sort()).toEqual(["https://beta.test/car/1", "https://beta.test/car/2"]);
   });
 
@@ -285,8 +328,8 @@ describe("searchSites with an abort signal", () => {
     const outcomes = await searchSites(filters, { ...deps, signal: AbortSignal.abort() });
 
     expect(outcomes).toEqual([
-      { site: "alpha", status: "failed", carsFound: 0, reason: CANCELLED_REASON },
-      { site: "beta", status: "failed", carsFound: 0, reason: CANCELLED_REASON },
+      { site: "alpha", status: "failed", carsFound: 0, unreadable: 0, reason: CANCELLED_REASON },
+      { site: "beta", status: "failed", carsFound: 0, unreadable: 0, reason: CANCELLED_REASON },
     ]);
     expect(saved).toEqual([]);
     expect(events).toEqual([]);
@@ -317,11 +360,18 @@ describe("searchSites with an abort signal", () => {
 });
 
 describe("summarizeOutcomes", () => {
-  const done = (site: string, carsFound: number): SiteOutcome => ({ site, status: "done", carsFound, reason: null });
+  const done = (site: string, carsFound: number): SiteOutcome => ({
+    site,
+    status: "done",
+    carsFound,
+    unreadable: 0,
+    reason: null,
+  });
   const failed = (site: string, reason: string, carsFound = 0): SiteOutcome => ({
     site,
     status: "failed",
     carsFound,
+    unreadable: 0,
     reason,
   });
 

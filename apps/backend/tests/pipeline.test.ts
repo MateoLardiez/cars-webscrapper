@@ -11,9 +11,10 @@ import type {
 } from "../src/services/search/extractorClient.js";
 import type { SearchFilters } from "../src/services/search/filters.js";
 import {
+  BROAD_MAX_PAGES,
   CANCELLED_REASON,
-  MAX_PAGES,
   runPipeline,
+  SAFETY_MAX_PAGES,
   toSiteFilters,
   type NewCar,
 } from "../src/services/search/pipeline.js";
@@ -95,7 +96,7 @@ function setup(site: FakeSite) {
         supported: true,
         results: urls.map((url) => {
           const found = site.listings[url];
-          return found ? { url, listing: found } : { url, error: "RuntimeError: HTTP 404" };
+          return found ? { url, listing: found } : { url, error: "RuntimeError: HTTP 404", gone: true };
         }),
       };
     },
@@ -131,7 +132,7 @@ describe("runPipeline", () => {
 
   it("finishes a site with no results as done, without opening any listing", async () => {
     const { deps, detailCalls, saved } = setup({ pages: { p1: page([]) }, listings: {} });
-    expect(await runPipeline("p1", filters, deps)).toEqual({ kind: "done", saved: 0 });
+    expect(await runPipeline("p1", filters, deps)).toEqual({ kind: "done", saved: 0, unreadable: 0 });
     expect(detailCalls).toEqual([]);
     expect(saved).toEqual([]);
   });
@@ -178,7 +179,7 @@ describe("runPipeline", () => {
 
     const result = await runPipeline("start", filters, deps);
 
-    expect(result).toEqual({ kind: "done", saved: 2 });
+    expect(result).toEqual({ kind: "done", saved: 2, unreadable: 0 });
     expect(detailCalls).toEqual([[`${BASE}/1`, `${BASE}/4`, `${BASE}/5`]]);
     expect(saved.map((car) => car.link)).toEqual([`${BASE}/1`, `${BASE}/5`]);
     expect(saved[0]).toMatchObject({ priceOriginal: 9_000_000, currencyOriginal: "ARS", priceUsd: 9000 });
@@ -201,7 +202,7 @@ describe("runPipeline", () => {
 
     const result = await runPipeline("start", { ...filters, brand: "Ford", model: "Ka" }, deps);
 
-    expect(result).toEqual({ kind: "done", saved: 1 });
+    expect(result).toEqual({ kind: "done", saved: 1, unreadable: 0 });
     expect(detailCalls).toEqual([[`${BASE}/1`, `${BASE}/4`]]);
     expect(saved.map((car) => car.link)).toEqual([`${BASE}/1`]);
     expect(saved[0]).toMatchObject({ model: "Ka" });
@@ -232,18 +233,70 @@ describe("runPipeline", () => {
       },
     });
 
-    expect(await runPipeline("p1", filters, deps)).toEqual({ kind: "done", saved: 3 });
+    expect(await runPipeline("p1", filters, deps)).toEqual({ kind: "done", saved: 3, unreadable: 0 });
     expect(saved.map((car) => car.link)).toEqual([`${BASE}/1`, `${BASE}/2`, `${BASE}/3`]);
   });
 
-  it(`stops after ${MAX_PAGES} pages`, async () => {
-    const pages = Object.fromEntries(
-      Array.from({ length: MAX_PAGES + 5 }, (_, i) => [`p${i}`, page([], `p${i + 1}`)])
+  // `count` empty pages p0, p1, ... where the last one has no next page
+  const chain = (count: number) =>
+    Object.fromEntries(
+      Array.from({ length: count }, (_, i) => [`p${i}`, page([], i + 1 < count ? `p${i + 1}` : null)])
     );
-    const { deps, listCalls } = setup({ pages, listings: {} });
 
-    expect(await runPipeline("p0", filters, deps)).toEqual({ kind: "done", saved: 0 });
-    expect(listCalls).toHaveLength(MAX_PAGES);
+  const broad: SearchFilters = { ...filters, maxPriceUsd: null, maxKm: null };
+
+  it.each<[string, Partial<SearchFilters>]>([
+    ["brand", { brand: "Ford" }],
+    ["minimum price", { minPriceUsd: 1000 }],
+    ["maximum price", { maxPriceUsd: 10000 }],
+    ["minimum km", { minKm: 1000 }],
+    ["maximum km", { maxKm: 100000 }],
+    ["minimum year", { minYear: 2015 }],
+    ["maximum year", { maxYear: 2020 }],
+  ])("reads every page of a search with a %s", async (_name, narrowing) => {
+    const { deps, listCalls } = setup({ pages: chain(BROAD_MAX_PAGES + 5), listings: {} });
+
+    expect(await runPipeline("p0", { ...broad, ...narrowing }, deps)).toEqual({ kind: "done", saved: 0, unreadable: 0 });
+    expect(listCalls).toHaveLength(BROAD_MAX_PAGES + 5);
+  });
+
+  it("cuts a broad search at its page limit and says the results are partial", async () => {
+    // Transmission and colors do not make a search narrow
+    const { deps, listCalls, events } = setup({ pages: chain(BROAD_MAX_PAGES + 5), listings: {} });
+
+    expect(await runPipeline("p0", broad, deps)).toEqual({ kind: "done", saved: 0, unreadable: 0, truncated: true });
+    expect(listCalls).toHaveLength(BROAD_MAX_PAGES);
+    expect(events).toContainEqual({
+      type: "agent_thinking",
+      text: `Stopped at the limit of ${BROAD_MAX_PAGES} pages: results are partial.`,
+    });
+  });
+
+  it("is not partial when the last page is exactly at the limit", async () => {
+    const { deps } = setup({ pages: chain(BROAD_MAX_PAGES), listings: {} });
+    expect(await runPipeline("p0", broad, deps)).toEqual({ kind: "done", saved: 0, unreadable: 0 });
+  });
+
+  it("cuts a narrow search at the safety limit", async () => {
+    const { deps, listCalls } = setup({ pages: chain(SAFETY_MAX_PAGES + 5), listings: {} });
+
+    expect(await runPipeline("p0", filters, deps)).toEqual({ kind: "done", saved: 0, unreadable: 0, truncated: true });
+    expect(listCalls).toHaveLength(SAFETY_MAX_PAGES);
+  });
+
+  it("stops when the pagination goes back to a page already read", async () => {
+    const { deps, listCalls, saved, events } = setup({
+      pages: { p1: page([card(1)], "p2"), p2: page([], "p1") },
+      listings: { [`${BASE}/1`]: listing(1) },
+    });
+
+    expect(await runPipeline("p1", filters, deps)).toEqual({ kind: "done", saved: 1, unreadable: 0, truncated: true });
+    expect(listCalls.map((call) => call.url)).toEqual(["p1", "p2"]);
+    expect(saved).toHaveLength(1);
+    expect(events).toContainEqual({
+      type: "agent_thinking",
+      text: "Stopped because the next page was already read: results are partial.",
+    });
   });
 
   it("saves a canonical listing once when two cards point to it", async () => {
@@ -253,17 +306,106 @@ describe("runPipeline", () => {
       listings: { [`${BASE}/1`]: canonical, [`${BASE}/2`]: canonical },
     });
 
-    expect(await runPipeline("start", filters, deps)).toEqual({ kind: "done", saved: 1 });
+    expect(await runPipeline("start", filters, deps)).toEqual({ kind: "done", saved: 1, unreadable: 0 });
     expect(saved).toHaveLength(1);
   });
 
-  it("skips listings that no longer exist", async () => {
-    const { deps, saved } = setup({
+  it("skips listings that no longer exist, without retrying or counting them", async () => {
+    const { deps, saved, detailCalls } = setup({
       pages: { start: page([card(1), card(2)]) },
       listings: { [`${BASE}/1`]: listing(1) },
     });
-    expect(await runPipeline("start", filters, deps)).toEqual({ kind: "done", saved: 1 });
+    expect(await runPipeline("start", filters, deps)).toEqual({ kind: "done", saved: 1, unreadable: 0 });
     expect(saved).toHaveLength(1);
+    expect(detailCalls).toHaveLength(1);
+  });
+
+  // `failures[url]`: how many reads of the url fail before it works
+  function flaky(deps: ReturnType<typeof setup>["deps"], failures: Record<string, number>) {
+    const original = deps.extractor.details;
+    const left = { ...failures };
+    const calls: string[][] = [];
+    deps.extractor.details = async (urls) => {
+      calls.push(urls);
+      const result = await original(urls);
+      if (!("results" in result)) return result;
+      return {
+        ...result,
+        results: result.results.map((r) => {
+          const remaining = left[r.url] ?? 0;
+          if (remaining === 0) return r;
+          left[r.url] = remaining - 1;
+          return { url: r.url, error: "RuntimeError: HTTP 429" };
+        }),
+      };
+    };
+    return calls;
+  }
+
+  it("retries a listing that failed once, after the other batches of the page", async () => {
+    const cards = Array.from({ length: 12 }, (_, i) => card(i));
+    const listings = Object.fromEntries(cards.map((c, i) => [c.link, listing(i)]));
+    const { deps, saved } = setup({ pages: { start: page(cards, "p2"), p2: page([]) }, listings });
+    const calls = flaky(deps, { [`${BASE}/0`]: 1 });
+
+    expect(await runPipeline("start", filters, deps)).toEqual({ kind: "done", saved: 12, unreadable: 0 });
+    expect(calls.map((batch) => batch.length)).toEqual([10, 2, 1]);
+    expect(calls[2]).toEqual([`${BASE}/0`]);
+    expect(saved).toHaveLength(12);
+  });
+
+  it("counts a listing that fails again, after a single retry", async () => {
+    const { deps } = setup({
+      pages: { start: page([card(1), card(2)]) },
+      listings: { [`${BASE}/1`]: listing(1), [`${BASE}/2`]: listing(2) },
+    });
+    const calls = flaky(deps, { [`${BASE}/2`]: 5 });
+
+    expect(await runPipeline("start", filters, deps)).toEqual({ kind: "done", saved: 1, unreadable: 1 });
+    expect(calls).toHaveLength(2);
+  });
+
+  it("goes on to the next page when the retry request itself fails", async () => {
+    const { deps } = setup({
+      pages: { p1: page([card(1)], "p2"), p2: page([card(2)]) },
+      listings: { [`${BASE}/1`]: listing(1), [`${BASE}/2`]: listing(2) },
+    });
+    flaky(deps, { [`${BASE}/1`]: 1 });
+    const details = deps.extractor.details;
+    let call = 0;
+    deps.extractor.details = async (urls) => {
+      if (++call === 2) throw new Error("timeout");
+      return details(urls);
+    };
+
+    expect(await runPipeline("p1", filters, deps)).toEqual({ kind: "done", saved: 1, unreadable: 1 });
+  });
+
+  it("fails the search when a car read on the retry cannot be saved", async () => {
+    const { deps } = setup({ pages: { start: page([card(1)]) }, listings: { [`${BASE}/1`]: listing(1) } });
+    flaky(deps, { [`${BASE}/1`]: 1 });
+    deps.saveCar = async () => {
+      throw new Error("database is locked");
+    };
+
+    expect(await runPipeline("start", filters, deps)).toEqual({
+      kind: "failed",
+      reason: "database is locked",
+      saved: 0,
+      unreadable: 0,
+    });
+  });
+
+  it("reports the unread listings when the site fails before they are retried", async () => {
+    const { deps } = setup({ pages: { start: page([card(1)], "broken") }, listings: { [`${BASE}/1`]: listing(1) } });
+    flaky(deps, { [`${BASE}/1`]: 5 });
+
+    expect(await runPipeline("start", filters, deps)).toEqual({
+      kind: "failed",
+      reason: "no page broken",
+      saved: 0,
+      unreadable: 1,
+    });
   });
 
   it("returns a failure with the count saved so far", async () => {
@@ -272,6 +414,7 @@ describe("runPipeline", () => {
       kind: "failed",
       reason: "no page broken",
       saved: 1,
+      unreadable: 0,
     });
   });
 
@@ -284,12 +427,13 @@ describe("runPipeline", () => {
       kind: "failed",
       reason: "Exchange rate request failed: HTTP 500",
       saved: 0,
+      unreadable: 0,
     });
   });
 });
 
 describe("runPipeline with an abort signal", () => {
-  const cancelled = (saved: number) => ({ kind: "failed", reason: CANCELLED_REASON, saved });
+  const cancelled = (saved: number) => ({ kind: "failed", reason: CANCELLED_REASON, saved, unreadable: 0 });
 
   it("reads nothing when the signal is already aborted", async () => {
     const { deps, listCalls } = setup({ pages: { start: page([card(1)]) }, listings: {} });

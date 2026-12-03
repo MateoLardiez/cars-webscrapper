@@ -22,6 +22,7 @@ from urllib.parse import quote, unquote, urlparse
 from scrapling.fetchers import Fetcher, StealthyFetcher
 
 from .catalog import canonical_brand, canonical_model, normalize
+from .errors import ListingGone
 
 SITE_ID = "tutecars"
 HOSTNAME = "tutecars.com.ar"
@@ -222,8 +223,11 @@ def parse_listing_details(html: str, url: str) -> dict[str, Any]:
     """Fields of one car, from its page. The site shows no color."""
     car_id = unquote(urlparse(url).path.removeprefix(CAR_PREFIX + "/").strip("/"))
     car = _page_car(html, car_id)
-    if car is None or not _is_listed_car(car):
-        raise ValueError("Listing not available (not a published car)")
+    # A removed car answers 404: a page without the car is one that cannot be read
+    if car is None:
+        raise ValueError("No data of the car in the page")
+    if not _is_listed_car(car):
+        raise ListingGone("Listing not available (not a published car)")
     price, currency = _price(car)
     fuel = _text(car.get("fuel"))
     parts = [_text(car.get("version")), _text(car.get("motor")), _FUELS.get(fuel or "", fuel)]

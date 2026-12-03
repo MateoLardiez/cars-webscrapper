@@ -55,7 +55,8 @@ const DetailsResultSchema = z.union([
     results: z.array(
       z.union([
         z.object({ url: z.string(), listing: ListingSchema }),
-        z.object({ url: z.string(), error: z.string() }),
+        // `gone`: the car does not exist any more. Without it, the page could not be read
+        z.object({ url: z.string(), error: z.string(), gone: z.boolean().optional() }),
       ])
     ),
   }),

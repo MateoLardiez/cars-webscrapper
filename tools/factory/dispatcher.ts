@@ -18,16 +18,19 @@
  *   npx tsx tools/factory/dispatcher.ts --dry-run       # print only, change nothing
  */
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { parseArgs, parseEnv } from "node:util";
 import { factoryEnv } from "./lib/factoryEnv.ts";
 import { isArea, needsHumanMerge, profileFor } from "./lib/profiles.ts";
+import { formatLine, formatStatus, hhmm, type Mark } from "./lib/log.ts";
+import { isUsageLimit } from "./lib/usageLimit.ts";
 import { decideReview, parseCryskStatus, prNumberFromUrl, type ReviewAction } from "./lib/review.ts";
 import {
   AGENT_LABEL,
   DONE_STATUS,
+  HUMAN_LABEL,
   IN_PROGRESS_STATUS,
   IN_REVIEW_STATUS,
   PRIORITY_ORDER,
@@ -51,6 +54,9 @@ let childEnv: NodeJS.ProcessEnv = {};
 
 // The agent may wait for Crysk reviews (up to 75 min each) inside its loop.
 const AGENT_TIMEOUT_MS = 180 * 60 * 1000;
+
+/** After Claude's usage limit, no agent is launched for this long (then one try shows if it reset). */
+const USAGE_LIMIT_PAUSE_MS = 15 * 60 * 1000;
 
 /**
  * The agent's own Playwright server. `--isolated` gives each instance a temporary browser profile,
@@ -122,6 +128,7 @@ function parseTask(raw: unknown): Task {
     priority: isPriority(raw.priority) ? raw.priority : "no-priority",
     labels: parsedLabels.map((label) => label.name),
     agentLabelId: parsedLabels.find((label) => label.name === AGENT_LABEL)?.id ?? null,
+    humanLabelId: parsedLabels.find((label) => label.name === HUMAN_LABEL)?.id ?? null,
   };
 }
 
@@ -246,6 +253,34 @@ async function removeAgentLabel(apiKey: string, task: Task): Promise<void> {
   if (task.agentLabelId) await send(apiKey, "DELETE", `/label/${task.agentLabelId}/task`);
 }
 
+let workspaceId: string | null = null;
+
+async function fetchWorkspaceId(apiKey: string): Promise<string> {
+  if (workspaceId) return workspaceId;
+  const body = await getJson(apiKey, `/project/${PROJECT_ID}`);
+  if (!isRecord(body) || typeof body.workspaceId !== "string") {
+    throw new Error(`Unexpected response for project ${PROJECT_ID}: missing workspaceId`);
+  }
+  workspaceId = body.workspaceId;
+  return workspaceId;
+}
+
+/** Marks the task as waiting for a human. Kaneo keeps one copy of each label per task, so this creates it. */
+async function addHumanLabel(apiKey: string, task: Task): Promise<void> {
+  if (task.humanLabelId) return;
+  await send(apiKey, "POST", "/label", {
+    name: HUMAN_LABEL,
+    color: "#dc2626",
+    workspaceId: await fetchWorkspaceId(apiKey),
+    taskId: task.id,
+  });
+}
+
+/** An agent takes the task again: it no longer waits for a human. */
+async function removeHumanLabel(apiKey: string, task: Task): Promise<void> {
+  if (task.humanLabelId) await send(apiKey, "DELETE", `/label/${task.humanLabelId}/task`);
+}
+
 // ---------- graceful shutdown ----------
 
 /**
@@ -258,8 +293,52 @@ let stopping = false;
 let wakeUp: (() => void) | null = null;
 let wakeRequested = false;
 
+/** No agent is launched before this time (Claude's usage limit was hit). */
+let pausedUntil = 0;
+
 /** Tasks this dispatcher is working on (agent running or waiting for Crysk), by task id. */
 const inFlight = new Map<string, Promise<void>>();
+/** When each in-flight task started, for the status line. */
+const startedAt = new Map<string, { taskNumber: number; startedAt: Date }>();
+
+// ---------- terminal output (format in lib/log.ts) ----------
+
+function log(task: Task | null, mark: Mark, message: string): void {
+  console.log(formatLine(new Date(), task?.number ?? null, mark, message));
+}
+
+function logError(task: Task | null, message: string, error?: unknown): void {
+  const detail = error === undefined ? "" : `: ${error instanceof Error ? error.message : String(error)}`;
+  console.error(formatLine(new Date(), task?.number ?? null, "fail", `${message}${detail}`));
+}
+
+/** Last message printed per task (or "" for the dispatcher), so a state repeated every poll prints once. */
+const lastMessage = new Map<string, string>();
+
+function logChanged(task: Task | null, mark: Mark, message: string): void {
+  const key = task?.id ?? "";
+  if (lastMessage.get(key) === message) return;
+  lastMessage.set(key, message);
+  log(task, mark, message);
+}
+
+const STATUS_EVERY_MS = 10 * 60 * 1000;
+let lastStatus = "";
+let lastStatusAt = 0;
+
+/** The summary line, when it changes (ignoring the minutes) or every 10 minutes. */
+function logStatus(tasks: Task[]): void {
+  const status = {
+    running: [...startedAt.values()],
+    waitingHuman: tasks.filter((task) => task.labels.includes(HUMAN_LABEL) && task.status !== DONE_STATUS).length,
+    queued: tasks.filter((task) => isAgentTask(task) && task.status === READY_STATUS && !inFlight.has(task.id)).length,
+  };
+  const key = JSON.stringify({ ...status, running: status.running.map((r) => r.taskNumber) });
+  if (key === lastStatus && Date.now() - lastStatusAt < STATUS_EVERY_MS) return;
+  lastStatus = key;
+  lastStatusAt = Date.now();
+  console.log(formatLine(new Date(), null, "info", formatStatus(new Date(), status)));
+}
 
 /** Ends the current wait early (or the next one, if the loop is not waiting right now). */
 function requestWake(): void {
@@ -279,11 +358,13 @@ function onStopSignal(): void {
   if (!stopping) {
     stopping = true;
     const running = inFlight.size > 0 ? `espero a ${inFlight.size} task(s) en curso` : "no hay nada en curso";
-    console.log(`\n${new Date().toISOString()} cerrando: no tomo tasks nuevas, ${running}. Ctrl+C otra vez corta ya.`);
+    console.log("");
+    log(null, "wait", `cerrando: no tomo tasks nuevas, ${running}. Ctrl+C otra vez corta ya.`);
     requestWake();
     return;
   }
-  console.log(`\n${new Date().toISOString()} corte inmediato: las tasks en curso quedan en ${IN_PROGRESS_STATUS}.`);
+  console.log("");
+  log(null, "fail", `corte inmediato: las tasks en curso quedan en ${IN_PROGRESS_STATUS}.`);
   for (const pid of childGroups) killGroup(pid);
   process.exit(130);
 }
@@ -435,9 +516,24 @@ function planAgentRun(task: Task, repoRoot: string, prUrl: string | null, model:
 
 interface AgentResult {
   isError: boolean;
+  /** The run was cut by Claude's usage limit, not by the agent. */
+  usageLimit: boolean;
+  /** Tool calls the permission rules denied, e.g. `Bash: npm ci | tail -3`. */
+  denials: string[];
+  /** The agent's whole final answer. */
+  text: string;
   numTurns: number | null;
   prUrl: string | null;
-  summary: string;
+}
+
+function parseDenials(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((denial: unknown) => {
+    if (!isRecord(denial) || typeof denial.tool_name !== "string") return [];
+    const input = isRecord(denial.tool_input) ? denial.tool_input : {};
+    const detail = typeof input.command === "string" ? input.command : JSON.stringify(input);
+    return [`${denial.tool_name}: ${detail.slice(0, 300)}`];
+  });
 }
 
 /** Reads `claude -p --output-format json` output. The prompt asks the agent to end with "PR_URL: <url|none>". */
@@ -446,17 +542,20 @@ function parseAgentOutput(stdout: string): AgentResult {
   try {
     body = JSON.parse(stdout);
   } catch {
-    return { isError: true, numTurns: null, prUrl: null, summary: stdout.slice(-500) };
+    return { isError: true, usageLimit: isUsageLimit(true, stdout), denials: [], text: stdout, numTurns: null, prUrl: null };
   }
-  if (!isRecord(body)) return { isError: true, numTurns: null, prUrl: null, summary: "non-object output" };
+  if (!isRecord(body)) return { isError: true, usageLimit: false, denials: [], text: stdout, numTurns: null, prUrl: null };
   const result = typeof body.result === "string" ? body.result : "";
   const prMatch = /^PR_URL:\s*(\S+)\s*$/m.exec(result);
   const prUrl = prMatch?.[1] && prMatch[1] !== "none" ? prMatch[1] : null;
+  const isError = body.is_error === true;
   return {
-    isError: body.is_error === true,
+    isError,
+    usageLimit: isUsageLimit(isError, result),
+    denials: parseDenials(body.permission_denials),
+    text: result,
     numTurns: typeof body.num_turns === "number" ? body.num_turns : null,
     prUrl,
-    summary: result.slice(-500),
   };
 }
 
@@ -490,7 +589,7 @@ function runAgent(agentRun: AgentRun, repoRoot: string, onStart: (pid: number) =
         return;
       }
       const result = parseAgentOutput(stdout);
-      resolve(code === 0 ? result : { ...result, isError: true });
+      resolve(code === 0 ? result : { ...result, isError: true, usageLimit: isUsageLimit(true, result.text) });
     });
   });
 }
@@ -525,7 +624,7 @@ async function removeWorktree(repoRoot: string, task: Task): Promise<void> {
   const worktree = worktreeOf(repoRoot, task);
   if (!existsSync(worktree)) return;
   const result = await run("git", ["worktree", "remove", "--force", worktree], repoRoot);
-  if (result.code !== 0) console.error(`  no se pudo borrar el worktree ${worktree}: ${result.stderr.trim()}`);
+  if (result.code !== 0) logError(task, `no se pudo borrar el worktree ${worktree}: ${result.stderr.trim()}`);
 }
 
 /** The PR was merged (by us or by hand): the task is done and its worktree goes away. */
@@ -533,7 +632,7 @@ async function closeDone(apiKey: string, repoRoot: string, task: Task, pr: numbe
   await removeWorktree(repoRoot, task);
   await setStatus(apiKey, task, DONE_STATUS);
   await comment(apiKey, task, how);
-  console.log(`  CW-${task.number} pasó a ${DONE_STATUS} (PR #${pr})`);
+  log(task, "ok", `PR #${pr} mergeado, la task pasó a ${DONE_STATUS}`);
 }
 
 /**
@@ -550,12 +649,13 @@ async function escalate(apiKey: string, repoRoot: string, task: Task, pr: number
   );
   await setStatus(apiKey, task, IN_REVIEW_STATUS);
   await removeAgentLabel(apiKey, task);
-  console.log(`  CW-${task.number} escalada: ${reason}`);
+  await addHumanLabel(apiKey, task);
+  log(task, "fail", `necesita revisión humana: ${reason}`);
 
   const notify = await run("notify-send", ["--urgency=critical", `Factory: CW-${task.number} necesita revisión`, reason], repoRoot).catch(
     (error: unknown) => ({ code: 1, stdout: "", stderr: String(error) }),
   );
-  if (notify.code !== 0) console.error(`  notify-send falló: ${notify.stderr.trim()}`);
+  if (notify.code !== 0) logError(task, `notify-send falló: ${notify.stderr.trim()}`);
 
   if (pr) {
     const user =
@@ -564,7 +664,7 @@ async function escalate(apiKey: string, repoRoot: string, task: Task, pr: number
     const mention = user ? `@${user} ` : "";
     const body = `${mention}la factory no pudo cerrar este PR sola: ${reason}. Necesita revisión humana.`;
     const posted = await run("gh", ["pr", "comment", String(pr), "--body", body], repoRoot);
-    if (posted.code !== 0) console.error(`  no se pudo comentar el PR #${pr}: ${posted.stderr.trim()}`);
+    if (posted.code !== 0) logError(task, `no se pudo comentar el PR #${pr}: ${posted.stderr.trim()}`);
   }
 }
 
@@ -588,7 +688,7 @@ async function mergePr(
     return;
   }
   if (conflictRetry && (await prMergeable(repoRoot, pr)) === "CONFLICTING") {
-    console.log(`  CW-${task.number}: el PR #${pr} tiene conflictos con main; un agente lo va a actualizar`);
+    log(task, "wait", `el PR #${pr} tiene conflictos con main: un agente lo va a actualizar`);
     return;
   }
   // The branch is checked out in the worktree, and git refuses to delete a branch in use.
@@ -636,7 +736,8 @@ async function returnToReady(apiKey: string, task: Task, reason: string): Promis
   );
   await setStatus(apiKey, task, READY_STATUS);
   await removeAgentLabel(apiKey, task);
-  console.log(`  CW-${task.number} necesita humano: ${reason}`);
+  await addHumanLabel(apiKey, task);
+  log(task, "fail", `necesita humano: ${reason}`);
 }
 
 /**
@@ -659,7 +760,7 @@ async function afterAgent(
       title: `Pull request ${pr ?? ""}`.trim(),
       resourceType: "pull_request",
     });
-    console.log(`  PR vinculado en Kaneo: ${prUrl}`);
+    log(task, "ok", `PR abierto: ${prUrl}`);
   }
 
   if (pr === null) {
@@ -677,16 +778,69 @@ async function afterAgent(
     await escalate(apiKey, repoRoot, task, pr, failure);
     return;
   }
-  console.log(`  esperando el veredicto de Crysk sobre el PR #${pr}...`);
+  log(task, "wait", `esperando a Crysk en el PR #${pr}`);
   const action = decideReview(await cryskStatus(repoRoot, pr, true), true);
   // A conflict right after implementing gets one agent run to fix it; after that run, it escalates.
   await applyReviewAction(apiKey, repoRoot, task, pr, action, isNewPr);
 }
 
+/** The open PR of a branch, if any: an agent cut short may have opened it without reporting it. */
+async function findOpenPr(repoRoot: string, branch: string): Promise<string | null> {
+  const result = await run("gh", ["pr", "list", "--head", branch, "--state", "open", "--json", "url", "--jq", ".[0].url // empty"], repoRoot);
+  const url = result.stdout.trim();
+  return result.code === 0 && url !== "" ? url : null;
+}
+
+/**
+ * Claude's usage limit cut the run: not a reason to call a human. The task keeps `agent-task` and goes
+ * back to the queue, in-review if its branch has a PR (the next poll settles it) or to-do if not
+ * (the next agent reuses the worktree and what the previous one left there).
+ */
+async function requeueAfterUsageLimit(apiKey: string, repoRoot: string, task: Task, branch: string, knownPrUrl: string | null, isNewPr: boolean): Promise<void> {
+  const prUrl = knownPrUrl ?? (await findOpenPr(repoRoot, branch));
+  const pr = prUrl ? prNumberFromUrl(prUrl) : null;
+  if (prUrl && isNewPr) {
+    await send(apiKey, "POST", `/external-link/task/${task.id}`, {
+      url: prUrl,
+      title: `Pull request ${pr ?? ""}`.trim(),
+      resourceType: "pull_request",
+    });
+  }
+  const status = prUrl ? IN_REVIEW_STATUS : READY_STATUS;
+  await setStatus(apiKey, task, status);
+  await comment(
+    apiKey,
+    task,
+    `El agente se cortó por el límite de uso de Claude. La task vuelve a ${status}${pr ? ` con el PR #${pr}` : ""} ` +
+      "y un agente la retoma cuando se renueve el límite.",
+  );
+  log(task, "wait", `límite de uso: vuelve a ${status}${pr ? ` (PR #${pr})` : ""}`);
+}
+
+/** How the terminal names what a PR in review is waiting for. */
+const REVIEW_TEXT: Record<ReviewAction["kind"], string> = {
+  wait: "esperando a Crysk",
+  fix: "Crysk pidió cambios, va un agente",
+  merge: "listo para mergear",
+  escalate: "necesita un humano",
+};
+
+/** The agent's full output, appended per task: the terminal only says where it is. */
+function writeAgentLog(runsDir: string, task: Task, result: AgentResult): void {
+  const dir = join(runsDir, "logs");
+  mkdirSync(dir, { recursive: true });
+  const denials = result.denials.length > 0 ? `\nPermisos denegados:\n${result.denials.map((d) => `- ${d}`).join("\n")}\n` : "";
+  appendFileSync(
+    join(dir, `CW-${task.number}.log`),
+    `\n===== ${new Date().toISOString()} error=${result.isError} turnos=${result.numTurns ?? "?"} PR=${result.prUrl ?? "ninguno"}\n` +
+      `${result.text}\n${denials}`,
+  );
+}
+
 function describe(task: Task): string {
   const areas = task.labels.filter(isArea);
   const scope = areas.length > 0 ? areas.join(", ") : "sin área (todo el repo)";
-  return `CW-${task.number} "${task.title}" [${task.priority}] (${scope})`;
+  return `"${task.title}" [${task.priority}] (${scope})`;
 }
 
 // ---------- main ----------
@@ -703,29 +857,37 @@ interface OpenPr {
 async function settleOpenPrs(apiKey: string, repoRoot: string, tasks: Task[], dryRun: boolean): Promise<Map<string, OpenPr>> {
   const needsFix = new Map<string, OpenPr>();
   for (const task of tasks.filter((t) => isAgentTask(t) && t.status === IN_REVIEW_STATUS)) {
-    const url = await fetchPrUrl(apiKey, task.id);
+    let url = await fetchPrUrl(apiKey, task.id);
+    if (!url) {
+      // The agent may have opened the PR and died before reporting it: look it up by its branch.
+      url = await findOpenPr(repoRoot, `agent/CW-${task.number}-${slugify(task.title)}`);
+      if (url && !dryRun) {
+        await send(apiKey, "POST", `/external-link/task/${task.id}`, { url, title: "Pull request", resourceType: "pull_request" });
+        log(task, "info", `vinculé en Kaneo el PR de su rama, ${url}`);
+      }
+    }
     const pr = url ? prNumberFromUrl(url) : null;
     if (!url || pr === null) {
-      console.log(`  CW-${task.number} está en ${IN_REVIEW_STATUS} sin PR vinculado: la salteo`);
+      logChanged(task, "info", `en ${IN_REVIEW_STATUS} sin PR: la salteo`);
       continue;
     }
     const state = await prState(repoRoot, pr);
     if (state === "MERGED") {
-      if (dryRun) console.log(`  [dry-run] CW-${task.number}: PR #${pr} ya mergeado, pasaría a ${DONE_STATUS}`);
+      if (dryRun) log(task, "info", `[dry-run] PR #${pr} ya mergeado, pasaría a ${DONE_STATUS}`);
       else await closeDone(apiKey, repoRoot, task, pr, `El PR #${pr} se mergeó: la task pasa a ${DONE_STATUS}.`);
       continue;
     }
     if (state !== "OPEN") {
-      console.log(`  CW-${task.number}: el PR #${pr} está ${state}, lo dejo para un humano`);
+      logChanged(task, "info", `el PR #${pr} está ${state}, lo dejo para un humano`);
       continue;
     }
     if ((await prMergeable(repoRoot, pr)) === "CONFLICTING") {
-      console.log(`  CW-${task.number}: PR #${pr} -> conflictos con main`);
+      logChanged(task, "wait", `PR #${pr}: conflictos con main`);
       needsFix.set(task.id, { url, number: pr });
       continue;
     }
     const action = decideReview(await cryskStatus(repoRoot, pr, false), false);
-    console.log(`  CW-${task.number}: PR #${pr} -> ${action.kind}`);
+    logChanged(task, action.kind === "wait" ? "wait" : "info", `PR #${pr}: ${REVIEW_TEXT[action.kind]}`);
     if (action.kind === "fix") needsFix.set(task.id, { url, number: pr });
     else if (action.kind !== "wait" && !dryRun) await applyReviewAction(apiKey, repoRoot, task, pr, action, false);
   }
@@ -737,7 +899,6 @@ async function poll(apiKey: string, options: Options): Promise<void> {
   const { dryRun, maxAgents, model } = options;
   const repoRoot = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
   const [tasks, blocks] = await Promise.all([fetchAllTasks(apiKey), fetchBlocks(apiKey)]);
-  const now = new Date().toISOString();
 
   // Our own in-flight tasks are settled by their job (afterAgent), never here.
   const needsFix = await settleOpenPrs(apiKey, repoRoot, tasks.filter((task) => !inFlight.has(task.id)), dryRun);
@@ -746,14 +907,20 @@ async function poll(apiKey: string, options: Options): Promise<void> {
   const plan = decide(current, blocks, new Set(needsFix.keys()), new Set(inFlight.keys()), maxAgents);
 
   for (const { task, blockers } of plan.skipped) {
-    console.log(`${now} salteo CW-${task.number}: bloqueada por ${blockers.join(", ")}`);
+    logChanged(task, "info", `bloqueada por ${blockers.join(", ")}`);
+  }
+  if (plan.picks.length > 0 && Date.now() < pausedUntil) {
+    logChanged(null, "wait", `pausado por el límite de uso de Claude hasta las ${hhmm(new Date(pausedUntil))}`);
+    logStatus(current);
+    return;
   }
   if (plan.picks.length === 0) {
     const reason =
       plan.occupied.length >= maxAgents
         ? `cupos llenos (${maxAgents}): ${plan.occupied.map((task) => `CW-${task.number}`).join(", ")}`
         : `nada para tomar (ninguna task en ${READY_STATUS} con ${AGENT_LABEL} está libre)`;
-    console.log(`${now} ${reason}`);
+    logChanged(null, "info", reason);
+    logStatus(current);
     return;
   }
 
@@ -763,19 +930,24 @@ async function poll(apiKey: string, options: Options): Promise<void> {
     const agentRun = planAgentRun(task, repoRoot, existingPr?.url ?? null, model);
     const what = kind === "review" ? `retomar el PR #${existingPr?.number}` : "implementar";
     if (dryRun) {
-      console.log(`${now} [dry-run] lanzaría el agente para ${what}: ${describe(task)}`);
+      log(task, "info", `[dry-run] lanzaría el agente para ${what}: ${describe(task)}`);
       console.log(`  rama: ${agentRun.branch}\n  worktree: ${agentRun.worktree}`);
       console.log(`  claude ${agentRun.args.filter((arg) => arg !== agentRun.prompt).map((arg) => JSON.stringify(arg)).join(" ")}`);
       console.log(`  --- prompt ---\n${agentRun.prompt}`);
       continue;
     }
-    console.log(`${now} lanzando agente para ${what}: ${describe(task)} en ${agentRun.worktree}`);
+    lastMessage.delete(task.id);
+    log(task, "start", `${what}: ${describe(task)}`);
+    await removeHumanLabel(apiKey, task).catch((error: unknown) => logError(task, `no pude sacarle ${HUMAN_LABEL}`, error));
+    startedAt.set(task.id, { taskNumber: task.number, startedAt: new Date() });
     const job = runJob(apiKey, repoRoot, task, agentRun, existingPr).finally(() => {
       inFlight.delete(task.id);
+      startedAt.delete(task.id);
       requestWake(); // a slot is free: look for the next task right away
     });
     inFlight.set(task.id, job);
   }
+  if (!dryRun) logStatus(current);
 }
 
 /** Runs one agent on one task, then settles its PR (merge, escalate or leave it for a retry). Never rejects. */
@@ -786,22 +958,32 @@ async function runJob(apiKey: string, repoRoot: string, task: Task, agentRun: Ag
   const runsDir = join(repoRoot, "tools", "factory", "runs");
   try {
     const result = await runAgent(agentRun, repoRoot, (pid) => registerRunningAgent(runsDir, task, agentRun, pid));
-    console.log(
-      `${new Date().toISOString()} CW-${task.number}: agente terminó: error=${result.isError} turnos=${result.numTurns ?? "?"} PR=${result.prUrl ?? "ninguno"}`,
+    writeAgentLog(runsDir, task, result);
+    const denied = result.denials.length > 0 ? `, ${result.denials.length} permiso(s) denegado(s)` : "";
+    log(
+      task,
+      result.isError ? "fail" : "info",
+      `agente terminó${result.isError ? " con error" : ""} (${result.numTurns ?? "?"} turnos${denied}), log en runs/logs/CW-${task.number}.log`,
     );
-    console.log(result.summary);
     prUrl = result.prUrl ?? prUrl;
+    if (result.usageLimit) {
+      pausedUntil = Date.now() + USAGE_LIMIT_PAUSE_MS;
+      await requeueAfterUsageLimit(apiKey, repoRoot, task, agentRun.branch, prUrl, existingPr === null).catch((error: unknown) =>
+        logError(task, "no pude devolverla a la cola", error),
+      );
+      return;
+    }
     if (result.isError) failure = "la ejecución del agente terminó con error";
   } catch (error) {
     failure = `el agente no terminó (${error instanceof Error ? error.message : String(error)})`;
-    console.error(`${new Date().toISOString()} CW-${task.number}: ${failure}`);
+    logError(task, failure);
   } finally {
     rmSync(runningAgentFile(runsDir, task), { force: true });
   }
   try {
     await afterAgent(apiKey, repoRoot, task, prUrl, existingPr === null, failure);
   } catch (error) {
-    console.error(`${new Date().toISOString()} CW-${task.number}: error al cerrar:`, error instanceof Error ? error.message : error);
+    logError(task, "error al cerrar", error);
   }
 }
 
@@ -832,7 +1014,7 @@ function parseOptions(): Options {
       interval: { type: "string" },
       "dry-run": { type: "boolean", default: false },
       "max-agents": { type: "string", default: "1" },
-      model: { type: "string", default: "sonnet" },
+      model: { type: "string", default: "haiku" },
     },
   });
   const dryRun = values["dry-run"];
@@ -871,14 +1053,14 @@ async function main(): Promise<void> {
       await poll(apiKey, options);
     } catch (error) {
       // In loop mode a failed poll (e.g. Kaneo restarting) should not kill the process.
-      console.error(`${new Date().toISOString()} error:`, error instanceof Error ? error.message : error);
+      logError(null, "error en el poll", error);
     }
     // Woken early when an agent's job ends (a slot is free) or on Ctrl+C. A failed run removes
     // agent-task (or escalates), so freeing a slot cannot loop on the same task.
     if (!stopping) await sleep(intervalSeconds * 1000);
   }
   await Promise.all(inFlight.values());
-  console.log(`${new Date().toISOString()} dispatcher cerrado.`);
+  log(null, "info", "dispatcher cerrado.");
 }
 
 main().catch((error: unknown) => {

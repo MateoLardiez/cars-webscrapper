@@ -53,7 +53,7 @@ describe("profileFor", () => {
 
   it("every profile keeps the base tools", () => {
     for (const labels of [["frontend"], ["backend"], ["scrapling"], ["infra"], []]) {
-      expect(profileFor(labels).allowedTools).toEqual(expect.arrayContaining(["Read", "Bash(git *)", "mcp__kaneo"]));
+      expect(profileFor(labels).allowedTools).toEqual(expect.arrayContaining(["Read", "Bash(git *)", "Bash(tail *)", "mcp__kaneo"]));
     }
   });
 });

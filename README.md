@@ -152,7 +152,7 @@ npx tsx tools/factory/dispatcher.ts --dry-run       # show the task and the agen
 npx tsx tools/factory/dispatcher.ts                 # run once: pick one task, run the agent, exit
 npx tsx tools/factory/dispatcher.ts --interval 600  # loop: when a run ends, fill its slot at once; when idle, check again every 600 s (Ctrl+C to stop)
 npx tsx tools/factory/dispatcher.ts --interval 600 --max-agents 3  # up to 3 agents in parallel
-npx tsx tools/factory/dispatcher.ts --model opus     # agents use Sonnet by default; pick another model for a run
+npx tsx tools/factory/dispatcher.ts --model opus     # agents use Haiku by default; pick another model for a run
 ```
 
 To stop it safely, press **Ctrl+C once**: it takes no new task, lets the running agent finish (review and merge included) and then exits. A second Ctrl+C stops everything at once. `kill` (SIGTERM) behaves like the first Ctrl+C.
@@ -195,6 +195,9 @@ On every run the dispatcher also checks agent PRs that are already open: merged 
 
 - **Merged:** the task is Done, with the PR linked in Kaneo and a result comment.
 - **Needs a human:** see above for PRs. If the agent stopped before opening a PR (unclear task, failing tests) or the run failed, the dispatcher comments "Necesita humano: ...", moves the task back to To Do and **removes `agent-task`**, so it is not retried in a loop. Read the comments, fix the task, and add the label again to retry.
+- **Claude usage limit:** a run cut by the usage limit ("You've hit your 5-hour limit") is not treated as a failure. The task keeps `agent-task` and goes back to To Do, or to In Review if its branch already has an open PR, and the dispatcher launches no agent for 15 minutes. The next agent reuses the worktree, but not the previous conversation.
+- **`human-revision` label:** every task the factory hands to you gets it, so you can filter them in Kaneo. It is removed when an agent takes the task again.
+- **Logs:** the terminal prints one line per event (`15:28 CW-40 ▶ implementar ...`, `✓` done, `✗` needs you, `…` waiting) and a status line (`en curso: ... · esperan humano: N · en cola: N`). The agent's full answer and any denied commands are in `tools/factory/runs/logs/CW-N.log`.
 - Each task gets its own worktree in `../cars-webscrapper-worktrees/CW-N` on branch `agent/CW-N-<slug>`. The dispatcher removes it after the merge.
 
 Dispatcher tests: `npm --workspace @cars-webscrapper/factory test` (selection and merge rules in `tools/factory/lib/`).
