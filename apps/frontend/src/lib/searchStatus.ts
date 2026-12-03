@@ -8,6 +8,11 @@ export function isCancelledSearch(search: { status: string; failureReason: strin
   return search.status === "failed" && search.failureReason === CANCELLED_REASON;
 }
 
+// A site cut by the user is "failed" in the data, but it is not an error to show
+export function isCancelledSite(site: Pick<SiteStatus, "status" | "reason">): boolean {
+  return site.status === "failed" && site.reason === CANCELLED_REASON;
+}
+
 // A site still searching when the user cancels would stay on "Buscando…" forever,
 // so it is marked as cancelled. Sites already finished keep their result.
 export function cancelSites(sites: SiteStatus[]): SiteStatus[] {

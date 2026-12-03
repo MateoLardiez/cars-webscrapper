@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { SiteStatus } from "@cars-webscrapper/shared";
-import { CANCELLED_REASON, cancelSites, isCancelledSearch } from "./searchStatus";
+import { CANCELLED_REASON, cancelSites, isCancelledSearch, isCancelledSite } from "./searchStatus";
+
+describe("isCancelledSite", () => {
+  it("does not count a cancelled site as an error", () => {
+    expect(isCancelledSite({ status: "failed", reason: CANCELLED_REASON })).toBe(true);
+  });
+
+  it("keeps a real site failure as an error", () => {
+    expect(isCancelledSite({ status: "failed", reason: "Sin adaptador" })).toBe(false);
+  });
+});
 
 describe("isCancelledSearch", () => {
   it("recognizes a search the backend saved as cancelled", () => {
