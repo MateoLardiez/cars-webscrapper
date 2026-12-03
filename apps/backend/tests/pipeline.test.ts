@@ -200,6 +200,20 @@ describe("runPipeline", () => {
     expect(saved.map((car) => car.color)).toEqual(["plata", "marrón"]);
   });
 
+  it("filters on every color of a two-tone car and saves the first one", async () => {
+    const { deps, saved } = setup({
+      pages: { start: page([card(1), card(2)]) },
+      listings: {
+        [`${BASE}/1`]: listing(1, { color: "Blanco, Negro" }),
+        [`${BASE}/2`]: listing(2, { color: "Blanco, Verde" }),
+      },
+    });
+
+    await runPipeline("start", filters, deps); // excludes "verde"
+
+    expect(saved.map((car) => car.color)).toEqual(["blanco"]);
+  });
+
   it("saves no color when the site color has no palette equivalent", async () => {
     const { deps, saved } = setup({
       pages: { start: page([card(1)]) },

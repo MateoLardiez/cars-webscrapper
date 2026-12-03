@@ -21,19 +21,24 @@ const BY_NAME = new Map(
   Object.entries(PALETTE).flatMap(([color, names]) => names.map((name) => [name, color] as const))
 );
 
-// A color the site does publish but the palette does not have ("Dorado"). Unlike null,
-// it is known: it is none of the colors a search can ask for.
-export const OFF_PALETTE = "otro";
-
-// The palette color for what a site shows, OFF_PALETTE when it has no equivalent, or null
-// when it shows no color. With several colors ("Blanco, Negro") the first one wins.
-export function canonicalColor(raw: string | null): string | null {
+// Every palette color in what a site shows ("Blanco, Negro"), in order. Empty when it
+// publishes a color the palette does not have ("Dorado"), null when it publishes none.
+export function canonicalColors(raw: string | null): string[] | null {
   if (raw === null) return null;
-  const words = normalizeName(raw).split(/[^a-z]+/);
-  for (const [i, word] of words.entries()) {
-    // Two-word names first: "gris plata" is silver, not grey
-    const color = BY_NAME.get(`${word} ${words[i + 1]}`) ?? BY_NAME.get(word);
-    if (color !== undefined) return color;
+  const words = normalizeName(raw).split(/[^a-z]+/).filter((word) => word !== "");
+  if (words.length === 0) return null;
+  const colors: string[] = [];
+  for (let i = 0; i < words.length; i++) {
+    // Two-word names first: "gris plata" is silver, not grey and silver
+    const pair = BY_NAME.get(`${words[i]} ${words[i + 1]}`);
+    const color = pair ?? BY_NAME.get(words[i] ?? "");
+    if (pair !== undefined) i++;
+    if (color !== undefined) colors.push(color);
   }
-  return words.some((word) => word !== "") ? OFF_PALETTE : null;
+  return colors;
+}
+
+// The main palette color, the first one the site names, or null when there is none
+export function canonicalColor(raw: string | null): string | null {
+  return canonicalColors(raw)?.[0] ?? null;
 }
