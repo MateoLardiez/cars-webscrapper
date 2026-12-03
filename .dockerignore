@@ -1,0 +1,14 @@
+.git
+.claude
+**/node_modules
+**/.venv
+**/.browsers
+**/__pycache__
+**/.pytest_cache
+**/.playwright-mcp
+**/.env
+**/.env.*
+**/dist
+apps/backend/data
+apps/backend/src/generated
+tools/factory/runs
