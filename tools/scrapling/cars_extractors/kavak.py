@@ -159,7 +159,8 @@ def filtered_url(url: str, filters: dict[str, Any]) -> str:
     if filters.get("transmission") is not None:
         values["transmission"] = _TRANSMISSION_VALUES.get(filters["transmission"])
     if filters.get("brand"):
-        values["maker"] = slugify(filters["brand"])
+        # Kavak's maker values join the words of a brand with "_" (its filter has "mercedes_benz")
+        values["maker"] = slugify(filters["brand"]).replace("-", "_")
         if filters.get("model"):
             values["model"] = _model_value(filters["brand"], filters["model"])
     for param, value in values.items():

@@ -714,6 +714,372 @@
           "aliases": []
         }
       ]
+    },
+    {
+      "name": "Alfa Romeo",
+      "aliases": [],
+      "models": [
+        {
+          "name": "164",
+          "aliases": []
+        },
+        {
+          "name": "166",
+          "aliases": []
+        },
+        {
+          "name": "MiTo",
+          "aliases": []
+        },
+        {
+          "name": "Stelvio",
+          "aliases": []
+        }
+      ]
+    },
+    {
+      "name": "Audi",
+      "aliases": [],
+      "models": [
+        {
+          "name": "A3",
+          "aliases": [
+            "A 3"
+          ]
+        },
+        {
+          "name": "A1",
+          "aliases": [
+            "A 1"
+          ]
+        },
+        {
+          "name": "A4",
+          "aliases": [
+            "A 4"
+          ]
+        },
+        {
+          "name": "A6",
+          "aliases": [
+            "A 6"
+          ]
+        },
+        {
+          "name": "Q3",
+          "aliases": [
+            "Q 3"
+          ]
+        },
+        {
+          "name": "Q7",
+          "aliases": [
+            "Q 7"
+          ]
+        },
+        {
+          "name": "S3",
+          "aliases": [
+            "S 3"
+          ]
+        },
+        {
+          "name": "TT",
+          "aliases": []
+        }
+      ]
+    },
+    {
+      "name": "BAIC",
+      "aliases": [],
+      "models": [
+        {
+          "name": "BJ30",
+          "aliases": [
+            "BJ 30"
+          ]
+        },
+        {
+          "name": "D20",
+          "aliases": [
+            "D 20"
+          ]
+        },
+        {
+          "name": "X25",
+          "aliases": [
+            "X 25"
+          ]
+        },
+        {
+          "name": "X35",
+          "aliases": [
+            "X 35"
+          ]
+        },
+        {
+          "name": "X55",
+          "aliases": [
+            "X 55"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "BMW",
+      "aliases": [],
+      "models": [
+        {
+          "name": "Serie 1",
+          "aliases": [
+            "Serie1"
+          ]
+        },
+        {
+          "name": "X1",
+          "aliases": [
+            "X 1"
+          ]
+        },
+        {
+          "name": "X3",
+          "aliases": [
+            "X 3"
+          ]
+        },
+        {
+          "name": "X5",
+          "aliases": [
+            "X 5"
+          ]
+        },
+        {
+          "name": "X6",
+          "aliases": [
+            "X 6"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "BYD",
+      "aliases": [],
+      "models": [
+        {
+          "name": "Song",
+          "aliases": []
+        },
+        {
+          "name": "Yuan Pro",
+          "aliases": []
+        }
+      ]
+    },
+    {
+      "name": "Chery",
+      "aliases": [],
+      "models": [
+        {
+          "name": "Face",
+          "aliases": []
+        },
+        {
+          "name": "Fulwin",
+          "aliases": []
+        },
+        {
+          "name": "QQ",
+          "aliases": []
+        },
+        {
+          "name": "Tiggo",
+          "aliases": []
+        }
+      ]
+    },
+    {
+      "name": "Dodge",
+      "aliases": [],
+      "models": [
+        {
+          "name": "Journey",
+          "aliases": []
+        },
+        {
+          "name": "Polara",
+          "aliases": []
+        },
+        {
+          "name": "Ram",
+          "aliases": []
+        }
+      ]
+    },
+    {
+      "name": "DS",
+      "aliases": [
+        "DS Automobiles"
+      ],
+      "models": [
+        {
+          "name": "DS3",
+          "aliases": [
+            "DS 3"
+          ]
+        },
+        {
+          "name": "DS7",
+          "aliases": [
+            "DS 7"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Hyundai",
+      "aliases": [],
+      "models": [
+        {
+          "name": "Creta",
+          "aliases": []
+        },
+        {
+          "name": "H1",
+          "aliases": []
+        },
+        {
+          "name": "HB20",
+          "aliases": [
+            "HB 20"
+          ]
+        },
+        {
+          "name": "Tucson",
+          "aliases": []
+        },
+        {
+          "name": "Veracruz",
+          "aliases": []
+        }
+      ]
+    },
+    {
+      "name": "Kia",
+      "aliases": [],
+      "models": [
+        {
+          "name": "Cerato",
+          "aliases": []
+        },
+        {
+          "name": "Sorento",
+          "aliases": []
+        },
+        {
+          "name": "Sportage",
+          "aliases": []
+        }
+      ]
+    },
+    {
+      "name": "Land Rover",
+      "aliases": [],
+      "models": [
+        {
+          "name": "Discovery",
+          "aliases": []
+        }
+      ]
+    },
+    {
+      "name": "Mercedes-Benz",
+      "aliases": [
+        "Mercedes Benz"
+      ],
+      "models": [
+        {
+          "name": "A",
+          "aliases": [
+            "Clase A"
+          ]
+        },
+        {
+          "name": "B",
+          "aliases": [
+            "Clase B"
+          ]
+        },
+        {
+          "name": "C",
+          "aliases": [
+            "Clase C"
+          ]
+        },
+        {
+          "name": "GLC",
+          "aliases": []
+        },
+        {
+          "name": "ML",
+          "aliases": []
+        },
+        {
+          "name": "Sprinter",
+          "aliases": []
+        }
+      ]
+    },
+    {
+      "name": "Mini",
+      "aliases": [],
+      "models": [
+        {
+          "name": "Cooper",
+          "aliases": []
+        },
+        {
+          "name": "Countryman",
+          "aliases": []
+        }
+      ]
+    },
+    {
+      "name": "Suzuki",
+      "aliases": [],
+      "models": [
+        {
+          "name": "Fun",
+          "aliases": []
+        },
+        {
+          "name": "Grand Vitara",
+          "aliases": []
+        }
+      ]
+    },
+    {
+      "name": "Volvo",
+      "aliases": [],
+      "models": [
+        {
+          "name": "EX30",
+          "aliases": [
+            "EX 30"
+          ]
+        },
+        {
+          "name": "S60",
+          "aliases": [
+            "S 60"
+          ]
+        },
+        {
+          "name": "XC40",
+          "aliases": [
+            "XC 40"
+          ]
+        }
+      ]
     }
   ]
 }

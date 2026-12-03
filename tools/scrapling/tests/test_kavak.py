@@ -154,6 +154,23 @@ def test_filtered_url_puts_brand_and_model_in_query_params():
 
 
 @pytest.mark.parametrize(
+    "brand, maker",
+    [
+        # Kavak's filter value for Mercedes-Benz is "mercedes_benz" (seen on the site)
+        ("Mercedes-Benz", "mercedes_benz"),
+        # Same pattern for brands with no stock on Kavak to check against
+        ("Alfa Romeo", "alfa_romeo"),
+        ("Land Rover", "land_rover"),
+    ],
+)
+def test_filtered_url_joins_the_words_of_a_brand_with_underscores(brand, maker):
+    from cars_extractors.kavak import filtered_url
+
+    start = "https://www.kavak.com/ar/usados"
+    assert filtered_url(start, {"brand": brand}) == f"{start}?maker={maker}"
+
+
+@pytest.mark.parametrize(
     "brand, model, expected",
     [
         # Kavak writes spaces as "_" and ignores a value it does not know

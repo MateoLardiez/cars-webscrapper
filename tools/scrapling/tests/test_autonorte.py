@@ -63,9 +63,9 @@ def test_brand_and_model_are_canonical():
 
 def test_detail_reads_the_car_of_the_page_and_not_the_similar_ones():
     assert autonorte.parse_listing_details(DETAIL_HTML, CAR_URL) == {
-        "name": "Mercedes Benz Ml 400 Sport At",
-        "brand": "Mercedes Benz",
-        "model": "Ml",
+        "name": "Mercedes-Benz Ml 400 Sport At",
+        "brand": "Mercedes-Benz",
+        "model": "ML",
         "year": 2016,
         "km": 72000,
         "price_original": 46000,

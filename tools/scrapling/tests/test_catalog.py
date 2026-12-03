@@ -11,6 +11,9 @@ from cars_extractors.catalog import canonical_brand, canonical_model, slugify, s
         ("  volkswagen ", "Volkswagen"),
         ("Citroen", "Citroën"),
         ("CITROËN", "Citroën"),
+        ("Mercedes Benz", "Mercedes-Benz"),
+        ("Ds Automobiles", "DS"),
+        ("Bmw", "BMW"),
     ],
 )
 def test_canonical_brand(raw, expected):
@@ -66,6 +69,20 @@ def test_model_prefix_must_end_at_a_word_boundary():
         ("Toyota", "Ch-r", "C-HR"),
         ("Ford", "Bronco", "Bronco Sport"),
         ("Citroën", "C-Elysée", "C-Elysée"),
+        # Brands added with the sites' own spellings
+        ("BMW", "X 1", "X1"),
+        ("BMW", "Serie 1 118i", "Serie 1"),
+        ("Audi", "A3 Sportback", "A3"),
+        ("Volvo", "XC 40", "XC40"),
+        ("DS", "Ds 7 Crossback", "DS7"),
+        ("Mercedes-Benz", "Glc 300", "GLC"),
+        ("Chery", "Tiggo 7 Pro", "Tiggo"),
+        ("BAIC", "X 55", "X55"),
+        ("Mercedes-Benz", "Clase A 250", "A"),
+        ("Audi", "A1 Sportback", "A1"),
+        ("Alfa Romeo", "166 2.5 V6", "166"),
+        ("BYD", "Yuan Pro 2024", "Yuan Pro"),
+        ("Dodge", "Ram 1500", "Ram"),
     ],
 )
 def test_canonical_model_of_the_names_the_sites_use(brand, raw, expected):

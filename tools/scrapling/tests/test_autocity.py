@@ -103,6 +103,9 @@ def test_details_of_another_page_is_an_error():
         ({"brand": "Toyota", "model": "C-HR"}, f"{BASE}m-toyota/m-ch-r/"),
         ({"brand": "Nissan", "model": "X-Trail"}, f"{BASE}m-nissan/m-xtrail/"),
         ({"brand": "Ford", "model": "Bronco Sport"}, f"{BASE}m-ford/m-bronco/"),
+        # The site names DS by its full name
+        ({"brand": "DS", "model": "DS7"}, f"{BASE}m-ds-automobiles/m-ds7/"),
+        ({"brand": "Kia", "model": "Cerato"}, f"{BASE}m-kia/m-cerato/"),
         ({"model": "208"}, BASE),
         ({"min_km": 1000}, f"{BASE}?kms=1000-9999999"),
         ({"max_km": 60000}, f"{BASE}?kms=0-60000"),
