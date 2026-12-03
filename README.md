@@ -1,6 +1,18 @@
 # cars-webscrapper
 Web scrappet for used cars
 
+## Running with Docker
+
+Requirements: Docker with Compose. From the repo root:
+
+```bash
+docker compose up --build
+```
+
+Open http://localhost:8080 (published only on this machine). The backend applies the database migrations on start, and the search history is kept in the `backend-data` volume across `docker compose down` and `up` (`docker compose down -v` deletes it). No env file is needed; `ANTHROPIC_API_KEY` is passed through if your shell or a root `.env` defines it.
+
+The first build downloads Chromium and its system libraries. That layer is rebuilt only when the Python dependencies change.
+
 ## Running locally
 
 Requirements: Node.js 20+, npm and [uv](https://docs.astral.sh/uv/) (for the Scrapling browser tools).
