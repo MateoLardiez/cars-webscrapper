@@ -19,8 +19,11 @@ from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 from scrapling.fetchers import Fetcher
 
 from .catalog import canonical_brand, canonical_model, normalize
+from .errors import ListingGone
 
 SITE_ID = "carone"
+# Every car is read from the one API endpoint: a 404 is the API failing
+NOT_FOUND_IS_GONE = False
 HOSTNAME = "carone.com.ar"
 PATH_PREFIX = "/comprar"
 START_URL = f"https://{HOSTNAME}{PATH_PREFIX}?carOptions=usados"
@@ -272,9 +275,11 @@ def parse_listing_cards(text: str, base_url: str) -> list[dict[str, Any]]:
 
 def parse_listing_details(text: str, url: str) -> dict[str, Any]:
     """Fields of one car. A car no longer in stock is not in the answer."""
+    if is_results_page(text) and not _items(text)[0]:
+        raise ListingGone("Listing not available (not in stock)")
     items = [i for i in _items(text)[0] if i.get("url_key")]
     if not items:
-        raise ValueError("Listing not available (not in stock)")
+        raise ValueError("No car data in the API answer")
     item = items[0]
     car = _car(item)
     colors = [_display(c.get("name", "").strip()) for c in item.get("color_data") or [] if c.get("name", "").strip()]
