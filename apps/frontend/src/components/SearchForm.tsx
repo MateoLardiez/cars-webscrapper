@@ -232,11 +232,10 @@ function RangeField(props: {
           onChange={(e) => props.onMax(e.target.value)}
         />
       </div>
-      {props.error !== null && (
-        <p id={errorId} role="alert" className="text-xs text-destructive">
-          {props.error}
-        </p>
-      )}
+      {/* Always mounted: a live region announces text that changes inside it, politely, while typing */}
+      <p id={errorId} aria-live="polite" className="text-xs text-destructive">
+        {props.error}
+      </p>
     </fieldset>
   );
 }
