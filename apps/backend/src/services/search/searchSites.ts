@@ -35,7 +35,7 @@ async function searchSite(
   dedupeClaims: Map<string, Promise<void>>
 ): Promise<SiteOutcome> {
   const emitStatus = (status: SiteStatus) => deps.emit({ type: "site_status", ...status });
-  emitStatus({ site: site.id, status: "running", carsFound: 0, reason: null });
+  emitStatus({ site: site.id, status: "running", carsFound: 0, unreadable: 0, reason: null });
 
   let outcome: SiteOutcome;
   try {
@@ -46,17 +46,30 @@ async function searchSite(
       dedupeClaims,
     });
     if (result.kind === "done") {
-      outcome = { site: site.id, status: "done", carsFound: result.saved, reason: null };
+      outcome = { site: site.id, status: "done", carsFound: result.saved, unreadable: result.unreadable, reason: null };
       if (result.truncated) outcome.truncated = true;
     } else if (result.kind === "unsupported") {
-      outcome = { site: site.id, status: "failed", carsFound: 0, reason: "No adapter for this site" };
+      outcome = { site: site.id, status: "failed", carsFound: 0, unreadable: 0, reason: "No adapter for this site" };
     } else {
-      // The cars saved before the failure stay saved
-      outcome = { site: site.id, status: "failed", carsFound: result.saved, reason: result.reason };
+      // The cars saved before a failure stay saved
+      outcome = {
+        site: site.id,
+        status: result.kind,
+        carsFound: result.saved,
+        unreadable: result.unreadable,
+        reason: result.kind === "failed" ? result.reason : null,
+      };
     }
   } catch (err) {
     const reason = err instanceof Error ? err.message : "Unknown error";
-    outcome = { site: site.id, status: "failed", carsFound: 0, reason };
+    outcome = { site: site.id, status: "failed", carsFound: 0, unreadable: 0, reason };
+  }
+  if (outcome.unreadable > 0) {
+    // In the activity feed too, so the number reaches the user next to the car count
+    tagged(site.id, deps.emit)({
+      type: "agent_thinking",
+      text: `${outcome.carsFound} cars saved, ${outcome.unreadable} listings could not be read.`,
+    });
   }
   emitStatus(outcome);
   return outcome;

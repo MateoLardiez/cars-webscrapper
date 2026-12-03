@@ -78,6 +78,8 @@ export interface SiteStatus {
   site: string;
   status: "running" | "done" | "failed";
   carsFound: number;
+  /** Listings whose page could not be read, even on a second try: they may be missing */
+  unreadable: number;
   /** Why the site failed. Null otherwise. */
   reason: string | null;
   /** Present on a done site that stopped before reading every results page: its cars are partial. */

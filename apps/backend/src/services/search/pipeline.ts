@@ -1,7 +1,7 @@
 import type { SseEvent } from "@cars-webscrapper/shared";
 import type { CreateCarInput } from "../../repositories/carRepository.js";
 import type { ToUsd, UsdRate } from "./currency.js";
-import type { Extractor, ListingDetails, SiteFilters } from "./extractorClient.js";
+import type { DetailsResult, Extractor, ListingDetails, SiteFilters } from "./extractorClient.js";
 import { isCandidate, matchesFilters, type SearchFilters } from "./filters.js";
 
 // Pages read per site. A broad search (see `isBroadSearch`) may be cut; any other
@@ -11,6 +11,8 @@ export const SAFETY_MAX_PAGES = 500;
 export const DETAILS_BATCH = 10;
 
 export type NewCar = Omit<CreateCarInput, "searchId">;
+
+type DetailResult = Extract<DetailsResult, { results: unknown }>["results"][number];
 
 export interface PipelineDeps {
   extractor: Extractor;
@@ -23,11 +25,12 @@ export interface PipelineDeps {
   dedupeClaims?: Map<string, Promise<void>>;
 }
 
+// `unreadable`: listings whose page could not be read, so they may be missing
 export type PipelineResult =
   | { kind: "unsupported" }
   // `truncated`: reading stopped while the site still offered a next page
-  | { kind: "done"; saved: number; truncated?: true }
-  | { kind: "failed"; reason: string; saved: number };
+  | { kind: "done"; saved: number; unreadable: number; truncated?: true }
+  | { kind: "failed"; reason: string; saved: number; unreadable: number };
 
 // No brand and no price, km or year range: transmission and colors do not count
 function isBroadSearch(filters: SearchFilters): boolean {
@@ -119,6 +122,16 @@ export async function toSiteFilters(
   };
 }
 
+function inBatches(links: string[]): string[][] {
+  return Array.from({ length: Math.ceil(links.length / DETAILS_BATCH) }, (_, i) =>
+    links.slice(i * DETAILS_BATCH, (i + 1) * DETAILS_BATCH)
+  );
+}
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : "Unknown error";
+}
+
 // Deterministic search: list results, pre-filter the cards, open the
 // candidates and save the ones that match. No LLM involved.
 export async function runPipeline(
@@ -128,11 +141,64 @@ export async function runPipeline(
 ): Promise<PipelineResult> {
   const seen = new Set<string>(); // card links already considered
   const savedLinks = new Set<string>();
+  const unreadable = new Set<string>(); // links whose page could not be read
   let saved = 0;
   let pageUrl: string | null = url;
   const readPages = new Set<string>();
   const maxPages = isBroadSearch(filters) ? BROAD_MAX_PAGES : SAFETY_MAX_PAGES;
   let truncated = false;
+
+  const done = (): PipelineResult => ({
+    kind: "done",
+    saved,
+    unreadable: unreadable.size,
+    ...(truncated ? { truncated: true as const } : {}),
+  });
+  const failed = (reason: string): PipelineResult => ({ kind: "failed", reason, saved, unreadable: unreadable.size });
+
+  const requestDetails = (links: string[]) => {
+    deps.emit({ type: "tool_call", name: "get_listing_details", summary: `${links.length} listings` });
+    return deps.extractor.details(links);
+  };
+
+  // Saves the matches of a batch. A link that could not be read stays in
+  // `unreadable` until a later read of it works.
+  const saveResults = async (results: DetailResult[]): Promise<void> => {
+    for (const result of results) {
+      if (!("listing" in result)) {
+        // A listing that no longer exists is skipped, not a failure of the search
+        if (result.gone) unreadable.delete(result.url);
+        else {
+          unreadable.add(result.url);
+          deps.emit({ type: "agent_thinking", text: `Could not read ${result.url}: ${result.error}` });
+        }
+        continue;
+      }
+      unreadable.delete(result.url);
+      // Two cards can point to the same canonical listing: save it once
+      if (savedLinks.has(result.listing.link)) continue;
+      if (await saveIfMatches(result.listing, filters, deps)) {
+        savedLinks.add(result.listing.link);
+        saved += 1;
+      }
+    }
+  };
+
+  // A second read of the links that failed. Best effort: if the whole request
+  // fails they stay unreadable and the search goes on.
+  const retry = async (links: string[]): Promise<void> => {
+    for (const batch of inBatches(links)) {
+      let details: DetailsResult;
+      try {
+        details = await requestDetails(batch);
+      } catch (err) {
+        deps.emit({ type: "agent_thinking", text: `Retry failed: ${errorMessage(err)}` });
+        continue;
+      }
+      if ("results" in details) await saveResults(details.results);
+      else deps.emit({ type: "agent_thinking", text: `Retry failed: ${details.error}` });
+    }
+  };
 
   try {
     const site = await deps.extractor.site(url);
@@ -151,7 +217,7 @@ export async function runPipeline(
       deps.emit({ type: "tool_call", name: "list_listings", summary: pageUrl });
       const list = await deps.extractor.list(pageUrl, siteFilters);
       if (!list.supported) return { kind: "unsupported" };
-      if ("error" in list) return { kind: "failed", reason: list.error, saved };
+      if ("error" in list) return failed(list.error);
 
       const candidates: string[] = [];
       for (const card of list.listings) {
@@ -165,29 +231,17 @@ export async function runPipeline(
         text: `Page ${page}: ${list.listings.length} listings, ${candidates.length} candidates.`,
       });
 
-      for (let i = 0; i < candidates.length; i += DETAILS_BATCH) {
-        const batch = candidates.slice(i, i + DETAILS_BATCH);
-        deps.emit({ type: "tool_call", name: "get_listing_details", summary: `${batch.length} listings` });
-        const details = await deps.extractor.details(batch);
+      for (const batch of inBatches(candidates)) {
+        const details = await requestDetails(batch);
         if (!details.supported) return { kind: "unsupported" };
-        if ("error" in details) return { kind: "failed", reason: details.error, saved };
-
-        for (const result of details.results) {
-          // A listing that no longer exists is skipped, not a failure of the search
-          if (!("listing" in result)) continue;
-          // Two cards can point to the same canonical listing: save it once
-          if (savedLinks.has(result.listing.link)) continue;
-          if (await saveIfMatches(result.listing, filters, deps)) {
-            savedLinks.add(result.listing.link);
-            saved += 1;
-          }
-        }
+        if ("error" in details) return failed(details.error);
+        await saveResults(details.results);
       }
+      await retry(candidates.filter((link) => unreadable.has(link)));
       pageUrl = list.next_page_url;
     }
   } catch (err) {
-    const reason = err instanceof Error ? err.message : "Unknown error";
-    return { kind: "failed", reason, saved };
+    return failed(errorMessage(err));
   }
-  return truncated ? { kind: "done", saved, truncated } : { kind: "done", saved };
+  return done();
 }
