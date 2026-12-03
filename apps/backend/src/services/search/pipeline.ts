@@ -254,5 +254,7 @@ export async function runPipeline(
     if (deps.signal?.aborted) return cancelled();
     return failed(errorMessage(err));
   }
+  // An abort during the last batch or retry of the last page has no later check to stop it
+  if (deps.signal?.aborted) return cancelled();
   return done();
 }

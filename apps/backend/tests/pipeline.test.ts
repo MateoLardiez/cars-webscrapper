@@ -474,6 +474,18 @@ describe("runPipeline with an abort signal", () => {
     expect(detailCalls).toHaveLength(1);
   });
 
+  it("reports cancelled when the abort lands during the last batch of the last page", async () => {
+    const { deps, saved } = setup({ pages: { start: page([card(1)]) }, listings: { [`${BASE}/1`]: listing(1) } });
+    const controller = new AbortController();
+    const saveCar = async (car: NewCar) => {
+      await deps.saveCar(car);
+      controller.abort();
+    };
+
+    expect(await runPipeline("start", filters, { ...deps, saveCar, signal: controller.signal })).toEqual(cancelled(1));
+    expect(saved).toHaveLength(1);
+  });
+
   it("reports a request killed by the abort as cancelled", async () => {
     const { deps } = setup({ pages: {}, listings: {} });
     const controller = new AbortController();
