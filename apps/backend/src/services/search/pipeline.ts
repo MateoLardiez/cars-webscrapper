@@ -1,5 +1,6 @@
 import type { SseEvent } from "@cars-webscrapper/shared";
 import type { CreateCarInput } from "../../repositories/carRepository.js";
+import { canonicalColor } from "./colors.js";
 import type { ToUsd, UsdRate } from "./currency.js";
 import type { DetailsResult, Extractor, ListingDetails, SiteFilters } from "./extractorClient.js";
 import { canonicalTransmission, isCandidate, matchesFilters, type SearchFilters } from "./filters.js";
@@ -99,7 +100,8 @@ function toNewCar(listing: ListingDetails, priceUsd: number | null): NewCar {
     currencyOriginal: listing.currency_original,
     priceUsd,
     transmission: canonicalTransmission(listing.transmission),
-    color: listing.color,
+    // The saved car only holds a palette color: the main one
+    color: canonicalColor(listing.color),
     characteristics: listing.characteristics,
     link: listing.link,
   };

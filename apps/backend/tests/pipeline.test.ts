@@ -185,6 +185,46 @@ describe("runPipeline", () => {
     expect(saved[0]).toMatchObject({ priceOriginal: 9_000_000, currencyOriginal: "ARS", priceUsd: 9000 });
   });
 
+  it("filters and saves the palette color, not the one the site shows", async () => {
+    const { deps, saved } = setup({
+      pages: { start: page([card(1), card(2), card(3)]) },
+      listings: {
+        [`${BASE}/1`]: listing(1, { color: "Plateado" }),
+        [`${BASE}/2`]: listing(2, { color: "Café" }),
+        [`${BASE}/3`]: listing(3, { color: "Otro" }),
+      },
+    });
+
+    await runPipeline("start", { ...filters, includeColors: ["plata", "marrón"], excludeColors: [] }, deps);
+
+    expect(saved.map((car) => car.color)).toEqual(["plata", "marrón"]);
+  });
+
+  it("filters on every color of a two-tone car and saves the first one", async () => {
+    const { deps, saved } = setup({
+      pages: { start: page([card(1), card(2)]) },
+      listings: {
+        [`${BASE}/1`]: listing(1, { color: "Blanco, Negro" }),
+        [`${BASE}/2`]: listing(2, { color: "Blanco, Verde" }),
+      },
+    });
+
+    await runPipeline("start", filters, deps); // excludes "verde"
+
+    expect(saved.map((car) => car.color)).toEqual(["blanco"]);
+  });
+
+  it("saves no color when the site color has no palette equivalent", async () => {
+    const { deps, saved } = setup({
+      pages: { start: page([card(1)]) },
+      listings: { [`${BASE}/1`]: listing(1, { color: "Otro" }) },
+    });
+
+    await runPipeline("start", filters, deps); // excludes "verde"
+
+    expect(saved.map((car) => car.color)).toEqual([null]);
+  });
+
   it("opens only the cards of the wanted brand and model, and saves only matching listings", async () => {
     const cards = [
       card(1),
