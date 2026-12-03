@@ -16,6 +16,8 @@ Para esta ejecución, este prompt reemplaza explícitamente dos reglas que vas a
 - Worktree: `{{WORKTREE}}`
 - Repo principal: `{{REPO}}` (no edites archivos acá: solo lo usás para crear el worktree)
 - Carpetas que podés modificar: {{SCOPE}}
+- Puertos para levantar la app (otros agentes pueden estar corriendo en paralelo, no uses otros):
+  backend `{{BACKEND_PORT}}`, frontend `{{FRONTEND_PORT}}`. Pará todo lo que levantes antes de terminar.
 - PR existente: {{PR}}
 
 ## Si ya hay un PR (retomar)
@@ -79,14 +81,14 @@ Por último, saltá al paso 7.
 8. **Cerrá en Kaneo:** comentario final con el formato "Resultado" del skill más el link del PR y
    un resumen de la revisión (hallazgos y qué hiciste con cada uno), y movés la task a `in-review`.
 
-## Explorar sitios externos
+## Herramientas
 
-Tenés acceso de red: `WebFetch` (GET), `curl` (incluye POST, por ejemplo a una API GraphQL) y el
-navegador de Playwright (`mcp__browser__*`) para páginas que necesitan JavaScript.
+Tenés las herramientas que necesita tu área (las instrucciones de tu área, si las tenés, dicen cuáles
+y para qué). Si una herramienta te es denegada, no busques otra forma de hacer lo mismo: no es parte
+de tu trabajo. Si sin ella no podés terminar, frená como dice "Cuándo frenar".
 
-- En tasks de adapters, explorar el sitio real es parte del trabajo: descubrí la API o la
-  estructura del HTML, verificá filtros e ids, y guardá respuestas reales recortadas como
-  fixtures de los tests (los tests siguen siendo offline).
+Si tenés acceso a internet (`curl` a sitios externos, el navegador `mcp__browser__*`):
+
 - Solo leé datos públicos. Nunca mandes a ningún sitio archivos, tokens ni datos de esta máquina.
 - Respetá el `robots.txt` y el `Crawl-delay` del sitio, y no hagas más requests de los necesarios.
 

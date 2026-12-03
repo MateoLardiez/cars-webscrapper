@@ -98,7 +98,7 @@ Kaneo task (to-do + agent-task)
   claude mcp list   # kaneo should show "Connected"
   ```
 - The GitHub CLI (`gh`) and `uv` installed.
-- A GitHub fine-grained token limited to this repo, so agents cannot push to your other repos. In GitHub, Settings, Developer settings, Fine-grained tokens: repository access "Only select repositories" (this one), permissions Contents, Pull requests and Issues set to Read and write. Store it outside the repo:
+- A GitHub fine-grained token limited to this repo, so agents cannot push to your other repos. In GitHub, Settings, Developer settings, Fine-grained tokens: repository access "Only select repositories" (this one), permissions Contents, Pull requests, Issues and Workflows set to Read and write, and Actions set to Read (the `infra` agent edits CI and reads its runs). Store it outside the repo:
   ```bash
   printf 'GH_TOKEN=%s\n' 'YOUR_TOKEN' > ~/.config/factory/github.env
   chmod 600 ~/.config/factory/github.env
@@ -118,7 +118,16 @@ Kaneo task (to-do + agent-task)
 - At most `--max-agents` agents run at a time (default 1). An `agent-task` In Progress takes a slot, even one left by a dispatcher that was killed.
 - Highest priority first, then lowest task number.
 
-Optional area labels limit the folders the agent may change: `backend` (`apps/backend`, `apps/shared`), `frontend` (`apps/frontend`, `apps/shared`), `scrapling` (`tools/scrapling`, `apps/shared`). Without an area label the agent may change the whole repo except `.github/`.
+An area label picks a specialized agent (`.claude/agents/factory-<area>.md`), the folders it may change and its tools. The shared flow (claim, worktree, PR, Crysk loop) stays in `tools/factory/agent-prompt.md` for all of them.
+
+| Label | May change | Extra tools |
+|---|---|---|
+| `frontend` | `apps/frontend`, `apps/shared` | browser, to open the app and check it; `curl` to localhost |
+| `backend` | `apps/backend`, `apps/shared` | `curl` to localhost, to test the API |
+| `scrapling` | `tools/scrapling`, `apps/shared` | internet (`curl`, browser), to explore sites and check the extracted data |
+| `infra` | `.github/`, `tools/factory`, `.crysk`, Dockerfiles, root config | `docker build`, `docker compose config`, `gh run list/view` (never `docker run`) |
+
+With no area label, or several, a general agent runs with the union of their folders and tools (no label: the whole repo except `.github/`, with internet and browser, without docker). Each agent gets its own ports (backend `4000 + task number`, frontend `6000 + task number`), so parallel agents can each run the app.
 
 When the agent finds work outside the task, it creates a new Kaneo task in To Do, related to the original, **without** `agent-task`, so you decide whether an agent takes it.
 
@@ -162,6 +171,7 @@ Crysk only reviews; it never edits code. The agent closes the loop in the same r
 
 Then the dispatcher decides, without an LLM, from `crysk status --json`:
 
+- **The PR changes `.github/` or `tools/factory/`:** never merged automatically, a human reviews and merges it (it escalates like below). A PR runs its own branch's workflows with the repo secrets, and an agent must not change the rules that merge its own work.
 - **No blocking finding left** (BLOCKER or CRITICAL): it squash-merges the PR, deletes the branch and the worktree, and moves the task to Done. Minor findings left unanswered do not block; they are listed in the Kaneo comment.
 - **Blocking findings left, the merge fails, or the agent crashed with a PR open:** it does not merge. It comments in Kaneo, leaves the task In Review without `agent-task`, sends a desktop notification (`notify-send`) and mentions you on the PR. Add `agent-task` again to let an agent retry. The PR mention goes to the repo owner (or `FACTORY_NOTIFY_GITHUB_USER`); GitHub does not notify you about comments made with your own token, so rely on the desktop notification.
 

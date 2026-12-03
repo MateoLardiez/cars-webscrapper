@@ -23,6 +23,7 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { parseArgs, parseEnv } from "node:util";
 import { factoryEnv } from "./lib/factoryEnv.ts";
+import { isArea, needsHumanMerge, profileFor } from "./lib/profiles.ts";
 import { decideReview, parseCryskStatus, prNumberFromUrl, type ReviewAction } from "./lib/review.ts";
 import {
   AGENT_LABEL,
@@ -48,43 +49,8 @@ const GITHUB_ENV_FILE = join(homedir(), ".config", "factory", "github.env");
 /** Set once in main(): the environment of every child process, reaching GitHub only through the repo-scoped token (lib/factoryEnv.ts). */
 let childEnv: NodeJS.ProcessEnv = {};
 
-const AREA_LABELS = ["backend", "frontend", "scrapling"] as const;
-type Area = (typeof AREA_LABELS)[number];
-
-/** Folders an agent may modify for each area label. A task without area labels may touch the whole repo. */
-const AREA_DIRS: Record<Area, string[]> = {
-  backend: ["apps/backend", "apps/shared"],
-  frontend: ["apps/frontend", "apps/shared"],
-  scrapling: ["tools/scrapling", "apps/shared"],
-};
-
 // The agent may wait for Crysk reviews (up to 75 min each) inside its loop.
 const AGENT_TIMEOUT_MS = 180 * 60 * 1000;
-
-const ALLOWED_TOOLS = [
-  "Read",
-  "Edit",
-  "Write",
-  "Glob",
-  "Grep",
-  "Bash(git *)",
-  "Bash(gh pr create *)",
-  "Bash(gh pr view *)",
-  // Crysk review loop: read the diff and review threads, post /crysk commands.
-  "Bash(gh pr diff *)",
-  "Bash(gh pr comment *)",
-  "Bash(gh api *)",
-  "Bash(npm *)",
-  "Bash(npx *)",
-  "Bash(uv *)",
-  "Bash(cd *)",
-  "Bash(ls *)",
-  // Network access, needed to explore the sites an adapter scrapes (GraphQL needs curl for POST).
-  "WebFetch",
-  "Bash(curl *)",
-  "mcp__browser",
-  "mcp__kaneo",
-];
 
 /**
  * The agent's own Playwright server. `--isolated` gives each instance a temporary browser profile,
@@ -393,10 +359,6 @@ async function cryskStatus(repoRoot: string, pr: number, wait: boolean) {
 
 // ---------- agent launch ----------
 
-function isArea(label: string): label is Area {
-  return (AREA_LABELS as readonly string[]).includes(label);
-}
-
 /** "Agregar adaptador para CarOne (carone.com.ar)" -> "agregar-adaptador-para-carone-carone-com-ar" (max 40 chars). */
 function slugify(title: string): string {
   return title
@@ -426,11 +388,7 @@ function worktreeOf(repoRoot: string, task: Task): string {
 function planAgentRun(task: Task, repoRoot: string, prUrl: string | null, model: string): AgentRun {
   const branch = `agent/CW-${task.number}-${slugify(task.title)}`;
   const worktree = worktreeOf(repoRoot, task);
-  const areas = task.labels.filter(isArea);
-  const scope =
-    areas.length > 0
-      ? [...new Set(areas.flatMap((area) => AREA_DIRS[area]))].map((dir) => `\`${dir}\``).join(", ")
-      : "todo el repo, salvo `.github/`";
+  const profile = profileFor(task.labels);
 
   const values: Record<string, string> = {
     TASK_NUMBER: String(task.number),
@@ -439,7 +397,10 @@ function planAgentRun(task: Task, repoRoot: string, prUrl: string | null, model:
     BRANCH: branch,
     WORKTREE: worktree,
     REPO: repoRoot,
-    SCOPE: scope,
+    SCOPE: profile.scope,
+    // Per-task ports, so agents running in parallel can each start the app.
+    BACKEND_PORT: String(4000 + task.number),
+    FRONTEND_PORT: String(6000 + task.number),
     PR: prUrl ?? "ninguno",
   };
   const template = readFileSync(join(repoRoot, "tools", "factory", "agent-prompt.md"), "utf8");
@@ -462,8 +423,10 @@ function planAgentRun(task: Task, repoRoot: string, prUrl: string | null, model:
     worktreesDirOf(repoRoot),
     "--mcp-config",
     BROWSER_MCP_CONFIG,
+    // The area's agent (.claude/agents/factory-<area>.md) adds its instructions to Claude Code's own.
+    ...(profile.agent ? ["--agent", profile.agent] : []),
     "--allowedTools",
-    ...ALLOWED_TOOLS,
+    ...profile.allowedTools,
     "--disallowedTools",
     ...DISALLOWED_TOOLS,
   ];
@@ -618,6 +581,12 @@ async function mergePr(
   openSuggestions: string[],
   conflictRetry: boolean,
 ): Promise<void> {
+  const files = await run("gh", ["pr", "diff", String(pr), "--name-only"], repoRoot);
+  if (files.code !== 0 || needsHumanMerge(files.stdout.split("\n").filter(Boolean))) {
+    const why = files.code !== 0 ? "no pude leer qué archivos cambia" : "cambia `.github/` o `tools/factory/`";
+    await escalate(apiKey, repoRoot, task, pr, `el PR ${why}: lo mergea un humano`);
+    return;
+  }
   if (conflictRetry && (await prMergeable(repoRoot, pr)) === "CONFLICTING") {
     console.log(`  CW-${task.number}: el PR #${pr} tiene conflictos con main; un agente lo va a actualizar`);
     return;
