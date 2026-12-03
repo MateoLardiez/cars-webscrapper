@@ -88,6 +88,13 @@ describe("matchesFilters", () => {
     expect(matchesFilters({ ...goodCar, color: "gris plata" }, exclude)).toBe(true);
   });
 
+  it("maps synonyms in the filter lists to their palette color", () => {
+    const include = { ...noFilters, includeColors: ["plateado"] };
+    expect(matchesFilters({ ...goodCar, color: "plata" }, include)).toBe(true);
+    const exclude = { ...noFilters, excludeColors: ["silver"] };
+    expect(matchesFilters({ ...goodCar, color: "plata" }, exclude)).toBe(false);
+  });
+
   it.each([
     ["Manual", "manual", true],
     ["Mecánica", "manual", true],

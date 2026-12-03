@@ -1,5 +1,6 @@
 import type { SearchFilters } from "@cars-webscrapper/shared";
 import { normalizeName } from "./catalog.js";
+import { canonicalColor } from "./colors.js";
 
 export type { SearchFilters };
 
@@ -50,12 +51,12 @@ function transmissionVerdict(value: string | null, wanted: SearchFilters["transm
   return canonical === wanted ? "pass" : "fail";
 }
 
-// The color arrives as a palette color (see colors.ts): compare the names
+// The listing color is already a palette color (see colors.ts). The names asked for may be
+// synonyms ("plateado"), so they go through the same mapping before comparing.
 function colorVerdict(value: string | null, include: string[], exclude: string[]): Verdict {
   if (include.length === 0 && exclude.length === 0) return "pass";
   if (value === null) return "unknown";
-  const color = normalize(value);
-  const listed = (names: string[]) => names.some((name) => normalize(name) === color);
+  const listed = (names: string[]) => names.some((name) => canonicalColor(name) === value);
   if (listed(exclude)) return "fail";
   if (include.length > 0 && !listed(include)) return "fail";
   return "pass";
