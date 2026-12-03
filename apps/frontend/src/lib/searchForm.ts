@@ -53,18 +53,44 @@ export function formToFilters(form: SearchForm): SearchFilters {
   };
 }
 
-// The first problem in the form, in Spanish for the user. Null when it can be sent.
-export function formError(form: SearchForm): string | null {
-  const ranges = [
-    ["Precio", form.minPrice, form.maxPrice],
-    ["Kilometraje", form.minKm, form.maxKm],
-    ["Año", form.minYear, form.maxYear],
-  ] as const;
-  for (const [label, minText, maxText] of ranges) {
-    const min = toNumber(minText);
-    const max = toNumber(maxText);
-    if ((min !== null && min < 0) || (max !== null && max < 0)) return `${label}: no puede ser negativo`;
-    if (min !== null && max !== null && min > max) return `${label}: el mínimo es mayor que el máximo`;
-  }
+// Cars from 1900 on, and up to next year (cars are listed ahead of time)
+export const MIN_YEAR = 1900;
+export function maxYear(): number {
+  return new Date().getFullYear() + 1;
+}
+
+// One message per group of fields, in Spanish for the user. Null means the group is fine.
+export interface FormErrors {
+  price: string | null;
+  km: string | null;
+  year: string | null;
+}
+
+// Checks every group at once, so the user can fix all of them in one pass
+export function formErrors(form: SearchForm): FormErrors {
+  return {
+    price: rangeError("Precio", form.minPrice, form.maxPrice),
+    km: rangeError("Kilometraje", form.minKm, form.maxKm),
+    year: yearError(form.minYear, form.maxYear),
+  };
+}
+
+export function hasFormErrors(errors: FormErrors): boolean {
+  return Object.values(errors).some((message) => message !== null);
+}
+
+function rangeError(label: string, minText: string, maxText: string): string | null {
+  const min = toNumber(minText);
+  const max = toNumber(maxText);
+  if ((min !== null && min < 0) || (max !== null && max < 0)) return `${label}: no puede ser negativo`;
+  if (min !== null && max !== null && min > max) return `${label}: el mínimo es mayor que el máximo`;
   return null;
+}
+
+function yearError(minText: string, maxText: string): string | null {
+  const outOfRange = (year: number | null) => year !== null && (year < MIN_YEAR || year > maxYear());
+  if (outOfRange(toNumber(minText)) || outOfRange(toNumber(maxText))) {
+    return `Año: debe estar entre ${MIN_YEAR} y ${maxYear()}`;
+  }
+  return rangeError("Año", minText, maxText);
 }

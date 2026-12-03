@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EMPTY_FORM, formError, formToFilters } from "./searchForm";
+import { EMPTY_FORM, formErrors, formToFilters, hasFormErrors, MIN_YEAR, maxYear } from "./searchForm";
 
 describe("formToFilters", () => {
   it("turns an empty form into filters that accept anything", () => {
@@ -49,21 +49,48 @@ describe("formToFilters", () => {
   });
 });
 
-describe("formError", () => {
+describe("formErrors", () => {
   it("accepts an empty form and valid ranges", () => {
-    expect(formError(EMPTY_FORM)).toBeNull();
-    expect(formError({ ...EMPTY_FORM, minKm: "1000", maxKm: "1000" })).toBeNull();
+    expect(formErrors(EMPTY_FORM)).toEqual({ price: null, km: null, year: null });
+    expect(formErrors({ ...EMPTY_FORM, minKm: "1000", maxKm: "1000" }).km).toBeNull();
+    expect(hasFormErrors(formErrors(EMPTY_FORM))).toBe(false);
   });
 
   it.each([
-    ["maxPrice", "minPrice", "Precio"],
-    ["maxKm", "minKm", "Kilometraje"],
-    ["maxYear", "minYear", "Año"],
-  ] as const)("rejects a minimum above the maximum (%s)", (max, min, label) => {
-    expect(formError({ ...EMPTY_FORM, [min]: "5000", [max]: "1000" })).toContain(label);
+    ["maxPrice", "minPrice", "price", "5000", "1000"],
+    ["maxKm", "minKm", "km", "5000", "1000"],
+    ["maxYear", "minYear", "year", "2020", "2010"],
+  ] as const)("rejects a minimum above the maximum (%s)", (max, min, group, low, high) => {
+    expect(formErrors({ ...EMPTY_FORM, [min]: low, [max]: high })[group]).toContain("mínimo es mayor");
   });
 
   it("rejects a negative number", () => {
-    expect(formError({ ...EMPTY_FORM, maxKm: "-5" })).toContain("Kilometraje");
+    expect(formErrors({ ...EMPTY_FORM, maxKm: "-5" }).km).toContain("no puede ser negativo");
+  });
+
+  it("reports every invalid group at the same time", () => {
+    const errors = formErrors({
+      ...EMPTY_FORM,
+      minPrice: "5000",
+      maxPrice: "1000",
+      maxKm: "-5",
+      maxYear: String(MIN_YEAR - 100),
+    });
+    expect(errors.price).toContain("Precio");
+    expect(errors.km).toContain("Kilometraje");
+    expect(errors.year).toContain("Año");
+    expect(hasFormErrors(errors)).toBe(true);
+  });
+
+  it("accepts the first and last years allowed", () => {
+    expect(formErrors({ ...EMPTY_FORM, minYear: String(MIN_YEAR), maxYear: String(maxYear()) }).year).toBeNull();
+  });
+
+  it.each([
+    ["before 1900", { minYear: String(MIN_YEAR - 1) }],
+    ["after next year", { maxYear: String(maxYear() + 1) }],
+    ["far in the future", { minYear: String(maxYear() + 5), maxYear: String(maxYear() + 5) }],
+  ])("rejects a year %s", (_label, change) => {
+    expect(formErrors({ ...EMPTY_FORM, ...change }).year).toContain("debe estar entre");
   });
 });
