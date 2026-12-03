@@ -10,7 +10,13 @@ import type {
   SiteInfo,
 } from "../src/services/search/extractorClient.js";
 import type { SearchFilters } from "../src/services/search/filters.js";
-import { MAX_PAGES, runPipeline, toSiteFilters, type NewCar } from "../src/services/search/pipeline.js";
+import {
+  CANCELLED_REASON,
+  MAX_PAGES,
+  runPipeline,
+  toSiteFilters,
+  type NewCar,
+} from "../src/services/search/pipeline.js";
 
 const BASE = "https://www.kavak.com/ar/venta";
 const ARS_PER_USD = 1000;
@@ -279,6 +285,60 @@ describe("runPipeline", () => {
       reason: "Exchange rate request failed: HTTP 500",
       saved: 0,
     });
+  });
+});
+
+describe("runPipeline with an abort signal", () => {
+  const cancelled = (saved: number) => ({ kind: "failed", reason: CANCELLED_REASON, saved });
+
+  it("reads nothing when the signal is already aborted", async () => {
+    const { deps, listCalls } = setup({ pages: { start: page([card(1)]) }, listings: {} });
+    const signal = AbortSignal.abort();
+
+    expect(await runPipeline("start", filters, { ...deps, signal })).toEqual(cancelled(0));
+    expect(listCalls).toEqual([]);
+  });
+
+  it("does not start a new page, and keeps the cars already saved", async () => {
+    const { deps, listCalls, saved } = setup({
+      pages: { p1: page([card(1)], "p2"), p2: page([card(2)]) },
+      listings: { [`${BASE}/1`]: listing(1), [`${BASE}/2`]: listing(2) },
+    });
+    const controller = new AbortController();
+    const saveCar = async (car: NewCar) => {
+      await deps.saveCar(car);
+      controller.abort();
+    };
+
+    const result = await runPipeline("p1", filters, { ...deps, saveCar, signal: controller.signal });
+
+    expect(result).toEqual(cancelled(1));
+    expect(listCalls.map((call) => call.url)).toEqual(["p1"]);
+    expect(saved).toHaveLength(1);
+  });
+
+  it("does not start a new batch of details", async () => {
+    const cards = Array.from({ length: 15 }, (_, i) => card(i));
+    const listings = Object.fromEntries(cards.map((c, i) => [c.link, listing(i)]));
+    const { deps, detailCalls } = setup({ pages: { start: page(cards) }, listings });
+    const controller = new AbortController();
+    const saveCar = async () => controller.abort();
+
+    const result = await runPipeline("start", filters, { ...deps, saveCar, signal: controller.signal });
+
+    expect(result).toEqual(cancelled(10));
+    expect(detailCalls).toHaveLength(1);
+  });
+
+  it("reports a request killed by the abort as cancelled", async () => {
+    const { deps } = setup({ pages: {}, listings: {} });
+    const controller = new AbortController();
+    deps.extractor.list = async () => {
+      controller.abort();
+      throw new Error("The operation was aborted");
+    };
+
+    expect(await runPipeline("start", filters, { ...deps, signal: controller.signal })).toEqual(cancelled(0));
   });
 });
 

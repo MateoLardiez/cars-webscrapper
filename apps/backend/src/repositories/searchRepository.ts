@@ -48,6 +48,15 @@ export const searchRepository = {
     });
   },
 
+  // A cancelled search is stored as failed, but it counts the cars it saved before stopping
+  async markCancelled(id: number, reason: string, durationMs: number, usage: UsageSummary | null = null) {
+    const carsFound = await db.car.count({ where: { searchId: id } });
+    return db.search.update({
+      where: { id },
+      data: { status: "failed", failureReason: reason, durationMs, carsFound, ...usage },
+    });
+  },
+
   async markTimeout(id: number, durationMs: number) {
     return db.search.update({
       where: { id },

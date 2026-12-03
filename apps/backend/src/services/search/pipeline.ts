@@ -7,6 +7,8 @@ import { isCandidate, matchesFilters, type SearchFilters } from "./filters.js";
 // Safety cap for sites that cannot filter in the URL. Reading pages costs no LLM tokens.
 export const MAX_PAGES = 50;
 export const DETAILS_BATCH = 10;
+// Failure reason of a search the client abandoned
+export const CANCELLED_REASON = "Cancelada";
 
 export type NewCar = Omit<CreateCarInput, "searchId">;
 
@@ -19,6 +21,8 @@ export interface PipelineDeps {
   // Save of each dedupe key claimed so far in this search (in progress or done),
   // shared by every site so the same car is saved once
   dedupeClaims?: Map<string, Promise<void>>;
+  // Once aborted, no new page or batch of details is requested
+  signal?: AbortSignal;
 }
 
 export type PipelineResult =
@@ -121,13 +125,16 @@ export async function runPipeline(
   const savedLinks = new Set<string>();
   let saved = 0;
   let pageUrl: string | null = url;
+  const cancelled = (): PipelineResult => ({ kind: "failed", reason: CANCELLED_REASON, saved });
 
   try {
+    if (deps.signal?.aborted) return cancelled();
     const site = await deps.extractor.site(url);
     if (!site.supported) return { kind: "unsupported" };
     const siteFilters = await toSiteFilters(filters, site.currency, deps.usdRate);
 
     for (let page = 1; page <= MAX_PAGES && pageUrl !== null; page++) {
+      if (deps.signal?.aborted) return cancelled();
       deps.emit({ type: "tool_call", name: "list_listings", summary: pageUrl });
       const list = await deps.extractor.list(pageUrl, siteFilters);
       if (!list.supported) return { kind: "unsupported" };
@@ -146,6 +153,7 @@ export async function runPipeline(
       });
 
       for (let i = 0; i < candidates.length; i += DETAILS_BATCH) {
+        if (deps.signal?.aborted) return cancelled();
         const batch = candidates.slice(i, i + DETAILS_BATCH);
         deps.emit({ type: "tool_call", name: "get_listing_details", summary: `${batch.length} listings` });
         const details = await deps.extractor.details(batch);
@@ -166,6 +174,8 @@ export async function runPipeline(
       pageUrl = list.next_page_url;
     }
   } catch (err) {
+    // The abort kills the request in progress, which then throws
+    if (deps.signal?.aborted) return cancelled();
     const reason = err instanceof Error ? err.message : "Unknown error";
     return { kind: "failed", reason, saved };
   }
