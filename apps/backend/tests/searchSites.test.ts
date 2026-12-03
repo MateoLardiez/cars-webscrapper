@@ -229,6 +229,23 @@ describe("searchSites", () => {
     expect(maxRunning()).toBeLessThanOrEqual(3);
   });
 
+  it("reports a site cut by the page limit as partial", async () => {
+    const { deps, events } = setup();
+    const original = deps.extractor.list;
+    // alpha never runs out of pages
+    deps.extractor.list = async (url) => {
+      if (!url.includes("alpha.test")) return original(url);
+      return { supported: true, url_used: url, listings: [], next_page_url: `${url}/next` };
+    };
+
+    const outcomes = await searchSites(filters, deps);
+
+    const partial = { site: "alpha", status: "done", carsFound: 0, unreadable: 0, reason: null, truncated: true };
+    expect(outcomes[0]).toEqual(partial);
+    expect(statusEvents(events)).toContainEqual({ type: "site_status", ...partial });
+    expect(outcomes[1]).not.toHaveProperty("truncated");
+  });
+
   it("throws when the list of sites cannot be read", async () => {
     const { deps } = setup();
     deps.extractor.sites = async () => {

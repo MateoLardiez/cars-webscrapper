@@ -4,8 +4,10 @@ import type { ToUsd, UsdRate } from "./currency.js";
 import type { DetailsResult, Extractor, ListingDetails, SiteFilters } from "./extractorClient.js";
 import { isCandidate, matchesFilters, type SearchFilters } from "./filters.js";
 
-// Safety cap for sites that cannot filter in the URL. Reading pages costs no LLM tokens.
-export const MAX_PAGES = 50;
+// Pages read per site. A broad search (see `isBroadSearch`) may be cut; any other
+// one must bring every car, so its limit only guards against endless pagination.
+export const BROAD_MAX_PAGES = 50;
+export const SAFETY_MAX_PAGES = 500;
 export const DETAILS_BATCH = 10;
 
 export type NewCar = Omit<CreateCarInput, "searchId">;
@@ -26,8 +28,15 @@ export interface PipelineDeps {
 // `unreadable`: listings whose page could not be read, so they may be missing
 export type PipelineResult =
   | { kind: "unsupported" }
-  | { kind: "done"; saved: number; unreadable: number }
+  // `truncated`: reading stopped while the site still offered a next page
+  | { kind: "done"; saved: number; unreadable: number; truncated?: true }
   | { kind: "failed"; reason: string; saved: number; unreadable: number };
+
+// No brand and no price, km or year range: transmission and colors do not count
+function isBroadSearch(filters: SearchFilters): boolean {
+  const { brand, minPriceUsd, maxPriceUsd, minKm, maxKm, minYear, maxYear } = filters;
+  return [brand, minPriceUsd, maxPriceUsd, minKm, maxKm, minYear, maxYear].every((value) => value === null);
+}
 
 async function priceInUsd(
   amount: number | null,
@@ -135,8 +144,16 @@ export async function runPipeline(
   const unreadable = new Set<string>(); // links whose page could not be read
   let saved = 0;
   let pageUrl: string | null = url;
+  const readPages = new Set<string>();
+  const maxPages = isBroadSearch(filters) ? BROAD_MAX_PAGES : SAFETY_MAX_PAGES;
+  let truncated = false;
 
-  const done = (): PipelineResult => ({ kind: "done", saved, unreadable: unreadable.size });
+  const done = (): PipelineResult => ({
+    kind: "done",
+    saved,
+    unreadable: unreadable.size,
+    ...(truncated ? { truncated: true as const } : {}),
+  });
   const failed = (reason: string): PipelineResult => ({ kind: "failed", reason, saved, unreadable: unreadable.size });
 
   const requestDetails = (links: string[]) => {
@@ -188,7 +205,15 @@ export async function runPipeline(
     if (!site.supported) return { kind: "unsupported" };
     const siteFilters = await toSiteFilters(filters, site.currency, deps.usdRate);
 
-    for (let page = 1; page <= MAX_PAGES && pageUrl !== null; page++) {
+    for (let page = 1; pageUrl !== null; page++) {
+      const repeated = readPages.has(pageUrl);
+      if (repeated || page > maxPages) {
+        const cause = repeated ? "because the next page was already read" : `at the limit of ${maxPages} pages`;
+        deps.emit({ type: "agent_thinking", text: `Stopped ${cause}: results are partial.` });
+        truncated = true;
+        break;
+      }
+      readPages.add(pageUrl);
       deps.emit({ type: "tool_call", name: "list_listings", summary: pageUrl });
       const list = await deps.extractor.list(pageUrl, siteFilters);
       if (!list.supported) return { kind: "unsupported" };

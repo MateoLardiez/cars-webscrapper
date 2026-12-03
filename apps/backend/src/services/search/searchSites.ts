@@ -45,7 +45,10 @@ async function searchSite(
       emit: tagged(site.id, deps.emit),
       dedupeClaims,
     });
-    if (result.kind === "unsupported") {
+    if (result.kind === "done") {
+      outcome = { site: site.id, status: "done", carsFound: result.saved, unreadable: result.unreadable, reason: null };
+      if (result.truncated) outcome.truncated = true;
+    } else if (result.kind === "unsupported") {
       outcome = { site: site.id, status: "failed", carsFound: 0, unreadable: 0, reason: "No adapter for this site" };
     } else {
       // The cars saved before a failure stay saved

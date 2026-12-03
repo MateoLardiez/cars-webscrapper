@@ -10,7 +10,13 @@ import type {
   SiteInfo,
 } from "../src/services/search/extractorClient.js";
 import type { SearchFilters } from "../src/services/search/filters.js";
-import { MAX_PAGES, runPipeline, toSiteFilters, type NewCar } from "../src/services/search/pipeline.js";
+import {
+  BROAD_MAX_PAGES,
+  runPipeline,
+  SAFETY_MAX_PAGES,
+  toSiteFilters,
+  type NewCar,
+} from "../src/services/search/pipeline.js";
 
 const BASE = "https://www.kavak.com/ar/venta";
 const ARS_PER_USD = 1000;
@@ -230,14 +236,66 @@ describe("runPipeline", () => {
     expect(saved.map((car) => car.link)).toEqual([`${BASE}/1`, `${BASE}/2`, `${BASE}/3`]);
   });
 
-  it(`stops after ${MAX_PAGES} pages`, async () => {
-    const pages = Object.fromEntries(
-      Array.from({ length: MAX_PAGES + 5 }, (_, i) => [`p${i}`, page([], `p${i + 1}`)])
+  // `count` empty pages p0, p1, ... where the last one has no next page
+  const chain = (count: number) =>
+    Object.fromEntries(
+      Array.from({ length: count }, (_, i) => [`p${i}`, page([], i + 1 < count ? `p${i + 1}` : null)])
     );
-    const { deps, listCalls } = setup({ pages, listings: {} });
 
-    expect(await runPipeline("p0", filters, deps)).toEqual({ kind: "done", saved: 0, unreadable: 0 });
-    expect(listCalls).toHaveLength(MAX_PAGES);
+  const broad: SearchFilters = { ...filters, maxPriceUsd: null, maxKm: null };
+
+  it.each<[string, Partial<SearchFilters>]>([
+    ["brand", { brand: "Ford" }],
+    ["minimum price", { minPriceUsd: 1000 }],
+    ["maximum price", { maxPriceUsd: 10000 }],
+    ["minimum km", { minKm: 1000 }],
+    ["maximum km", { maxKm: 100000 }],
+    ["minimum year", { minYear: 2015 }],
+    ["maximum year", { maxYear: 2020 }],
+  ])("reads every page of a search with a %s", async (_name, narrowing) => {
+    const { deps, listCalls } = setup({ pages: chain(BROAD_MAX_PAGES + 5), listings: {} });
+
+    expect(await runPipeline("p0", { ...broad, ...narrowing }, deps)).toEqual({ kind: "done", saved: 0, unreadable: 0 });
+    expect(listCalls).toHaveLength(BROAD_MAX_PAGES + 5);
+  });
+
+  it("cuts a broad search at its page limit and says the results are partial", async () => {
+    // Transmission and colors do not make a search narrow
+    const { deps, listCalls, events } = setup({ pages: chain(BROAD_MAX_PAGES + 5), listings: {} });
+
+    expect(await runPipeline("p0", broad, deps)).toEqual({ kind: "done", saved: 0, unreadable: 0, truncated: true });
+    expect(listCalls).toHaveLength(BROAD_MAX_PAGES);
+    expect(events).toContainEqual({
+      type: "agent_thinking",
+      text: `Stopped at the limit of ${BROAD_MAX_PAGES} pages: results are partial.`,
+    });
+  });
+
+  it("is not partial when the last page is exactly at the limit", async () => {
+    const { deps } = setup({ pages: chain(BROAD_MAX_PAGES), listings: {} });
+    expect(await runPipeline("p0", broad, deps)).toEqual({ kind: "done", saved: 0, unreadable: 0 });
+  });
+
+  it("cuts a narrow search at the safety limit", async () => {
+    const { deps, listCalls } = setup({ pages: chain(SAFETY_MAX_PAGES + 5), listings: {} });
+
+    expect(await runPipeline("p0", filters, deps)).toEqual({ kind: "done", saved: 0, unreadable: 0, truncated: true });
+    expect(listCalls).toHaveLength(SAFETY_MAX_PAGES);
+  });
+
+  it("stops when the pagination goes back to a page already read", async () => {
+    const { deps, listCalls, saved, events } = setup({
+      pages: { p1: page([card(1)], "p2"), p2: page([], "p1") },
+      listings: { [`${BASE}/1`]: listing(1) },
+    });
+
+    expect(await runPipeline("p1", filters, deps)).toEqual({ kind: "done", saved: 1, unreadable: 0, truncated: true });
+    expect(listCalls.map((call) => call.url)).toEqual(["p1", "p2"]);
+    expect(saved).toHaveLength(1);
+    expect(events).toContainEqual({
+      type: "agent_thinking",
+      text: "Stopped because the next page was already read: results are partial.",
+    });
   });
 
   it("saves a canonical listing once when two cards point to it", async () => {
