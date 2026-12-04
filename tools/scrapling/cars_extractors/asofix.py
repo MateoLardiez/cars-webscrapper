@@ -32,6 +32,7 @@ from scrapling.fetchers import Fetcher
 
 from .catalog import canonical_brand, canonical_model, normalize, slugify
 from .errors import ListingGone
+from .pacing import request_turn
 
 PATH_PREFIX = "/usados"
 CARD_CURRENCY = "ARS"
@@ -67,20 +68,24 @@ def _get(
     url: str,
     send: Callable[[str], tuple[int, bytes | str]] = _send,
     sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.time,
 ) -> str:
-    """The body of a GET of the API. Waits the crawl delay first: a search asks
-    one site's pages one after the other, so its requests to the site are never
-    closer than that. Two searches running at once do not coordinate.
-    A network error, 429 or 5xx is retried once, so one blip does not lose a
-    page or a car."""
-    sleep(CRAWL_DELAY_SECONDS)
+    """The body of a GET of the API. Each request waits its turn, so those to a
+    site are never closer than its crawl delay, also across searches running at
+    once. A network error, 429 or 5xx is retried once, so one blip does not lose
+    a page or a car."""
+
+    def paced_send() -> tuple[int, bytes | str]:
+        with request_turn(urlparse(url).hostname or "", CRAWL_DELAY_SECONDS, sleep=sleep, clock=clock):
+            return send(url)
+
     try:
-        status, body = send(url)
+        status, body = paced_send()
     except Exception:
         status, body = 0, b""
     if _is_transient(status):
         sleep(RETRY_DELAY_SECONDS)
-        status, body = send(url)  # a second failure raises to the caller
+        status, body = paced_send()  # a second failure raises to the caller
     if status != 200:
         raise RuntimeError(f"HTTP {status}")
     return body.decode("utf-8") if isinstance(body, bytes) else str(body)
