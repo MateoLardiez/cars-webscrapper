@@ -1,10 +1,9 @@
 import type { Response } from "express";
-import type { SearchFilters, UsageSummary } from "@cars-webscrapper/shared";
+import { CANCELLED_REASON, type SearchFilters, type UsageSummary } from "@cars-webscrapper/shared";
 import { searchRepository } from "../repositories/searchRepository.js";
 import { carRepository } from "../repositories/carRepository.js";
 import { initSse, sendSseEvent } from "../lib/sse.js";
 import { carsCli, createExtractor } from "./search/extractorClient.js";
-import { CANCELLED_REASON } from "./search/pipeline.js";
 import { createUsdConverter } from "./search/currency.js";
 import { describeFilters } from "./search/describe.js";
 import { searchSites, summarizeOutcomes, type SiteOutcome } from "./search/searchSites.js";
@@ -52,6 +51,7 @@ export async function runSearch(filters: SearchFilters, res: Response) {
   // No source URL: the search runs on every site with an adapter
   const search = await searchRepository.create(describeFilters(filters), "", JSON.stringify(filters));
   const startedAt = Date.now();
+  sendSseEvent(res, { type: "search_started", searchId: search.id });
 
   try {
     const converter = createUsdConverter();

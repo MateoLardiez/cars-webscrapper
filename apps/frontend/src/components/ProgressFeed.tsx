@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import type { SseEvent } from "@cars-webscrapper/shared";
+import type { FeedEvent } from "@cars-webscrapper/shared";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
@@ -7,7 +7,7 @@ import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 import { describeDoneSite, describeFailureDetail, isPartialSite } from "@/lib/searchStatus";
 
-export default function ProgressFeed({ events }: { events: SseEvent[] }) {
+export default function ProgressFeed({ events }: { events: FeedEvent[] }) {
   const [showThoughts, setShowThoughts] = useState(false);
   const scrollRef = useRef<HTMLUListElement>(null);
 
@@ -60,7 +60,7 @@ export default function ProgressFeed({ events }: { events: SseEvent[] }) {
   );
 }
 
-const TAGS: Record<SseEvent["type"], { text: string; tone: string }> = {
+const TAGS: Record<FeedEvent["type"], { text: string; tone: string }> = {
   agent_thinking: { text: "razonamiento", tone: "text-muted-foreground" },
   tool_call: { text: "herramienta", tone: "text-primary" },
   car_saved: { text: "guardado", tone: "text-success" },
@@ -69,7 +69,7 @@ const TAGS: Record<SseEvent["type"], { text: string; tone: string }> = {
   done: { text: "listo", tone: "text-success" },
 };
 
-function Tag({ type }: { type: SseEvent["type"] }) {
+function Tag({ type }: { type: FeedEvent["type"] }) {
   const { text, tone } = TAGS[type];
   return (
     <Badge variant="outline" className={cn("shrink-0 font-mono", tone)}>
@@ -78,7 +78,7 @@ function Tag({ type }: { type: SseEvent["type"] }) {
   );
 }
 
-function getText(e: SseEvent): string {
+function getText(e: FeedEvent): string {
   switch (e.type) {
     case "agent_thinking":
       return e.text;

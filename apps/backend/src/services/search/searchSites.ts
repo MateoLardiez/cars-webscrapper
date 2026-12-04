@@ -1,7 +1,7 @@
-import type { SearchFilters, SiteStatus, SseEvent } from "@cars-webscrapper/shared";
+import { CANCELLED_REASON, type SearchFilters, type SiteStatus, type SseEvent } from "@cars-webscrapper/shared";
 import type { Extractor, SiteEntry } from "./extractorClient.js";
 import type { ToUsd, UsdRate } from "./currency.js";
-import { CANCELLED_REASON, runPipeline, type NewCar } from "./pipeline.js";
+import { runPipeline, type NewCar } from "./pipeline.js";
 
 // Sites read at the same time. Inside a site everything is sequential (one page or
 // one batch of details at a time), so no site gets more than one request at once.

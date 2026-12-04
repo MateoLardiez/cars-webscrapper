@@ -95,10 +95,21 @@ export interface SiteStatus {
   truncated?: true;
 }
 
+/**
+ * Failure reason of a cancelled search and of the sites it cut. The search is stored as
+ * "failed" with this text, which is how it is told apart from a real failure.
+ */
+export const CANCELLED_REASON = "Cancelada";
+
 export type SseEvent =
+  /** First event of a search, so the client can read it back if it closes the stream. */
+  | { type: "search_started"; searchId: number }
   | { type: "agent_thinking"; text: string }
   | { type: "tool_call"; name: string; summary: string }
   | { type: "car_saved"; car: Car }
   | ({ type: "site_status" } & SiteStatus)
   | { type: "extraction_failed"; reason: string }
   | { type: "done"; carsFound: number; durationMs: number; usage: UsageSummary | null };
+
+/** The events that are activity of a search, shown to the user. */
+export type FeedEvent = Exclude<SseEvent, { type: "search_started" }>;

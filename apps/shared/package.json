@@ -1,5 +1,9 @@
 {
   "name": "@cars-webscrapper/shared",
   "version": "0.0.0",
-  "private": true
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./types.ts"
+  }
 }
