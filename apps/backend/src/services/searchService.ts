@@ -18,6 +18,12 @@ const NO_USAGE: UsageSummary = {
   costUsd: 0,
 };
 
+// A search only lives inside the process that runs it: at startup, any search
+// still marked as running was cut off and nothing will ever close it
+export async function failInterruptedSearches() {
+  return searchRepository.markInterrupted("Interrumpida por un reinicio del servidor");
+}
+
 export async function runSearch(filters: SearchFilters, res: Response) {
   // The client closing the stream cancels the search. Listen before the first
   // `await`: "close" is not emitted again for a late listener.
