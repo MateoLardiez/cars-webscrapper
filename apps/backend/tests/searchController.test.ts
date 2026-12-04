@@ -40,7 +40,7 @@ describe("searchController.getById", () => {
   });
 
   it("answers 200 with the search for an existing id", async () => {
-    const search = { id: 3, cars: [] };
+    const search = { id: 3, cars: [], filters: null, sites: [] };
     vi.mocked(searchRepository.findById).mockResolvedValue(search as never);
     const res = fakeResponse();
     await searchController.getById(requestWithId("3"), res as unknown as Response);
@@ -51,6 +51,8 @@ describe("searchController.getById", () => {
   it("returns cars with canonical transmission, including rows saved with raw site text", async () => {
     vi.mocked(searchRepository.findById).mockResolvedValue({
       id: 1,
+      filters: null,
+      sites: [],
       cars: [
         { id: 10, transmission: "Automático" },
         { id: 11, transmission: "Manual" },

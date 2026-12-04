@@ -1,12 +1,14 @@
-import type { UsageSummary } from "@cars-webscrapper/shared";
+import type { SiteStatus, UsageSummary } from "@cars-webscrapper/shared";
 import { db } from "../lib/db.js";
 
 export const searchRepository = {
-  async create(query: string, sourceUrl: string) {
+  // `filters` is the JSON text of the SearchFilters, stored as given
+  async create(query: string, sourceUrl: string, filters: string | null = null) {
     return db.search.create({
       data: {
         query,
         sourceUrl,
+        filters,
         status: "running",
         createdAt: new Date().toISOString(),
         carsFound: 0,
@@ -14,12 +16,32 @@ export const searchRepository = {
     });
   },
 
+  // The list leaves the filters out: they are only served, parsed, with the detail
   async findAll() {
-    return db.search.findMany({ orderBy: { id: "desc" } });
+    const searches = await db.search.findMany({ orderBy: { id: "desc" } });
+    return searches.map(({ filters: _filters, ...search }) => search);
   },
 
   async findById(id: number) {
-    return db.search.findUnique({ where: { id }, include: { cars: true } });
+    return db.search.findUnique({
+      where: { id },
+      include: { cars: true, sites: { orderBy: { id: "asc" } } },
+    });
+  },
+
+  // One row per site with an outcome, including the failed ones
+  async saveSiteResults(id: number, sites: SiteStatus[]) {
+    return db.siteResult.createMany({
+      data: sites.map((site) => ({
+        searchId: id,
+        site: site.site,
+        status: site.status,
+        carsFound: site.carsFound,
+        unreadable: site.unreadable,
+        reason: site.reason,
+        truncated: site.truncated ?? false,
+      })),
+    });
   },
 
   // `failureReason` lists the sites that failed in a search that still gave results

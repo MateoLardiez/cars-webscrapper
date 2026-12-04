@@ -22,7 +22,24 @@ model Search {
   cacheReadTokens     Int?
   cacheCreationTokens Int?
   costUsd             Float?
+  // Filters used, as JSON. Null for searches saved before this field existed
+  filters        String?
   cars           Car[]
+  sites          SiteResult[]
+}
+
+model SiteResult {
+  id         Int     @id @default(autoincrement())
+  searchId   Int
+  search     Search  @relation(fields: [searchId], references: [id], onDelete: Cascade)
+  site       String
+  status     String
+  carsFound  Int     @default(0)
+  unreadable Int     @default(0)
+  reason     String?
+  truncated  Boolean @default(false)
+
+  @@index([searchId])
 }
 
 model Car {

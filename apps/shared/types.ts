@@ -74,6 +74,14 @@ export interface Search {
   costUsd: number | null;
 }
 
+/** One search with what it asked for and what each site returned. */
+export interface SearchDetail extends Search {
+  /** Null for searches saved before the filters were stored. */
+  filters: SearchFilters | null;
+  /** Empty for searches saved before the per-site results were stored. */
+  sites: SiteStatus[];
+}
+
 export interface SiteStatus {
   site: string;
   status: "running" | "done" | "failed";
