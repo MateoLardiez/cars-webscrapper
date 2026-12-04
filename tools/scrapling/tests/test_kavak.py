@@ -249,6 +249,36 @@ def test_reserved_cards_are_left_out():
     assert [c["link"] for c in cards] == ["https://www.kavak.com/ar/venta/ford-ka-b-2019?id=2"]
 
 
+@pytest.mark.parametrize("href", [
+    "https://example.com/ar/venta/ford-ka",
+    "//example.com/ar/venta/ford-ka",
+    "http://www.kavak.com/ar/venta/ford-ka",
+    "https://www.kavak.com.example.com/ar/venta/ford-ka",
+    "https://example.com\\@www.kavak.com/ar/venta/ford-ka",
+    "https://www.kavak.com/mx/venta/ford-ka",
+    "https://[broken/ar/venta/ford-ka",
+])
+def test_cards_linking_outside_the_site_are_left_out(href):
+    html = (
+        f'<a href="{href}" data-testid="card-product-1"><h3>Ford Ka</h3></a>'
+        '<a href="/ar/venta/ford-ka-b-2019" data-testid="card-product-2"><h3>Ford Ka</h3></a>'
+    )
+    cards = parse_listing_cards(html, "https://www.kavak.com/ar/usados")
+    assert [c["link"] for c in cards] == ["https://www.kavak.com/ar/venta/ford-ka-b-2019?id=2"]
+
+
+def test_a_page_whose_cards_all_link_outside_the_site_is_not_an_empty_search():
+    from cars_extractors.kavak import is_results_page
+
+    assert not is_results_page('<a href="https://example.com/ar/venta/x" data-testid="card-product-1"></a>')
+
+
+def test_a_detail_link_outside_the_site_is_replaced_by_the_requested_url(detail_html):
+    html = detail_html.replace("https://www.kavak.com/ar/venta/ford-ka-15_s-hatchback-2018", "https://example.com/x")
+    assert html != detail_html
+    assert parse_listing_details(html, SLUG_URL)["link"] == SLUG_URL
+
+
 def test_reserved_detail_page_is_rejected(detail_html):
     reserved = detail_html.replace("<body>", "<body><div>Este auto está reservado pero podría volver</div>", 1)
     assert "Este auto está reservado" in reserved
