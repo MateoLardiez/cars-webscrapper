@@ -83,7 +83,27 @@ Con `mcp__kaneo__create_task`:
   - [ ] Condición verificable 2
   ```
 
-Mantenelo simple y conciso. Al terminar, pasale al usuario el identificador (`CW-N`) y el título.
+Mantenelo simple y conciso. Al terminar, pasale al usuario el identificador (`CW-N`), el título y
+los labels.
+
+## Labels
+
+Todo ticket nuevo lleva labels. La software factory los usa para elegir qué agente lo toma.
+
+- **Área, siempre al menos uno** (puede ser más de uno), según las carpetas que se tocan:
+  - `backend`: `apps/backend`.
+  - `frontend`: `apps/frontend`.
+  - `scrapling`: `tools/scrapling`.
+  - `infra`: `.github/`, `tools/factory`, `.crysk`, Docker y config de la raíz.
+- **`agent-task`: ponelo por defecto.** No lo pongas si el ticket es de producto (hay que decidir
+  qué comportamiento se quiere) o es algo muy crítico que tiene que resolver un humano. En ese
+  caso, decile al usuario por qué quedó sin el label.
+
+Kaneo tiene una copia de cada label por ticket, así que no reutilices la de otro: creala sobre el
+ticket con `mcp__kaneo__create_label` pasando `workspaceId`, `taskId`, `name` y `color` (copiá el
+color de un label con el mismo nombre, ver `mcp__kaneo__list_workspace_labels`). Poné
+`agent-task` al final, con la descripción y las relaciones ya cargadas, porque la factory puede
+tomar el ticket apenas lo ve.
 
 ## Actualizar
 
