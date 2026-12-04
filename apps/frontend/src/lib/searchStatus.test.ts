@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { SiteStatus } from "@cars-webscrapper/shared";
-import { CANCELLED_REASON, cancelSites, isCancelledSearch, isCancelledSite, showsFailureReason } from "./searchStatus";
+import {
+  CANCELLED_REASON,
+  cancelSites,
+  describeDoneSite,
+  isCancelledSearch,
+  isCancelledSite,
+  isPartialSite,
+  showsFailureReason,
+} from "./searchStatus";
 
 describe("showsFailureReason", () => {
   const done: SiteStatus = { site: "kavak", status: "done", carsFound: 5, unreadable: 0, reason: null };
@@ -43,6 +51,26 @@ describe("isCancelledSite", () => {
 
   it("keeps a real site failure as an error", () => {
     expect(isCancelledSite({ status: "failed", reason: "Sin adaptador" })).toBe(false);
+  });
+});
+
+describe("isPartialSite", () => {
+  it("flags a done site that stopped before reading every results page", () => {
+    expect(isPartialSite({ status: "done", truncated: true })).toBe(true);
+  });
+
+  it("does not flag a site that read everything", () => {
+    expect(isPartialSite({ status: "done" })).toBe(false);
+  });
+});
+
+describe("describeDoneSite", () => {
+  it("says only the car count of a complete site", () => {
+    expect(describeDoneSite({ status: "done", carsFound: 5 })).toBe("5 autos");
+  });
+
+  it("warns that the cars of a truncated site are partial", () => {
+    expect(describeDoneSite({ status: "done", carsFound: 5, truncated: true })).toBe("5 autos · resultados parciales");
   });
 });
 

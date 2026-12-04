@@ -5,6 +5,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
+import { describeDoneSite, isPartialSite } from "@/lib/searchStatus";
 
 export default function ProgressFeed({ events }: { events: SseEvent[] }) {
   const [showThoughts, setShowThoughts] = useState(false);
@@ -44,7 +45,14 @@ export default function ProgressFeed({ events }: { events: SseEvent[] }) {
         {visible.map((e, i) => (
           <li key={i} className="animate-slide-in flex items-start gap-2">
             <Tag type={e.type} />
-            <span className="min-w-0 flex-1 break-words text-muted-foreground">{getText(e)}</span>
+            <span
+              className={cn(
+                "min-w-0 flex-1 break-words",
+                e.type === "site_status" && isPartialSite(e) ? "text-warning" : "text-muted-foreground"
+              )}
+            >
+              {getText(e)}
+            </span>
           </li>
         ))}
       </ul>
@@ -81,7 +89,7 @@ function getText(e: SseEvent): string {
     case "site_status":
       if (e.status === "pending") return `${e.site} · en espera`;
       if (e.status === "running") return `${e.site} · buscando`;
-      if (e.status === "done") return `${e.site} · ${e.carsFound} autos`;
+      if (e.status === "done") return `${e.site} · ${describeDoneSite(e)}`;
       return `${e.site} · falló: ${e.reason ?? "error desconocido"}`;
     case "extraction_failed":
       return e.reason;
