@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { History } from "lucide-react";
 import { useSearchHistory } from "../hooks/useSearchHistory.js";
+import LoadError from "../components/LoadError.js";
 import StatusBadge from "../components/StatusBadge.js";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -14,13 +15,16 @@ import {
 } from "@/components/ui/table";
 
 export default function HistoryPage() {
-  const { searches, loading } = useSearchHistory();
+  const state = useSearchHistory();
+  const searches = state.status === "loaded" ? state.searches : [];
 
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-semibold tracking-tight">Historial</h1>
 
-      {loading && (
+      {state.status === "error" && <LoadError title="No se pudo cargar el historial" />}
+
+      {state.status === "loading" && (
         <div className="space-y-3 rounded-lg border bg-card p-4" aria-busy="true">
           {Array.from({ length: 4 }, (_, i) => (
             <Skeleton key={i} className="h-10 w-full" />
@@ -28,7 +32,7 @@ export default function HistoryPage() {
         </div>
       )}
 
-      {!loading && searches.length === 0 && (
+      {state.status === "loaded" && searches.length === 0 && (
         <Empty className="border border-dashed">
           <EmptyHeader>
             <EmptyMedia variant="icon">
@@ -40,7 +44,7 @@ export default function HistoryPage() {
         </Empty>
       )}
 
-      {!loading && searches.length > 0 && (
+      {searches.length > 0 && (
         <div className="rounded-lg border bg-card">
           <Table>
             <TableHeader>

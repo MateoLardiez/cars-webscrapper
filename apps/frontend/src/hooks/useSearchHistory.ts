@@ -2,15 +2,19 @@ import { useEffect, useState } from "react";
 import type { Search } from "@cars-webscrapper/shared";
 import { listSearches } from "../lib/api.js";
 
-export function useSearchHistory() {
-  const [searches, setSearches] = useState<Search[]>([]);
-  const [loading, setLoading] = useState(true);
+type SearchHistoryState =
+  | { status: "loading" }
+  | { status: "loaded"; searches: Search[] }
+  | { status: "error" };
+
+export function useSearchHistory(): SearchHistoryState {
+  const [state, setState] = useState<SearchHistoryState>({ status: "loading" });
 
   useEffect(() => {
     listSearches()
-      .then(setSearches)
-      .finally(() => setLoading(false));
+      .then((searches) => setState({ status: "loaded", searches }))
+      .catch(() => setState({ status: "error" }));
   }, []);
 
-  return { searches, loading };
+  return state;
 }

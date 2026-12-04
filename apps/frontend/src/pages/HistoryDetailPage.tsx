@@ -3,6 +3,7 @@ import { ArrowLeft, RotateCcw, SearchX } from "lucide-react";
 import { useSearchDetail } from "../hooks/useSearchDetail.js";
 import { repeatSearchState } from "@/lib/searchForm";
 import { showsFailureReason } from "@/lib/searchStatus";
+import LoadError from "../components/LoadError.js";
 import ResultsTable from "../components/ResultsTable.js";
 import SiteStatuses from "../components/SiteStatuses.js";
 import StatusBadge from "../components/StatusBadge.js";
@@ -12,9 +13,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 export default function HistoryDetailPage() {
   const { id } = useParams<{ id: string }>();
-  const { data, loading } = useSearchDetail(Number(id));
+  const state = useSearchDetail(Number(id));
 
-  if (loading) {
+  if (state.status === "loading") {
     return (
       <div className="space-y-4" aria-busy="true">
         <Skeleton className="h-8 w-2/3" />
@@ -24,7 +25,16 @@ export default function HistoryDetailPage() {
     );
   }
 
-  if (!data) {
+  if (state.status === "error") {
+    return (
+      <div className="space-y-4">
+        <BackToHistory />
+        <LoadError title="No se pudo cargar la búsqueda" />
+      </div>
+    );
+  }
+
+  if (state.status === "missing") {
     return (
       <Empty className="border border-dashed">
         <EmptyHeader>
@@ -41,14 +51,11 @@ export default function HistoryDetailPage() {
     );
   }
 
+  const { data } = state;
+
   return (
     <div className="space-y-8">
-      <Button asChild variant="ghost" size="sm" className="-ml-2.5">
-        <Link to="/history">
-          <ArrowLeft aria-hidden="true" data-icon="inline-start" />
-          Volver al historial
-        </Link>
-      </Button>
+      <BackToHistory />
 
       <section>
         <p className="text-xs text-muted-foreground">Búsqueda #{data.id}</p>
@@ -88,6 +95,17 @@ export default function HistoryDetailPage() {
         </div>
       </section>
     </div>
+  );
+}
+
+function BackToHistory() {
+  return (
+    <Button asChild variant="ghost" size="sm" className="-ml-2.5">
+      <Link to="/history">
+        <ArrowLeft aria-hidden="true" data-icon="inline-start" />
+        Volver al historial
+      </Link>
+    </Button>
   );
 }
 

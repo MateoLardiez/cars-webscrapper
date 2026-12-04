@@ -1,12 +1,15 @@
 import type { Catalog, Search, SearchDetail, SearchFilters, Car, SseEvent } from "@cars-webscrapper/shared";
+import { HttpError } from "./loadError.js";
 
 export async function listSearches(): Promise<Search[]> {
   const res = await fetch("/searches");
+  if (!res.ok) throw new HttpError(res.status);
   return res.json();
 }
 
 export async function getSearch(id: number): Promise<SearchDetail & { cars: Car[] }> {
   const res = await fetch(`/searches/${id}`);
+  if (!res.ok) throw new HttpError(res.status);
   return res.json();
 }
 
