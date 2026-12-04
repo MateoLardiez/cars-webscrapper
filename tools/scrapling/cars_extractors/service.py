@@ -4,6 +4,7 @@ Every result has `supported`: False means the site has no adapter, so the caller
 should fall back to the generic agent.
 """
 
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
 
 from scrapling.fetchers import Fetcher, StealthyFetcher
@@ -103,6 +104,10 @@ def get_listing_details(urls: list[str], fetch_html: FetchHtml | None = None) ->
     not fail the batch: it gets an `error` instead of a `listing`, plus
     `gone: true` when the car does not exist any more.
 
+    An adapter reads up to `DETAILS_CONCURRENCY` links at once (default 1). Only
+    a site whose robots.txt asks for no `Crawl-delay` may declare more. The
+    results keep the order of `urls`.
+
     A batch is of one site, the one of its first valid link. Any other URL gets
     an `error` without being requested: links come from scraped pages."""
     if not urls:
@@ -123,4 +128,5 @@ def get_listing_details(urls: list[str], fetch_html: FetchHtml | None = None) ->
             failure = {"url": url, "error": f"{type(exc).__name__}: {exc}"}
             return {**failure, "gone": True} if _is_gone(exc, adapter) else failure
 
-    return {"supported": True, "results": [one(u) for u in urls]}
+    with ThreadPoolExecutor(max_workers=getattr(adapter, "DETAILS_CONCURRENCY", 1)) as pool:
+        return {"supported": True, "results": list(pool.map(one, urls))}

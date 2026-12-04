@@ -28,6 +28,7 @@ HOSTNAME = "carone.com.ar"
 PATH_PREFIX = "/comprar"
 START_URL = f"https://{HOSTNAME}{PATH_PREFIX}?carOptions=usados"
 CARD_CURRENCY = "ARS"
+DETAILS_CONCURRENCY = 3  # robots.txt asks for no `Crawl-delay`
 
 API_URL = f"https://{HOSTNAME}/api/graphql"
 CAR_PATH = f"{PATH_PREFIX}/usados/"

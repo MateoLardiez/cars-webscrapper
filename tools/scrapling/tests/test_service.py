@@ -1,5 +1,7 @@
 import json
 import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -108,6 +110,72 @@ def test_a_404_of_the_carone_api_is_not_a_missing_car():
 def test_details_batch_limit():
     result = get_listing_details([DETAIL_URL] * 11, fetch_html=fake_fetch({}))
     assert "at most 10" in result["error"]
+
+
+class ConcurrencyProbe:
+    """A fake fetch that records how many requests are in flight at once. The
+    first `together` requests wait for each other, so reading them one by one
+    fails. Later URLs answer sooner, so they finish out of order."""
+
+    def __init__(self, urls: list[str], together: int):
+        self.urls = urls
+        self.barrier = threading.Barrier(together, timeout=5)
+        self.lock = threading.Lock()
+        self.active = 0
+        self.peak = 0
+        self.requested: list[str] = []
+        self.finished: list[str] = []
+
+    def __call__(self, url: str) -> str:
+        with self.lock:
+            self.requested.append(url)
+            self.active += 1
+            self.peak = max(self.peak, self.active)
+        try:
+            self.barrier.wait()
+            time.sleep(0.01 * (len(self.urls) - self.urls.index(url)))
+        finally:
+            with self.lock:
+                self.active -= 1
+                self.finished.append(url)
+        raise RuntimeError(f"HTTP 500 {url}")
+
+
+def test_a_batch_is_read_in_parallel_up_to_the_adapter_limit_and_keeps_its_order():
+    urls = [f"https://carone.com.ar/comprar/usados/car-{n}" for n in range(6)]
+    probe = ConcurrencyProbe(urls, together=carone.DETAILS_CONCURRENCY)
+
+    results = get_listing_details(urls, fetch_html=probe)["results"]
+
+    assert probe.peak == carone.DETAILS_CONCURRENCY
+    assert probe.finished != urls
+    assert [r["url"] for r in results] == urls
+    assert [r["error"] for r in results] == [f"RuntimeError: HTTP 500 {url}" for url in urls]
+
+
+def test_a_site_without_a_concurrency_limit_is_read_one_link_at_a_time():
+    urls = [f"https://www.kavak.com/ar/venta/car-{n}" for n in range(4)]
+    probe = ConcurrencyProbe(urls, together=1)
+
+    results = get_listing_details(urls, fetch_html=probe)["results"]
+
+    assert probe.peak == 1
+    assert probe.requested == urls
+    assert [r["url"] for r in results] == urls
+
+
+# Only a site whose robots.txt asks for no `Crawl-delay` is read in parallel
+@pytest.mark.parametrize("adapter, concurrency", [
+    (kavak, 1),
+    (grupoquijada, 1),
+    (avec, 1),
+    (carone, 3),
+    (autocity, 3),
+    (autonorte, 3),
+    (tutecars, 3),
+])
+def test_the_details_concurrency_of_every_site(adapter, concurrency):
+    assert getattr(adapter, "DETAILS_CONCURRENCY", 1) == concurrency
 
 
 @pytest.mark.parametrize("foreign", [

@@ -23,6 +23,7 @@ HOSTNAME = "autonortepilar.com.ar"
 PATH_PREFIX = "/vehiculos"
 START_URL = f"https://{HOSTNAME}{PATH_PREFIX}"
 CARD_CURRENCY = "ARS"
+DETAILS_CONCURRENCY = 3  # robots.txt asks for no `Crawl-delay`
 
 _AVAILABLE = "disponible"
 _CURRENCIES = ("ARS", "USD")

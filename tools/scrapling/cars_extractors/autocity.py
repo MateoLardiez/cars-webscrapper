@@ -30,6 +30,7 @@ HOSTNAME = "autocity.com.ar"
 PATH_PREFIX = "/catalogo/usados"
 START_URL = f"https://{HOSTNAME}{PATH_PREFIX}/"
 CARD_CURRENCY = "ARS"
+DETAILS_CONCURRENCY = 3  # robots.txt asks for no `Crawl-delay`
 RETRY_DELAY_SECONDS = 2.0
 
 # A results page: up to a brand and a model term, then the page number

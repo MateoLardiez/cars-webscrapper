@@ -31,6 +31,7 @@ CAR_PREFIX = "/auto"
 EXTRA_PATH_PREFIXES = (CAR_PREFIX,)
 START_URL = f"https://{HOSTNAME}{PATH_PREFIX}"
 CARD_CURRENCY = "ARS"
+DETAILS_CONCURRENCY = 3  # the site has no robots.txt, so no `Crawl-delay`
 # Every car is from this year or later, so this filter hides none
 ALL_CARS_URL = f"{START_URL}?minYear=1900"
 # "Next page" of a list the site says is not complete: reading it fails
