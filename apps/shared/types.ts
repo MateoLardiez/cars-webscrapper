@@ -84,7 +84,8 @@ export interface SearchDetail extends Search {
 
 export interface SiteStatus {
   site: string;
-  status: "running" | "done" | "failed";
+  /** "pending" until the site starts, so the user sees every site from the first moment */
+  status: "pending" | "running" | "done" | "failed";
   carsFound: number;
   /** Listings whose page could not be read, even on a second try: they may be missing */
   unreadable: number;

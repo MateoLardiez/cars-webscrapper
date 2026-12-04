@@ -208,6 +208,14 @@ describe("searchSites", () => {
     expect(statuses).toEqual(expect.arrayContaining(["alpha:running", "beta:running", "alpha:done", "beta:done"]));
   });
 
+  it("marks every site as pending before any site starts running", async () => {
+    const { deps, events } = setup();
+    await searchSites(filters, deps);
+    const statuses = statusEvents(events).map((e) => `${e.site}:${e.status}`);
+    const firstRunning = statuses.findIndex((s) => s.endsWith(":running"));
+    expect(statuses.slice(0, firstRunning)).toEqual(["alpha:pending", "beta:pending"]);
+  });
+
   it("starts each site from its own URL and tags the activity with the site", async () => {
     const { deps, events } = setup();
     await searchSites(filters, deps);

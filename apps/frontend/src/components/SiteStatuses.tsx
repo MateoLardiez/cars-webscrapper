@@ -1,4 +1,4 @@
-import { Ban, CircleAlert, CircleCheck, LoaderCircle } from "lucide-react";
+import { Ban, CircleAlert, CircleCheck, CircleDashed, LoaderCircle } from "lucide-react";
 import type { SiteStatus } from "@cars-webscrapper/shared";
 import { cn } from "@/lib/utils";
 import { isCancelledSite } from "@/lib/searchStatus";
@@ -22,6 +22,7 @@ export default function SiteStatuses({ sites }: { sites: SiteStatus[] }) {
 }
 
 function describe(site: SiteStatus): string {
+  if (site.status === "pending") return "En espera";
   if (site.status === "running") return "Buscando…";
   if (isCancelledSite(site)) return "Cancelada";
   if (site.status === "failed") {
@@ -33,6 +34,7 @@ function describe(site: SiteStatus): string {
 
 function StatusIcon({ site }: { site: SiteStatus }) {
   const common = "mt-0.5 size-4 shrink-0";
+  if (site.status === "pending") return <CircleDashed aria-hidden="true" className={cn(common, "text-muted-foreground")} />;
   if (site.status === "running") return <LoaderCircle aria-hidden="true" className={cn(common, "animate-spin text-primary")} />;
   if (isCancelledSite(site)) return <Ban aria-hidden="true" className={cn(common, "text-muted-foreground")} />;
   if (site.status === "failed") return <CircleAlert aria-hidden="true" className={cn(common, "text-destructive")} />;

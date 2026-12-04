@@ -86,6 +86,14 @@ export async function searchSites(filters: SearchFilters, deps: SearchSitesDeps)
   // The same car can be listed by several sites: it is saved once per search
   const dedupeClaims = new Map<string, Promise<void>>();
 
+  // Every site is listed as pending before any worker starts, so the user sees how many are left.
+  // Not on an already cancelled search: no site is going to start.
+  if (!deps.signal?.aborted) {
+    for (const site of sites) {
+      deps.emit({ type: "site_status", site: site.id, status: "pending", carsFound: 0, unreadable: 0, reason: null });
+    }
+  }
+
   let next = 0;
   const worker = async () => {
     while (next < sites.length) {

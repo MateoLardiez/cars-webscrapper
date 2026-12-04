@@ -30,10 +30,12 @@ export function isCancelledSite(site: Pick<SiteStatus, "status" | "reason">): bo
   return site.status === "failed" && site.reason === CANCELLED_REASON;
 }
 
-// A site still searching when the user cancels would stay on "Buscando…" forever,
+// A site still searching or waiting when the user cancels would stay that way forever,
 // so it is marked as cancelled. Sites already finished keep their result.
 export function cancelSites(sites: SiteStatus[]): SiteStatus[] {
   return sites.map((site): SiteStatus =>
-    site.status === "running" ? { ...site, status: "failed", reason: CANCELLED_REASON } : site
+    site.status === "running" || site.status === "pending"
+      ? { ...site, status: "failed", reason: CANCELLED_REASON }
+      : site
   );
 }

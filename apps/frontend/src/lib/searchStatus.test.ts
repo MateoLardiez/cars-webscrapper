@@ -72,6 +72,16 @@ describe("cancelSites", () => {
     ]);
   });
 
+  it("marks the sites still pending as cancelled too", () => {
+    const sites: SiteStatus[] = [
+      { site: "kavak", status: "pending", carsFound: 0, unreadable: 0, reason: null },
+    ];
+
+    expect(cancelSites(sites)).toEqual([
+      { site: "kavak", status: "failed", carsFound: 0, unreadable: 0, reason: CANCELLED_REASON },
+    ]);
+  });
+
   it("keeps the sites that already finished as they were", () => {
     const finished: SiteStatus = { site: "kavak", status: "done", carsFound: 5, unreadable: 1, reason: null };
 

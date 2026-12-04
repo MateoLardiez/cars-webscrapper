@@ -79,11 +79,10 @@ function getText(e: SseEvent): string {
     case "car_saved":
       return e.car.name;
     case "site_status":
-      return e.status === "running"
-        ? `${e.site} · buscando`
-        : e.status === "done"
-          ? `${e.site} · ${e.carsFound} autos`
-          : `${e.site} · falló: ${e.reason ?? "error desconocido"}`;
+      if (e.status === "pending") return `${e.site} · en espera`;
+      if (e.status === "running") return `${e.site} · buscando`;
+      if (e.status === "done") return `${e.site} · ${e.carsFound} autos`;
+      return `${e.site} · falló: ${e.reason ?? "error desconocido"}`;
     case "extraction_failed":
       return e.reason;
     case "done":
