@@ -29,6 +29,7 @@
   --input: #d9dee6;
   --ring: #2456d8;
   --success: #0b7a4b;
+  --warning: #8a5a00;
   --radius: 0.5rem;
 }
 
@@ -53,6 +54,7 @@
     --input: #2d3541;
     --ring: #7aa2ff;
     --success: #34d399;
+    --warning: #fbbf24;
   }
 }
 
@@ -80,6 +82,7 @@
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-success: var(--success);
+  --color-warning: var(--warning);
 
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);

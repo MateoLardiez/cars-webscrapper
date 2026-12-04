@@ -1,7 +1,7 @@
-import { Ban, CircleAlert, CircleCheck, CircleDashed, LoaderCircle } from "lucide-react";
+import { Ban, CircleAlert, CircleCheck, CircleDashed, LoaderCircle, TriangleAlert } from "lucide-react";
 import type { SiteStatus } from "@cars-webscrapper/shared";
 import { cn } from "@/lib/utils";
-import { isCancelledSite } from "@/lib/searchStatus";
+import { describeDoneSite, isCancelledSite, isPartialSite } from "@/lib/searchStatus";
 
 // One row per site: whether it is still running, how many cars it gave, why it failed
 export default function SiteStatuses({ sites }: { sites: SiteStatus[] }) {
@@ -12,7 +12,7 @@ export default function SiteStatuses({ sites }: { sites: SiteStatus[] }) {
         <li key={site.site} className="flex items-start gap-3 px-4 py-2.5">
           <StatusIcon site={site} />
           <span className="font-medium capitalize">{site.site}</span>
-          <span className={cn("min-w-0 flex-1 break-words", site.status === "failed" && !isCancelledSite(site) ? "text-destructive" : "text-muted-foreground")}>
+          <span className={cn("min-w-0 flex-1 break-words", textTone(site))}>
             {describe(site)}
           </span>
         </li>
@@ -29,7 +29,13 @@ function describe(site: SiteStatus): string {
     const saved = site.carsFound > 0 ? ` (${site.carsFound} autos guardados antes del error)` : "";
     return `Falló: ${site.reason ?? "error desconocido"}${saved}`;
   }
-  return `${site.carsFound} autos`;
+  return describeDoneSite(site);
+}
+
+function textTone(site: SiteStatus): string {
+  if (isPartialSite(site)) return "text-warning";
+  if (site.status === "failed" && !isCancelledSite(site)) return "text-destructive";
+  return "text-muted-foreground";
 }
 
 function StatusIcon({ site }: { site: SiteStatus }) {
@@ -38,5 +44,6 @@ function StatusIcon({ site }: { site: SiteStatus }) {
   if (site.status === "running") return <LoaderCircle aria-hidden="true" className={cn(common, "animate-spin text-primary")} />;
   if (isCancelledSite(site)) return <Ban aria-hidden="true" className={cn(common, "text-muted-foreground")} />;
   if (site.status === "failed") return <CircleAlert aria-hidden="true" className={cn(common, "text-destructive")} />;
+  if (isPartialSite(site)) return <TriangleAlert aria-hidden="true" className={cn(common, "text-warning")} />;
   return <CircleCheck aria-hidden="true" className={cn(common, "text-success")} />;
 }

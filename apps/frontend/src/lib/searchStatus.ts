@@ -30,6 +30,16 @@ export function isCancelledSite(site: Pick<SiteStatus, "status" | "reason">): bo
   return site.status === "failed" && site.reason === CANCELLED_REASON;
 }
 
+// A done site that stopped before reading every results page: some of its cars are missing
+export function isPartialSite(site: Pick<SiteStatus, "status" | "truncated">): boolean {
+  return site.status === "done" && site.truncated === true;
+}
+
+export function describeDoneSite(site: Pick<SiteStatus, "status" | "carsFound" | "truncated">): string {
+  const count = `${site.carsFound} autos`;
+  return isPartialSite(site) ? `${count} · resultados parciales` : count;
+}
+
 // A site still searching or waiting when the user cancels would stay that way forever,
 // so it is marked as cancelled. Sites already finished keep their result.
 export function cancelSites(sites: SiteStatus[]): SiteStatus[] {
