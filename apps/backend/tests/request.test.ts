@@ -64,11 +64,27 @@ describe("parseSearchRequest", () => {
     ["a negative number", { maxKm: -1 }],
     ["a number sent as text", { maxKm: "100000" }],
     ["an unknown transmission", { transmission: "semi" }],
+    ["a color outside the palette to include", { includeColors: ["violeta"] }],
+    ["a color outside the palette to exclude", { excludeColors: ["dorado"] }],
     ["a year before 1900", { minYear: 1800 }],
     ["a year after next year", { maxYear: new Date().getFullYear() + 2 }],
   ])("rejects %s", (_label, body) => {
     const result = parseSearchRequest(body);
     expect(result.ok).toBe(false);
+  });
+
+  it("names the color that is outside the palette", () => {
+    expect(parseSearchRequest({ excludeColors: ["dorado"] })).toEqual({
+      ok: false,
+      error: "Unknown color: dorado",
+    });
+  });
+
+  it("turns color synonyms into palette names", () => {
+    expect(parseSearchRequest({ includeColors: ["plateado"], excludeColors: ["silver"] })).toMatchObject({
+      ok: true,
+      filters: { includeColors: ["plata"], excludeColors: ["plata"] },
+    });
   });
 
   it("accepts the first and last years allowed", () => {
