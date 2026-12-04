@@ -19,6 +19,9 @@
     // and npm install -D @types/node
 
     // Other Outputs
+    // The build only checks types: emitted files would land next to the sources and
+    // vitest would run them. The Docker image turns emission on with --noEmit false
+    "noEmit": true,
     "sourceMap": true,
     "declaration": true,
     "declarationMap": true,

@@ -25,15 +25,16 @@ RUN npm ci --omit=dev --omit=optional --workspace @cars-webscrapper/backend \
   && rm -rf node_modules/typescript node_modules/.bin/tsc node_modules/.bin/tsserver \
   && mkdir -p apps/backend/node_modules
 
-# Compile to JavaScript. tsc has no outDir, so each .js lands next to its .ts and
-# the relative paths stay the same
+# Compile to JavaScript. The tsconfig only checks types, so emission is turned on
+# here. tsc has no outDir, so each .js lands next to its .ts and the relative paths
+# stay the same
 FROM node-base AS build
 RUN npm ci --workspace @cars-webscrapper/backend
 COPY apps/shared apps/shared
 COPY apps/backend apps/backend
 RUN cd apps/backend \
   && npx prisma generate \
-  && npm run build \
+  && npm run build -- --noEmit false \
   && find src \( -name '*.ts' -o -name '*.map' \) -delete
 
 FROM python:3.12-slim-bookworm AS python-base
