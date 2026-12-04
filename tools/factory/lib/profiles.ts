@@ -35,6 +35,7 @@ const BASE_TOOLS = [
   "Bash(git *)",
   "Bash(gh pr create *)",
   "Bash(gh pr view *)",
+  "Bash(gh pr list *)",
   // Crysk review loop: read the diff and review threads, post /crysk commands.
   "Bash(gh pr diff *)",
   "Bash(gh pr comment *)",
@@ -55,6 +56,7 @@ const BASE_TOOLS = [
   "Bash(cat *)",
   "Bash(echo *)",
   "Bash(mkdir *)",
+  "Bash(sleep *)", // waiting for the app to start
   // Running the app on the task's ports: an env var before the command does not match `npm *`.
   "Bash(PORT=* npm *)",
   "Bash(PORT=* npx *)",
@@ -64,8 +66,12 @@ const BASE_TOOLS = [
   "mcp__kaneo",
 ];
 
-/** Calls to the app the agent runs locally. The URL has to come right after `curl`. */
-const LOCAL_CURL = ["Bash(curl http://localhost:*)", "Bash(curl http://127.0.0.1:*)"];
+/**
+ * Calls to the app the agent runs locally. The URL has to come right after `curl`. Tasks get ports
+ * 4000+N and 6000+N, hence the leading digit: a rule ending in `:*` means "this prefix, then a space",
+ * so `localhost:*` never matches a port.
+ */
+const LOCAL_CURL = ["localhost", "127.0.0.1"].flatMap((host) => [`Bash(curl http://${host}:4*)`, `Bash(curl http://${host}:6*)`]);
 
 const AREA_TOOLS: Record<Area, string[]> = {
   // A browser to open the app it runs and check the change works.
