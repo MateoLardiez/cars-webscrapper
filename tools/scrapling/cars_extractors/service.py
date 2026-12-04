@@ -8,10 +8,12 @@ from typing import Any, Callable
 
 from scrapling.fetchers import Fetcher, StealthyFetcher
 
+from .errors import ListingGone
 from .registry import get_adapter, list_sites as registered_sites
 
 MAX_BATCH = 10
 UNSUPPORTED = {"supported": False, "error": "No adapter for this site."}
+_GONE_STATUSES = ("HTTP 404", "HTTP 410")
 
 
 def _fetch_html(url: str) -> str:
@@ -87,9 +89,19 @@ def list_listings(
         return {"supported": True, "error": f"{type(exc).__name__}: {exc}"}
 
 
+def _is_gone(exc: Exception, adapter: Any) -> bool:
+    """Whether the error means the car does not exist, not that reading it failed.
+    An adapter whose car URL is not what is fetched (e.g. every car goes through
+    one API endpoint) sets `NOT_FOUND_IS_GONE = False`: a 404 is then an error."""
+    if isinstance(exc, ListingGone):
+        return True
+    return getattr(adapter, "NOT_FOUND_IS_GONE", True) and str(exc) in _GONE_STATUSES
+
+
 def get_listing_details(urls: list[str], fetch_html: FetchHtml | None = None) -> dict[str, Any]:
     """Full fields of each listing, read from its own page. One failing URL does
-    not fail the batch: it gets an `error` instead of a `listing`."""
+    not fail the batch: it gets an `error` instead of a `listing`, plus
+    `gone: true` when the car does not exist any more."""
     if not urls:
         return {"supported": True, "error": "urls is empty"}
     if len(urls) > MAX_BATCH:
@@ -103,6 +115,7 @@ def get_listing_details(urls: list[str], fetch_html: FetchHtml | None = None) ->
         try:
             return {"url": url, "listing": adapter.parse_listing_details(fetch(url), url)}
         except Exception as exc:
-            return {"url": url, "error": f"{type(exc).__name__}: {exc}"}
+            failure = {"url": url, "error": f"{type(exc).__name__}: {exc}"}
+            return {**failure, "gone": True} if _is_gone(exc, adapter) else failure
 
     return {"supported": True, "results": [one(u) for u in urls]}

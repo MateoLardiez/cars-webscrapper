@@ -45,6 +45,9 @@ _MODEL_SLUGS = {
     ("Toyota", "C-HR"): "ch-r",
 }
 
+# Catalog brands whose slug on the site is not the slugified name
+_BRAND_SLUGS = {"DS": "ds-automobiles"}
+
 _TRANSMISSION_VALUES = {"manual": "manual", "automatic": "automático"}
 # The site only takes closed km ranges
 _MAX_KM = 9_999_999
@@ -150,7 +153,7 @@ def filtered_url(url: str, filters: dict[str, Any]) -> str:
     parsed = urlparse(url)
     brand, model = filters.get("brand"), filters.get("model")
     if brand and parsed.path.rstrip("/") == PATH_PREFIX:
-        terms = [f"m-{slugify(brand)}"]
+        terms = [f"m-{_BRAND_SLUGS.get(brand) or slugify(brand)}"]
         if model:
             terms.append(f"m-{_MODEL_SLUGS.get((brand, model)) or slugify(model)}")
         parsed = urlparse(_results_url(parsed, terms, 1))

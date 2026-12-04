@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, urlencode, urljoin, urlparse, urlunparse
 from scrapling.parser import Selector
 
 from .catalog import canonical_brand, canonical_model, normalize, slugify, split_brand_model
+from .errors import ListingGone
 from .numbers import parse_es_ar_number
 
 SITE_ID = "kavak"
@@ -76,14 +77,14 @@ def _brand(car: dict[str, Any]) -> str | None:
 def parse_listing_details(html: str, url: str) -> dict[str, Any]:
     """Fields of one listing, from the page content only. Missing fields are None."""
     if _RESERVED_NOTICE in html:
-        raise ValueError("Listing not available (reserved)")
+        raise ListingGone("Listing not available (reserved)")
     car = _car_node(Selector(html))
     if car is None:
         raise ValueError("No Car data found in the page")
     offers = car.get("offers") or {}
     # Kavak answers 200 with an empty Car node for listings that no longer exist
     if not offers.get("price") and not car.get("vehicleModelDate") and not car.get("mileageFromOdometer"):
-        raise ValueError("Listing not available (page has no year, km or price)")
+        raise ListingGone("Listing not available (page has no year, km or price)")
     odometer = car.get("mileageFromOdometer") or {}
     engine = car.get("vehicleEngine") or {}
     parts = [
@@ -158,7 +159,8 @@ def filtered_url(url: str, filters: dict[str, Any]) -> str:
     if filters.get("transmission") is not None:
         values["transmission"] = _TRANSMISSION_VALUES.get(filters["transmission"])
     if filters.get("brand"):
-        values["maker"] = slugify(filters["brand"])
+        # Kavak's maker values join the words of a brand with "_" (its filter has "mercedes_benz")
+        values["maker"] = slugify(filters["brand"]).replace("-", "_")
         if filters.get("model"):
             values["model"] = _model_value(filters["brand"], filters["model"])
     for param, value in values.items():

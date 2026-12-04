@@ -1,12 +1,14 @@
-import type { UsageSummary } from "@cars-webscrapper/shared";
+import type { SiteStatus, UsageSummary } from "@cars-webscrapper/shared";
 import { db } from "../lib/db.js";
 
 export const searchRepository = {
-  async create(query: string, sourceUrl: string) {
+  // `filters` is the JSON text of the SearchFilters, stored as given
+  async create(query: string, sourceUrl: string, filters: string | null = null) {
     return db.search.create({
       data: {
         query,
         sourceUrl,
+        filters,
         status: "running",
         createdAt: new Date().toISOString(),
         carsFound: 0,
@@ -14,12 +16,32 @@ export const searchRepository = {
     });
   },
 
+  // The list leaves the filters out: they are only served, parsed, with the detail
   async findAll() {
-    return db.search.findMany({ orderBy: { id: "desc" } });
+    const searches = await db.search.findMany({ orderBy: { id: "desc" } });
+    return searches.map(({ filters: _filters, ...search }) => search);
   },
 
   async findById(id: number) {
-    return db.search.findUnique({ where: { id }, include: { cars: true } });
+    return db.search.findUnique({
+      where: { id },
+      include: { cars: true, sites: { orderBy: { id: "asc" } } },
+    });
+  },
+
+  // One row per site with an outcome, including the failed ones
+  async saveSiteResults(id: number, sites: SiteStatus[]) {
+    return db.siteResult.createMany({
+      data: sites.map((site) => ({
+        searchId: id,
+        site: site.site,
+        status: site.status,
+        carsFound: site.carsFound,
+        unreadable: site.unreadable,
+        reason: site.reason,
+        truncated: site.truncated ?? false,
+      })),
+    });
   },
 
   // `failureReason` lists the sites that failed in a search that still gave results
@@ -48,10 +70,37 @@ export const searchRepository = {
     });
   },
 
+  // A cancelled search is stored as failed, but it counts the cars it saved before stopping
+  async markCancelled(id: number, reason: string, durationMs: number, usage: UsageSummary | null = null) {
+    const carsFound = await db.car.count({ where: { searchId: id } });
+    return db.search.update({
+      where: { id },
+      data: { status: "failed", failureReason: reason, durationMs, carsFound, ...usage },
+    });
+  },
+
   async markTimeout(id: number, durationMs: number) {
     return db.search.update({
       where: { id },
       data: { status: "timeout", durationMs },
     });
+  },
+
+  // Fails every search still marked as running and returns how many there were.
+  // `carsFound` is only written when a search closes, so it is counted here too
+  async markInterrupted(reason: string) {
+    const running = await db.search.findMany({
+      where: { status: "running" },
+      select: { id: true, _count: { select: { cars: true } } },
+    });
+    await db.$transaction(
+      running.map(({ id, _count }) =>
+        db.search.update({
+          where: { id },
+          data: { status: "failed", failureReason: reason, carsFound: _count.cars },
+        })
+      )
+    );
+    return running.length;
   },
 };

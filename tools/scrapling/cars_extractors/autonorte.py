@@ -16,6 +16,7 @@ import re
 from typing import Any
 
 from .catalog import canonical_brand, canonical_model, normalize
+from .errors import ListingGone
 
 SITE_ID = "autonorte"
 HOSTNAME = "autonortepilar.com.ar"
@@ -195,9 +196,11 @@ def parse_listing_cards(html: str, base_url: str) -> list[dict[str, Any]]:
 def parse_listing_details(html: str, url: str) -> dict[str, Any]:
     """Fields of one car, from its page. The "similar cars" it also embeds are
     not read."""
-    _found, car = _embedded(html, _CAR_DATA)
-    if not isinstance(car, dict) or not _is_offered(car):
-        raise ValueError("Listing not available (sold, not a car or not a car page)")
+    found, car = _embedded(html, _CAR_DATA)
+    if not found or not (car is None or isinstance(car, dict)):
+        raise ValueError("No car data in the page")
+    if car is None or not _is_offered(car):
+        raise ListingGone("Listing not available (sold, removed or not a car)")
     price, currency = _price(car)
     parts = [_text(car.get("version")), _text(car.get("combustible"))]
     return {

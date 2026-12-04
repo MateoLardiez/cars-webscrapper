@@ -1,0 +1,157 @@
+import { EventEmitter } from "node:events";
+import type { Response } from "express";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { SearchFilters } from "@cars-webscrapper/shared";
+import type { Extractor } from "../src/services/search/extractorClient.js";
+import { CANCELLED_REASON } from "../src/services/search/pipeline.js";
+import { runSearch } from "../src/services/searchService.js";
+
+const mocks = vi.hoisted(() => ({
+  searches: {
+    create: vi.fn(),
+    findById: vi.fn(),
+    markDone: vi.fn(),
+    markFailed: vi.fn(),
+    markCancelled: vi.fn(),
+    saveSiteResults: vi.fn(),
+  },
+  createCar: vi.fn(),
+  extractor: {} as Extractor,
+}));
+
+vi.mock("../src/repositories/searchRepository.js", () => ({ searchRepository: mocks.searches }));
+vi.mock("../src/repositories/carRepository.js", () => ({ carRepository: { create: mocks.createCar } }));
+vi.mock("../src/services/search/extractorClient.js", () => ({
+  carsCli: () => async () => "",
+  createExtractor: () => mocks.extractor,
+}));
+
+const filters: SearchFilters = {
+  minPriceUsd: null,
+  maxPriceUsd: null,
+  minKm: null,
+  maxKm: null,
+  minYear: null,
+  maxYear: null,
+  transmission: null,
+  includeColors: [],
+  excludeColors: [],
+  brand: null,
+  model: null,
+};
+
+// The parts of an Express response that a search uses
+class FakeResponse extends EventEmitter {
+  writableEnded = false;
+  setHeader() {}
+  flushHeaders() {}
+  write() {
+    return true;
+  }
+  end() {
+    this.writableEnded = true;
+    this.emit("close");
+  }
+}
+
+const run = (res: FakeResponse) => runSearch(filters, res as unknown as Response);
+
+describe("runSearch", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mocks.searches.create.mockResolvedValue({ id: 7 });
+    mocks.extractor = {
+      sites: async () => ({ sites: [{ id: "alpha", start_url: "start", currency: "USD" }] }),
+      site: async () => ({ supported: true, currency: "USD" }),
+      list: async () => ({ supported: true, url_used: "start", listings: [], next_page_url: null }),
+      details: async () => ({ supported: true, results: [] }),
+    };
+  });
+
+  it("stores the search as cancelled when the client closes the stream", async () => {
+    const res = new FakeResponse();
+    mocks.extractor.list = async () => {
+      res.emit("close");
+      throw new Error("The operation was aborted");
+    };
+
+    await run(res);
+
+    expect(mocks.searches.markCancelled).toHaveBeenCalledWith(7, CANCELLED_REASON, expect.any(Number), expect.anything());
+    expect(mocks.searches.markDone).not.toHaveBeenCalled();
+    expect(mocks.searches.markFailed).not.toHaveBeenCalled();
+  });
+
+  it("stores it as cancelled when the stream closes while the sites are being listed", async () => {
+    const res = new FakeResponse();
+    mocks.extractor.sites = async () => {
+      res.emit("close");
+      throw new Error("The operation was aborted");
+    };
+
+    await run(res);
+
+    expect(mocks.searches.markCancelled).toHaveBeenCalledTimes(1);
+    expect(mocks.searches.markFailed).not.toHaveBeenCalled();
+  });
+
+  it("notices a client that leaves while the search is being created", async () => {
+    const res = new FakeResponse();
+    const list = vi.spyOn(mocks.extractor, "list");
+    mocks.searches.create.mockImplementation(async () => {
+      res.emit("close");
+      return { id: 7 };
+    });
+
+    await run(res);
+
+    expect(list).not.toHaveBeenCalled();
+    expect(mocks.searches.markCancelled).toHaveBeenCalledTimes(1);
+  });
+
+  it("stores the filters when the search is created", async () => {
+    await run(new FakeResponse());
+
+    expect(mocks.searches.create).toHaveBeenCalledWith(expect.any(String), "", JSON.stringify(filters));
+  });
+
+  it("stores the result of each site", async () => {
+    await run(new FakeResponse());
+
+    expect(mocks.searches.saveSiteResults).toHaveBeenCalledWith(7, [
+      { site: "alpha", status: "done", carsFound: 0, unreadable: 0, reason: null },
+    ]);
+  });
+
+  it("stores the result of each site when the search fails", async () => {
+    mocks.extractor.list = async () => {
+      throw new Error("boom");
+    };
+
+    await run(new FakeResponse());
+
+    expect(mocks.searches.markFailed).toHaveBeenCalledTimes(1);
+    expect(mocks.searches.saveSiteResults).toHaveBeenCalledWith(7, [
+      expect.objectContaining({ site: "alpha", status: "failed", reason: expect.stringContaining("boom") }),
+    ]);
+  });
+
+  it("keeps the outcome of the search when the site results cannot be saved", async () => {
+    mocks.searches.saveSiteResults.mockRejectedValue(new Error("database is locked"));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await run(new FakeResponse());
+
+    expect(mocks.searches.markDone).toHaveBeenCalledTimes(1);
+    expect(mocks.searches.markFailed).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalled();
+    log.mockRestore();
+  });
+
+  it("stores a search that runs to the end as done", async () => {
+    await run(new FakeResponse());
+
+    expect(mocks.searches.markDone).toHaveBeenCalledTimes(1);
+    expect(mocks.searches.markCancelled).not.toHaveBeenCalled();
+  });
+});

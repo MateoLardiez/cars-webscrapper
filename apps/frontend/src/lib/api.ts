@@ -1,11 +1,11 @@
-import type { Catalog, Search, SearchFilters, Car, SseEvent } from "@cars-webscrapper/shared";
+import type { Catalog, Search, SearchDetail, SearchFilters, Car, SseEvent } from "@cars-webscrapper/shared";
 
 export async function listSearches(): Promise<Search[]> {
   const res = await fetch("/searches");
   return res.json();
 }
 
-export async function getSearch(id: number): Promise<Search & { cars: Car[] }> {
+export async function getSearch(id: number): Promise<SearchDetail & { cars: Car[] }> {
   const res = await fetch(`/searches/${id}`);
   return res.json();
 }
@@ -16,14 +16,17 @@ export async function getCatalog(): Promise<Catalog> {
   return res.json();
 }
 
+// `signal` cancels the request: fetch and reader.read() then reject with an AbortError
 export async function streamSearch(
   filters: SearchFilters,
-  onEvent: (event: SseEvent) => void
+  onEvent: (event: SseEvent) => void,
+  signal?: AbortSignal
 ): Promise<void> {
   const res = await fetch("/searches", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(filters),
+    signal,
   });
 
   if (!res.ok) {

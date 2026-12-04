@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { isCandidate, matchesFilters, type ListingFacts, type SearchFilters } from "../src/services/search/filters.js";
+import {
+  canonicalTransmission,
+  isCandidate,
+  matchesFilters,
+  type ListingFacts,
+  type SearchFilters,
+} from "../src/services/search/filters.js";
 
 const noFilters: SearchFilters = {
   minPriceUsd: null,
@@ -31,7 +37,7 @@ const goodCar: ListingFacts = {
   km: 75000,
   priceUsd: 9500,
   transmission: "Manual",
-  color: "Gris Plata",
+  color: "plata",
 };
 
 describe("matchesFilters", () => {
@@ -48,7 +54,7 @@ describe("matchesFilters", () => {
     ["price above the max", { priceUsd: 10001 }],
     ["km above the max", { km: 100001 }],
     ["automatic transmission", { transmission: "Automática" }],
-    ["excluded color", { color: "Verde Oscuro" }],
+    ["excluded color", { color: "verde" }],
   ])("rejects %s", (_label, change) => {
     expect(matchesFilters({ ...goodCar, ...change }, exampleFilters)).toBe(false);
   });
@@ -69,9 +75,44 @@ describe("matchesFilters", () => {
   });
 
   it("matches colors ignoring case and accents, and honors include lists", () => {
-    const filters = { ...noFilters, includeColors: ["gris", "blanco"] };
-    expect(matchesFilters({ ...goodCar, color: "GRIS" }, filters)).toBe(true);
-    expect(matchesFilters({ ...goodCar, color: "Rojo" }, filters)).toBe(false);
+    const filters = { ...noFilters, includeColors: ["gris", "Marron"] };
+    expect(matchesFilters({ ...goodCar, color: "gris" }, filters)).toBe(true);
+    expect(matchesFilters({ ...goodCar, color: "marrón" }, filters)).toBe(true);
+    expect(matchesFilters({ ...goodCar, color: "rojo" }, filters)).toBe(false);
+  });
+
+  it("compares whole colors, not substrings", () => {
+    const include = { ...noFilters, includeColors: ["gris"] };
+    expect(matchesFilters({ ...goodCar, color: "Grisáceo" }, include)).toBe(false);
+    // "gris plata" is silver, not grey
+    expect(matchesFilters({ ...goodCar, color: "gris plata" }, include)).toBe(false);
+    expect(matchesFilters({ ...goodCar, color: "gris plata" }, { ...noFilters, includeColors: ["plata"] })).toBe(true);
+  });
+
+  it("treats an off-palette color as known: it passes an exclude and fails an include", () => {
+    const car = { ...goodCar, color: "Dorado" };
+    expect(matchesFilters(car, { ...noFilters, excludeColors: ["verde"] })).toBe(true);
+    expect(matchesFilters(car, { ...noFilters, includeColors: ["verde"] })).toBe(false);
+  });
+
+  it("does not match off-palette cars by an off-palette name asked for", () => {
+    const car = { ...goodCar, color: "Dorado" };
+    expect(matchesFilters(car, { ...noFilters, includeColors: ["violeta"] })).toBe(false);
+    expect(matchesFilters(car, { ...noFilters, excludeColors: ["violeta"] })).toBe(true);
+  });
+
+  it("looks at every color of a two-tone car", () => {
+    const car = { ...goodCar, color: "Blanco, Negro" };
+    expect(matchesFilters(car, { ...noFilters, excludeColors: ["negro"] })).toBe(false);
+    expect(matchesFilters(car, { ...noFilters, includeColors: ["negro"] })).toBe(true);
+    expect(matchesFilters(car, { ...noFilters, includeColors: ["rojo"] })).toBe(false);
+  });
+
+  it("maps synonyms in the filter lists to their palette color", () => {
+    const include = { ...noFilters, includeColors: ["plateado"] };
+    expect(matchesFilters({ ...goodCar, color: "plata" }, include)).toBe(true);
+    const exclude = { ...noFilters, excludeColors: ["silver"] };
+    expect(matchesFilters({ ...goodCar, color: "plata" }, exclude)).toBe(false);
   });
 
   it.each([
@@ -83,6 +124,21 @@ describe("matchesFilters", () => {
   ] as const)("transmission %s for %s is %s", (value, wanted, expected) => {
     const filters = { ...noFilters, transmission: wanted };
     expect(matchesFilters({ ...goodCar, transmission: value }, filters)).toBe(expected);
+  });
+
+  it.each([
+    ["Automatico", "automatic"],
+    ["Automático", "automatic"],
+    ["Automática", "automatic"],
+    ["Automática secuencial", "automatic"],
+    ["CVT", "automatic"],
+    ["Manual", "manual"],
+    ["Mecánica", "manual"],
+    ["Pedales", null],
+    ["", null],
+    [null, null],
+  ] as const)("canonicalTransmission(%s) is %s", (value, expected) => {
+    expect(canonicalTransmission(value)).toBe(expected);
   });
 });
 

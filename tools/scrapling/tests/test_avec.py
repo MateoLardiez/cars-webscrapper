@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from cars_extractors import avec
+from cars_extractors.errors import ListingGone
 from cars_extractors.registry import get_adapter
 from cars_extractors.service import get_listing_details, list_listings
 
@@ -65,10 +66,17 @@ def test_car_details_are_read_from_the_car_page():
     }
 
 
-def test_a_page_without_a_car_is_not_a_listing():
-    # The site answers 200 with its error page for a car that does not exist
-    with pytest.raises(ValueError, match="not available"):
-        SITE.fetch(CAR_URL, get=lambda _url: "<html><body>Hubo un error en tu ruta</body></html>")
+def test_the_missing_car_page_means_the_car_is_gone():
+    # The site answers 200 with this page for a car that does not exist
+    page = "<html><head><title>Auto no encontrado - Avec</title></head></html>"
+    with pytest.raises(ListingGone):
+        SITE.fetch(CAR_URL, get=lambda _url: page)
+
+
+def test_any_other_page_without_a_car_is_a_read_error():
+    with pytest.raises(ValueError, match="No car data") as error:
+        SITE.fetch(CAR_URL, get=lambda _url: "<html><body>Something else</body></html>")
+    assert not isinstance(error.value, ListingGone)
 
 
 def test_registered_by_hostname():

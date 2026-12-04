@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { LoaderCircle, Search } from "lucide-react";
 import type { Catalog, SearchFilters } from "@cars-webscrapper/shared";
-import { EMPTY_FORM, formError, formToFilters, type SearchForm as FormState } from "../lib/searchForm.js";
+import { formErrors,formToFilters, hasFormErrors, type SearchForm as FormState } from "../lib/searchForm.js";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -32,12 +32,16 @@ const TRANSMISSION_LABELS: Record<FormState["transmission"], string> = {
 interface Props {
   catalog: Catalog | null;
   running: boolean;
+  /** Read once, when the form mounts */
+  initialForm: FormState;
   onSubmit: (filters: SearchFilters) => void;
+  onCancel: () => void;
 }
 
-export default function SearchForm({ catalog, running, onSubmit }: Props) {
-  const [form, setForm] = useState<FormState>(EMPTY_FORM);
-  const error = formError(form);
+export default function SearchForm({ catalog, running, initialForm, onSubmit, onCancel }: Props) {
+  const [form, setForm] = useState<FormState>(initialForm);
+  const errors = formErrors(form);
+  const invalid = hasFormErrors(errors);
   const models = catalog?.brands.find((b) => b.name === form.brand)?.models ?? [];
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
@@ -58,7 +62,7 @@ export default function SearchForm({ catalog, running, onSubmit }: Props) {
       className="space-y-6"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!error && !running) onSubmit(formToFilters(form));
+        if (!invalid && !running) onSubmit(formToFilters(form));
       }}
     >
       <div className="grid gap-5 sm:grid-cols-2">
@@ -93,6 +97,7 @@ export default function SearchForm({ catalog, running, onSubmit }: Props) {
           min={form.minPrice}
           max={form.maxPrice}
           disabled={running}
+          error={errors.price}
           onMin={(v) => set("minPrice", v)}
           onMax={(v) => set("maxPrice", v)}
         />
@@ -102,6 +107,7 @@ export default function SearchForm({ catalog, running, onSubmit }: Props) {
           min={form.minKm}
           max={form.maxKm}
           disabled={running}
+          error={errors.km}
           onMin={(v) => set("minKm", v)}
           onMax={(v) => set("maxKm", v)}
         />
@@ -111,6 +117,7 @@ export default function SearchForm({ catalog, running, onSubmit }: Props) {
           min={form.minYear}
           max={form.maxYear}
           disabled={running}
+          error={errors.year}
           onMin={(v) => set("minYear", v)}
           onMax={(v) => set("maxYear", v)}
         />
@@ -147,23 +154,27 @@ export default function SearchForm({ catalog, running, onSubmit }: Props) {
         />
       </div>
 
-      <div className="flex items-center justify-between gap-4">
-        <p role="alert" className="text-xs text-destructive">
-          {error}
-        </p>
-        <Button size="lg" type="submit" disabled={error !== null || running}>
-          {running ? (
-            <>
-              <LoaderCircle className="animate-spin" aria-hidden="true" data-icon="inline-start" />
-              En ejecución…
-            </>
-          ) : (
-            <>
-              <Search aria-hidden="true" data-icon="inline-start" />
-              Buscar en todos los sitios
-            </>
+      <div className="flex items-center justify-end gap-4">
+        <div className="flex items-center gap-2">
+          {running && (
+            <Button size="lg" type="button" variant="outline" onClick={onCancel}>
+              Cancelar
+            </Button>
           )}
-        </Button>
+          <Button size="lg" type="submit" disabled={invalid || running}>
+            {running ? (
+              <>
+                <LoaderCircle className="animate-spin" aria-hidden="true" data-icon="inline-start" />
+                En ejecución…
+              </>
+            ) : (
+              <>
+                <Search aria-hidden="true" data-icon="inline-start" />
+                Buscar en todos los sitios
+              </>
+            )}
+          </Button>
+        </div>
       </div>
     </form>
   );
@@ -184,9 +195,14 @@ function RangeField(props: {
   min: string;
   max: string;
   disabled: boolean;
+  error: string | null;
   onMin: (value: string) => void;
   onMax: (value: string) => void;
 }) {
+  // Both inputs point at the same message, so a screen reader reads it after either one
+  const errorId = `${props.id}-error`;
+  const describedBy = props.error === null ? undefined : errorId;
+  const invalid = props.error === null ? undefined : true;
   return (
     <fieldset className="space-y-2">
       <legend className="text-sm font-medium">{props.label}</legend>
@@ -194,6 +210,8 @@ function RangeField(props: {
         <Input
           id={`${props.id}-min`}
           aria-label={`${props.label}, mínimo`}
+          aria-invalid={invalid}
+          aria-describedby={describedBy}
           type="number"
           inputMode="numeric"
           min={0}
@@ -205,6 +223,8 @@ function RangeField(props: {
         <Input
           id={`${props.id}-max`}
           aria-label={`${props.label}, máximo`}
+          aria-invalid={invalid}
+          aria-describedby={describedBy}
           type="number"
           inputMode="numeric"
           min={0}
@@ -214,6 +234,10 @@ function RangeField(props: {
           onChange={(e) => props.onMax(e.target.value)}
         />
       </div>
+      {/* Always mounted: a live region announces text that changes inside it, politely, while typing */}
+      <p id={errorId} aria-live="polite" className="text-xs text-destructive">
+        {props.error}
+      </p>
     </fieldset>
   );
 }

@@ -74,10 +74,20 @@ export interface Search {
   costUsd: number | null;
 }
 
+/** One search with what it asked for and what each site returned. */
+export interface SearchDetail extends Search {
+  /** Null for searches saved before the filters were stored. */
+  filters: SearchFilters | null;
+  /** Empty for searches saved before the per-site results were stored. */
+  sites: SiteStatus[];
+}
+
 export interface SiteStatus {
   site: string;
   status: "running" | "done" | "failed";
   carsFound: number;
+  /** Listings whose page could not be read, even on a second try: they may be missing */
+  unreadable: number;
   /** Why the site failed. Null otherwise. */
   reason: string | null;
   /** Present on a done site that stopped before reading every results page: its cars are partial. */

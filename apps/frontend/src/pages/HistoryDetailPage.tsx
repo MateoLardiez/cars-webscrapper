@@ -1,8 +1,11 @@
 import { Link, useParams } from "react-router-dom";
-import { ArrowLeft, SearchX } from "lucide-react";
+import { ArrowLeft, RotateCcw, SearchX } from "lucide-react";
 import { useSearchDetail } from "../hooks/useSearchDetail.js";
 import { formatCost, formatTokens, sourceLabel, totalTokens } from "@/lib/format";
+import { repeatSearchState } from "@/lib/searchForm";
+import { showsFailureReason } from "@/lib/searchStatus";
 import ResultsTable from "../components/ResultsTable.js";
+import SiteStatuses from "../components/SiteStatuses.js";
 import StatusBadge from "../components/StatusBadge.js";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
@@ -50,14 +53,23 @@ export default function HistoryDetailPage() {
 
       <section>
         <p className="text-xs text-muted-foreground">Búsqueda #{data.id}</p>
-        <h1 className="mt-1 max-w-3xl text-xl font-semibold leading-snug tracking-tight">
-          {data.query}
-        </h1>
+        <div className="mt-1 flex flex-wrap items-start justify-between gap-4">
+          <h1 className="max-w-3xl text-xl font-semibold leading-snug tracking-tight">{data.query}</h1>
+          {/* Searches saved before the filters were stored cannot be repeated */}
+          {data.filters && (
+            <Button asChild variant="outline">
+              <Link to="/" state={repeatSearchState(data.filters)}>
+                <RotateCcw aria-hidden="true" data-icon="inline-start" />
+                Repetir búsqueda
+              </Link>
+            </Button>
+          )}
+        </div>
         <dl className="mt-6 grid grid-cols-2 gap-x-8 gap-y-4 sm:grid-cols-4">
           <Meta label="Cuándo">{new Date(data.createdAt).toLocaleString("es-AR")}</Meta>
           <Meta label="Fuente">{sourceLabel(data.sourceUrl)}</Meta>
           <Meta label="Estado">
-            <StatusBadge status={data.status} />
+            <StatusBadge search={data} />
           </Meta>
           <Meta label="Autos">{data.carsFound}</Meta>
           <Meta label="Costo">{data.costUsd === null ? "Sin datos" : formatCost(data.costUsd)}</Meta>
@@ -87,11 +99,13 @@ export default function HistoryDetailPage() {
         </dl>
       </section>
 
-      {data.failureReason && (
+      {showsFailureReason(data) && (
         <p role="status" className="text-sm text-destructive">
           {data.status === "failed" ? "Falló" : "Sitios con error"}: {data.failureReason}
         </p>
       )}
+
+      <SiteStatuses sites={data.sites} />
 
       <section>
         <h2 className="text-sm font-semibold">Resultados</h2>

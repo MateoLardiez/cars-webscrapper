@@ -3,10 +3,12 @@ import type { SearchFilters, UsageSummary } from "@cars-webscrapper/shared";
 import { searchRepository } from "../repositories/searchRepository.js";
 import { carRepository } from "../repositories/carRepository.js";
 import { initSse, sendSseEvent } from "../lib/sse.js";
-import { createExtractor } from "./search/extractorClient.js";
+import { carsCli, createExtractor } from "./search/extractorClient.js";
+import { CANCELLED_REASON } from "./search/pipeline.js";
 import { createUsdConverter } from "./search/currency.js";
 import { describeFilters } from "./search/describe.js";
-import { searchSites, summarizeOutcomes } from "./search/searchSites.js";
+import { searchSites, summarizeOutcomes, type SiteOutcome } from "./search/searchSites.js";
+import { toSearchDetail } from "./search/searchDetail.js";
 
 // Searches read the sites with code only: no LLM call, so no tokens and no cost
 const NO_USAGE: UsageSummary = {
@@ -17,17 +19,45 @@ const NO_USAGE: UsageSummary = {
   costUsd: 0,
 };
 
+// A search only lives inside the process that runs it: at startup, any search
+// still marked as running was cut off and nothing will ever close it
+export async function failInterruptedSearches() {
+  return searchRepository.markInterrupted("Interrumpida por un reinicio del servidor");
+}
+
+// Null when there is no such search
+export async function getSearchDetail(id: number) {
+  const search = await searchRepository.findById(id);
+  return search ? toSearchDetail(search) : null;
+}
+
+// The per-site rows are secondary: failing to write them must not change how the search ends
+async function saveSiteResults(searchId: number, outcomes: SiteOutcome[]) {
+  try {
+    await searchRepository.saveSiteResults(searchId, outcomes);
+  } catch (err) {
+    console.error(`Could not save the site results of search ${searchId}`, err);
+  }
+}
+
 export async function runSearch(filters: SearchFilters, res: Response) {
+  // The client closing the stream cancels the search. Listen before the first
+  // `await`: "close" is not emitted again for a late listener.
+  const abort = new AbortController();
+  res.on("close", () => {
+    if (!res.writableEnded) abort.abort();
+  });
   initSse(res);
 
   // No source URL: the search runs on every site with an adapter
-  const search = await searchRepository.create(describeFilters(filters), "");
+  const search = await searchRepository.create(describeFilters(filters), "", JSON.stringify(filters));
   const startedAt = Date.now();
 
   try {
     const converter = createUsdConverter();
     const outcomes = await searchSites(filters, {
-      extractor: createExtractor(),
+      extractor: createExtractor(carsCli(abort.signal)),
+      signal: abort.signal,
       toUsd: converter.toUsd,
       usdRate: converter.usdRate,
       saveCar: async (car) => {
@@ -37,7 +67,14 @@ export async function runSearch(filters: SearchFilters, res: Response) {
       emit: (event) => sendSseEvent(res, event),
     });
 
+    // Saved before the status, so a failed search keeps its per-site results too
+    await saveSiteResults(search.id, outcomes);
     const durationMs = Date.now() - startedAt;
+    // A disconnect after the last site finished leaves a complete search: not cancelled
+    if (outcomes.some((outcome) => outcome.reason === CANCELLED_REASON)) {
+      await searchRepository.markCancelled(search.id, CANCELLED_REASON, durationMs, NO_USAGE);
+      return;
+    }
     const { status, failureReason } = summarizeOutcomes(outcomes);
     if (status === "failed") {
       const reason = failureReason ?? "Unknown error";
@@ -50,6 +87,11 @@ export async function runSearch(filters: SearchFilters, res: Response) {
     sendSseEvent(res, { type: "done", carsFound: updated?.carsFound ?? 0, durationMs, usage: NO_USAGE });
   } catch (err) {
     const durationMs = Date.now() - startedAt;
+    // Reading the list of sites throws when the abort kills it
+    if (abort.signal.aborted) {
+      await searchRepository.markCancelled(search.id, CANCELLED_REASON, durationMs, NO_USAGE);
+      return;
+    }
     const reason = err instanceof Error ? err.message : "Unknown error";
     await searchRepository.markFailed(search.id, reason, durationMs, NO_USAGE);
     sendSseEvent(res, { type: "extraction_failed", reason });

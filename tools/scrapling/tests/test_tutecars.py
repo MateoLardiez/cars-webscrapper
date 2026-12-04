@@ -125,11 +125,19 @@ def test_car_without_price_has_no_currency():
     assert (listing["price_original"], listing["currency_original"]) == (None, None)
 
 
-@pytest.mark.parametrize("fields", [{"vehicleType": "motorcycle"}, {"published": False}, {"id": "other"}])
-def test_car_page_that_is_not_a_listed_car_is_an_error(fields):
+@pytest.mark.parametrize("fields", [{"vehicleType": "motorcycle"}, {"published": False}])
+def test_car_page_that_is_not_a_listed_car_is_gone(fields):
     page = car_page(**fields)
     result = get_listing_details(["https://tutecars.com.ar/auto/A-B-2020"], fetch_html=lambda _url: page)
-    assert result["results"][0]["error"].startswith("ValueError: Listing not available")
+    assert result["results"][0]["error"].startswith("ListingGone: Listing not available")
+    assert result["results"][0]["gone"] is True
+
+
+def test_car_page_without_the_car_of_the_url_is_a_read_error():
+    page = car_page(id="other")
+    result = get_listing_details(["https://tutecars.com.ar/auto/A-B-2020"], fetch_html=lambda _url: page)
+    assert result["results"][0]["error"].startswith("ValueError")
+    assert "gone" not in result["results"][0]
 
 
 def test_car_page_is_read_with_a_plain_get():

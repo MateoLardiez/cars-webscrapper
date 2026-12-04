@@ -64,8 +64,10 @@ Por último, saltá al paso 7.
    - Commit en inglés, estilo conventional commit, terminando con la línea `Kaneo: CW-{{TASK_NUMBER}}`
      y después `Co-Authored-By: Claude <noreply@anthropic.com>`.
    - `git push -u origin {{BRANCH}}`.
-   - `gh pr create --base main --head {{BRANCH}}` con título y descripción en inglés (formato
-     "Pull Request Description" del skill), terminando con `Kaneo: CW-{{TASK_NUMBER}}`.
+   - Escribí la descripción del PR con Write en `{{WORKTREE}}.pr-body.md` (en inglés, formato
+     "Pull Request Description" del skill, terminando con `Kaneo: CW-{{TASK_NUMBER}}`).
+   - `gh pr create --base main --head {{BRANCH}} --title "<título en inglés>" --body-file {{WORKTREE}}.pr-body.md`.
+     Nunca uses `--body`: un texto multilínea con líneas que empiezan con `#` se deniega.
 7. **Cerrá la revisión de Crysk.** Crysk revisa el PR en GitHub Actions y comenta los hallazgos.
    - Cargá el procedimiento con `npx -y crysk skills load crysk-loop` y seguilo desde `{{WORKTREE}}`.
      Usa `npx -y crysk status --pr <n> --json --wait` para esperar cada revisión.
@@ -86,6 +88,12 @@ Por último, saltá al paso 7.
 Tenés las herramientas que necesita tu área (las instrucciones de tu área, si las tenés, dicen cuáles
 y para qué). Si una herramienta te es denegada, no busques otra forma de hacer lo mismo: no es parte
 de tu trabajo. Si sin ella no podés terminar, frená como dice "Cuándo frenar".
+
+Un comando compuesto (con `&&`, `;`, `|`, subshells `( )` o `set -e`) se permite solo si **cada
+parte** está permitida. Si te deniegan un comando, no es que no tengas Bash: partilo en comandos
+simples, de a uno por llamada, y probá de nuevo. Para correr git en otra carpeta usá
+`git -C <carpeta> ...`: `cd <carpeta> && git ...` se deniega. Para leer o cambiar archivos usá Read, Edit y Write,
+no `python3`, `sed -i` ni `rm`. Frená solo si un comando simple y necesario sigue denegado.
 
 Si tenés acceso a internet (`curl` a sitios externos, el navegador `mcp__browser__*`):
 

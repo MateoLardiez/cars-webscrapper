@@ -9,6 +9,7 @@ import type {
   SiteEntry,
 } from "../src/services/search/extractorClient.js";
 import type { SearchFilters } from "@cars-webscrapper/shared";
+import { CANCELLED_REASON } from "../src/services/search/pipeline.js";
 import { searchSites, summarizeOutcomes, type SavedCar, type SiteOutcome } from "../src/services/search/searchSites.js";
 
 const filters: SearchFilters = {
@@ -137,8 +138,8 @@ describe("searchSites", () => {
     const outcomes = await searchSites(filters, deps);
 
     expect(outcomes).toEqual([
-      { site: "alpha", status: "done", carsFound: 2, reason: null },
-      { site: "beta", status: "done", carsFound: 2, reason: null },
+      { site: "alpha", status: "done", carsFound: 2, unreadable: 0, reason: null },
+      { site: "beta", status: "done", carsFound: 2, unreadable: 0, reason: null },
     ]);
     expect(saved.map((car) => [car.site, car.link]).sort()).toEqual([
       ["alpha", "https://alpha.test/car/1"],
@@ -154,8 +155,8 @@ describe("searchSites", () => {
     const outcomes = await searchSites(filters, deps);
 
     expect(outcomes).toEqual([
-      { site: "alpha", status: "failed", carsFound: 0, reason: "spawn python ENOENT" },
-      { site: "beta", status: "done", carsFound: 2, reason: null },
+      { site: "alpha", status: "failed", carsFound: 0, unreadable: 0, reason: "spawn python ENOENT" },
+      { site: "beta", status: "done", carsFound: 2, unreadable: 0, reason: null },
     ]);
     expect(saved.every((car) => car.site === "beta")).toBe(true);
     expect(saved).toHaveLength(2);
@@ -164,6 +165,7 @@ describe("searchSites", () => {
       site: "alpha",
       status: "failed",
       carsFound: 0,
+      unreadable: 0,
       reason: "spawn python ENOENT",
     });
   });
@@ -171,7 +173,32 @@ describe("searchSites", () => {
   it("reports a site that answers with an error, as failed", async () => {
     const { deps } = setup({ failingList: ["beta.test"] });
     const outcomes = await searchSites(filters, deps);
-    expect(outcomes[1]).toEqual({ site: "beta", status: "failed", carsFound: 0, reason: "HTTP 500" });
+    expect(outcomes[1]).toEqual({ site: "beta", status: "failed", carsFound: 0, unreadable: 0, reason: "HTTP 500" });
+  });
+
+  it("reports in the site status how many listings could not be read", async () => {
+    const { deps, events } = setup();
+    const original = deps.extractor.details;
+    deps.extractor.details = async (urls) => {
+      const result = await original(urls);
+      if (!("results" in result)) return result;
+      return {
+        ...result,
+        results: result.results.map((r) =>
+          r.url === "https://beta.test/car/2" ? { url: r.url, error: "RuntimeError: HTTP 500" } : r
+        ),
+      };
+    };
+
+    const outcomes = await searchSites(filters, deps);
+
+    const expected = { site: "beta", status: "done", carsFound: 1, unreadable: 1, reason: null };
+    expect(outcomes[1]).toEqual(expected);
+    expect(statusEvents(events)).toContainEqual({ type: "site_status", ...expected });
+    expect(events).toContainEqual({
+      type: "agent_thinking",
+      text: "[beta] 1 cars saved, 1 listings could not be read.",
+    });
   });
 
   it("emits a running and a final status for every site", async () => {
@@ -214,7 +241,7 @@ describe("searchSites", () => {
 
     const outcomes = await searchSites(filters, deps);
 
-    const partial = { site: "alpha", status: "done", carsFound: 0, reason: null, truncated: true };
+    const partial = { site: "alpha", status: "done", carsFound: 0, unreadable: 0, reason: null, truncated: true };
     expect(outcomes[0]).toEqual(partial);
     expect(statusEvents(events)).toContainEqual({ type: "site_status", ...partial });
     expect(outcomes[1]).not.toHaveProperty("truncated");
@@ -267,7 +294,7 @@ describe("searchSites", () => {
     const outcomes = await searchSites(filters, deps);
 
     expect(outcomes[0]).toMatchObject({ site: "alpha", status: "failed", carsFound: 0 });
-    expect(outcomes[1]).toEqual({ site: "beta", status: "done", carsFound: 2, reason: null });
+    expect(outcomes[1]).toEqual({ site: "beta", status: "done", carsFound: 2, unreadable: 0, reason: null });
     expect(saved.map((car) => car.link).sort()).toEqual(["https://beta.test/car/1", "https://beta.test/car/2"]);
   });
 
@@ -282,7 +309,7 @@ describe("searchSites", () => {
     const outcomes = await searchSites(filters, deps);
 
     expect(outcomes[0]).toMatchObject({ site: "alpha", status: "failed", carsFound: 0 });
-    expect(outcomes[1]).toEqual({ site: "beta", status: "done", carsFound: 2, reason: null });
+    expect(outcomes[1]).toEqual({ site: "beta", status: "done", carsFound: 2, unreadable: 0, reason: null });
     expect(saved.map((car) => car.link).sort()).toEqual(["https://beta.test/car/1", "https://beta.test/car/2"]);
   });
 
@@ -294,12 +321,57 @@ describe("searchSites", () => {
   });
 });
 
+describe("searchSites with an abort signal", () => {
+  it("starts no site when the signal is already aborted", async () => {
+    const { deps, saved, events } = setup();
+
+    const outcomes = await searchSites(filters, { ...deps, signal: AbortSignal.abort() });
+
+    expect(outcomes).toEqual([
+      { site: "alpha", status: "failed", carsFound: 0, unreadable: 0, reason: CANCELLED_REASON },
+      { site: "beta", status: "failed", carsFound: 0, unreadable: 0, reason: CANCELLED_REASON },
+    ]);
+    expect(saved).toEqual([]);
+    expect(events).toEqual([]);
+  });
+
+  it("stops the running sites and starts no pending one", async () => {
+    const many = Array.from({ length: 5 }, (_, i) => ({
+      id: `s${i}`,
+      start_url: `https://s${i}.test/start`,
+      currency: "USD",
+    }));
+    const { deps, saved, events } = setup({ sites: many });
+    const controller = new AbortController();
+    const list = deps.extractor.list;
+    deps.extractor.list = async (url) => {
+      const result = await list(url);
+      controller.abort();
+      return result;
+    };
+
+    const outcomes = await searchSites(filters, { ...deps, signal: controller.signal });
+
+    expect(outcomes).toHaveLength(5);
+    expect(outcomes.every((o) => o.reason === CANCELLED_REASON)).toBe(true);
+    expect(statusEvents(events).filter((e) => e.status === "running")).toHaveLength(3);
+    expect(saved).toEqual([]);
+  });
+});
+
 describe("summarizeOutcomes", () => {
-  const done = (site: string, carsFound: number): SiteOutcome => ({ site, status: "done", carsFound, reason: null });
+  const done = (site: string, carsFound: number): SiteOutcome => ({
+    site,
+    status: "done",
+    carsFound,
+    unreadable: 0,
+    reason: null,
+  });
   const failed = (site: string, reason: string, carsFound = 0): SiteOutcome => ({
     site,
     status: "failed",
     carsFound,
+    unreadable: 0,
     reason,
   });
 

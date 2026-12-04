@@ -35,21 +35,43 @@ const BASE_TOOLS = [
   "Bash(git *)",
   "Bash(gh pr create *)",
   "Bash(gh pr view *)",
+  "Bash(gh pr list *)",
   // Crysk review loop: read the diff and review threads, post /crysk commands.
   "Bash(gh pr diff *)",
   "Bash(gh pr comment *)",
+  "Bash(gh pr edit *)",
   "Bash(gh api *)",
   "Bash(npm *)",
   "Bash(npx *)",
   "Bash(uv *)",
   "Bash(cd *)",
   "Bash(ls *)",
+  // Read-only filters. In a compound command (`npm ci 2>&1 | tail -3`) every part must be allowed,
+  // so without these a piped command is denied as a whole.
+  "Bash(tail *)",
+  "Bash(head *)",
+  "Bash(grep *)",
+  "Bash(wc *)",
+  "Bash(sort *)",
+  "Bash(cat *)",
+  "Bash(echo *)",
+  "Bash(mkdir *)",
+  "Bash(sleep *)", // waiting for the app to start
+  // Running the app on the task's ports: an env var before the command does not match `npm *`.
+  "Bash(PORT=* npm *)",
+  "Bash(PORT=* npx *)",
+  "Bash(BACKEND_URL=* npm *)",
+  "Bash(BACKEND_URL=* npx *)",
   "WebFetch", // read docs (GET only)
   "mcp__kaneo",
 ];
 
-/** Calls to the app the agent runs locally. The URL has to come right after `curl`. */
-const LOCAL_CURL = ["Bash(curl http://localhost:*)", "Bash(curl http://127.0.0.1:*)"];
+/**
+ * Calls to the app the agent runs locally. The URL has to come right after `curl`. Tasks get ports
+ * 4000+N and 6000+N, hence the leading digit: a rule ending in `:*` means "this prefix, then a space",
+ * so `localhost:*` never matches a port.
+ */
+const LOCAL_CURL = ["localhost", "127.0.0.1"].flatMap((host) => [`Bash(curl http://${host}:4*)`, `Bash(curl http://${host}:6*)`]);
 
 const AREA_TOOLS: Record<Area, string[]> = {
   // A browser to open the app it runs and check the change works.
@@ -58,7 +80,14 @@ const AREA_TOOLS: Record<Area, string[]> = {
   // The internet: explore the sites, and check what the adapter extracts against the real page.
   scrapling: ["Bash(curl *)", "mcp__browser"],
   // Build images and validate compose files, but never run containers (docker run ≈ root on the host).
-  infra: ["Bash(docker build *)", "Bash(docker compose config*)", "Bash(gh run list *)", "Bash(gh run view *)"],
+  infra: [
+    "Bash(docker build *)",
+    "Bash(docker compose config*)",
+    "Bash(docker version*)",
+    "Bash(docker compose version*)",
+    "Bash(docker buildx version*)",     "Bash(gh run list *)",
+    "Bash(gh run view *)",
+  ],
 };
 
 export interface Profile {

@@ -11,13 +11,13 @@ describe("profileFor", () => {
   it("gives the browser to frontend, and no internet", () => {
     const tools = profileFor(["frontend"]).allowedTools;
     expect(tools).toContain("mcp__browser");
-    expect(tools).toContain("Bash(curl http://localhost:*)");
+    expect(tools).toContain("Bash(curl http://localhost:4*)");
     expect(tools).not.toContain("Bash(curl *)");
   });
 
   it("gives backend only local curl, no browser", () => {
     const tools = profileFor(["backend"]).allowedTools;
-    expect(tools).toContain("Bash(curl http://localhost:*)");
+    expect(tools).toContain("Bash(curl http://localhost:4*)");
     expect(tools).not.toContain("mcp__browser");
     expect(tools).not.toContain("Bash(curl *)");
   });
@@ -51,9 +51,18 @@ describe("profileFor", () => {
     expect(profile.allowedTools).not.toContain("Bash(docker build *)");
   });
 
+  it("allows local curl on the backend and frontend ports of the tasks", () => {
+    // A trailing `:*` means "this prefix, then a space", so `localhost:*` never matched a port.
+    const tools = profileFor(["backend"]).allowedTools;
+    for (const host of ["localhost", "127.0.0.1"]) {
+      expect(tools).toEqual(expect.arrayContaining([`Bash(curl http://${host}:4*)`, `Bash(curl http://${host}:6*)`]));
+    }
+    expect(tools.filter((tool) => tool.startsWith("Bash(curl") && tool.endsWith(":*)"))).toEqual([]);
+  });
+
   it("every profile keeps the base tools", () => {
     for (const labels of [["frontend"], ["backend"], ["scrapling"], ["infra"], []]) {
-      expect(profileFor(labels).allowedTools).toEqual(expect.arrayContaining(["Read", "Bash(git *)", "mcp__kaneo"]));
+      expect(profileFor(labels).allowedTools).toEqual(expect.arrayContaining(["Read", "Bash(git *)", "Bash(gh pr list *)", "Bash(tail *)", "Bash(sleep *)", "mcp__kaneo"]));
     }
   });
 });
