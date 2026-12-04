@@ -5,6 +5,8 @@ from pathlib import Path
 import pytest
 
 import cars_cli
+from cars_extractors import autocity, autonorte, avec, carone, grupoquijada, kavak, tutecars
+from cars_extractors.registry import get_link_adapter
 from cars_extractors.service import get_listing_details, list_listings, site_info
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -106,6 +108,66 @@ def test_a_404_of_the_carone_api_is_not_a_missing_car():
 def test_details_batch_limit():
     result = get_listing_details([DETAIL_URL] * 11, fetch_html=fake_fetch({}))
     assert "at most 10" in result["error"]
+
+
+@pytest.mark.parametrize("foreign", [
+    "https://example.com/ar/venta/ford-ka?id=1",
+    "http://169.254.169.254/ar/venta/ford-ka",
+    "http://www.kavak.com/ar/venta/ford-ka?id=1",
+    "https://www.kavak.com:8443/ar/venta/ford-ka",
+    "https://user@www.kavak.com/ar/venta/ford-ka",
+    # urlparse reads the host after "@", a browser reads "\" as "/" and goes to example.com
+    "https://example.com\\@www.kavak.com/ar/venta/ford-ka",
+    "https://www.kavak.com/mx/venta/ford-ka",
+    "https://[broken/ar/venta/ford-ka",
+])
+@pytest.mark.parametrize("foreign_first", [False, True])
+def test_a_url_of_another_site_in_a_batch_is_an_error_and_is_not_requested(foreign, foreign_first):
+    html = (FIXTURES / "kavak_detail.html").read_text()
+    requested: list[str] = []
+
+    def fetch(url: str) -> str:
+        requested.append(url)
+        return html
+
+    urls = [foreign, DETAIL_URL] if foreign_first else [DETAIL_URL, foreign]
+    results = {r["url"]: r for r in get_listing_details(urls, fetch_html=fetch)["results"]}
+
+    assert requested == [DETAIL_URL]
+    assert results[DETAIL_URL]["listing"]["year"] == 2018
+    assert results[foreign] == {"url": foreign, "error": "ValueError: Not a URL of the kavak site"}
+
+
+def test_a_batch_is_read_with_the_site_of_its_first_valid_url():
+    html = (FIXTURES / "kavak_detail.html").read_text()
+    other = "https://carone.com.ar/comprar/usados/x"
+    result = get_listing_details([DETAIL_URL, other], fetch_html=fake_fetch({DETAIL_URL: html, other: html}))
+    assert result["results"][1] == {"url": other, "error": "ValueError: Not a URL of the kavak site"}
+
+
+def test_a_batch_without_any_url_of_a_site_is_unsupported_without_fetching():
+    requested: list[str] = []
+    result = get_listing_details(["https://example.com/a", "http://www.kavak.com/ar/venta/x"], fetch_html=requested.append)
+    assert result["supported"] is False
+    assert requested == []
+
+
+@pytest.mark.parametrize("adapter, fixture", [
+    (kavak, "kavak_list.html"),
+    (carone, "carone_list.json"),
+    (grupoquijada, "asofix_list.json"),
+    (avec, "avec_list.json"),
+    (autocity, "autocity_list.html"),
+    (autonorte, "autonorte_list.html"),
+    (tutecars, "tutecars_list.txt"),
+])
+def test_the_card_links_of_every_site_can_be_requested(adapter, fixture):
+    text = (FIXTURES / fixture).read_text()
+    if adapter is tutecars:  # its cards come from the answer the page gets, as `fetch` returns them
+        text = tutecars.fetch(tutecars.START_URL, render=lambda _url: text)
+    cards = adapter.parse_listing_cards(text, adapter.START_URL)
+    assert cards
+    assert all(get_link_adapter(card["link"]) is adapter for card in cards)
 
 
 def test_cli_prints_only_json(monkeypatch, capsys):

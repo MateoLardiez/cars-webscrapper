@@ -15,6 +15,7 @@ from scrapling.parser import Selector
 from .catalog import canonical_brand, canonical_model, normalize, slugify, split_brand_model
 from .errors import ListingGone
 from .numbers import parse_es_ar_number
+from .urls import is_https_on
 
 SITE_ID = "kavak"
 HOSTNAME = "www.kavak.com"
@@ -59,6 +60,21 @@ def _id_from_url(url: str) -> str | None:
     return ids[0] if ids else None
 
 
+def _is_site_link(link: str) -> bool:
+    """Whether a link read from a page stays in Kavak Argentina. Any other one
+    would be fetched by the backend or shown to the user."""
+    return is_https_on(link, HOSTNAME) and urlparse(link).path.startswith(PATH_PREFIX + "/")
+
+
+def _card_link(base_url: str, href: str) -> str | None:
+    """The absolute link of a card, if it is one of the site."""
+    try:
+        link = urljoin(base_url, href)
+    except ValueError:  # an href that is not a URL
+        return None
+    return link if href and _is_site_link(link) else None
+
+
 def _to_int(value: Any) -> int | None:
     try:
         return int(str(value).strip())
@@ -94,6 +110,7 @@ def parse_listing_details(html: str, url: str) -> dict[str, Any]:
         engine.get("name"),
     ]
     brand = _brand(car)
+    link = str(car.get("url") or "")
     return {
         "name": car.get("name"),
         "brand": brand,
@@ -105,7 +122,7 @@ def parse_listing_details(html: str, url: str) -> dict[str, Any]:
         "transmission": car.get("vehicleTransmission"),
         "color": car.get("color"),
         "characteristics": ", ".join(p for p in parts if p) or None,
-        "link": _with_id(car.get("url") or url, _id_from_url(url)),
+        "link": _with_id(link if _is_site_link(link) else url, _id_from_url(url)),
     }
 
 
@@ -177,24 +194,27 @@ _NO_RESULTS_SELECTOR = '[class*="results-area_resultsSection"] [class*="empty-st
 
 def is_results_page(html: str) -> bool:
     """Whether the page is a results page, even one with no cars to list: the
-    "no results" block, or cards that are all reserved."""
+    "no results" block, or cards that are all reserved. Cards that all link
+    outside the site do not count: that is a page the adapter cannot read."""
     page = Selector(html)
-    return bool(page.css(_CARD_SELECTOR)) or bool(page.css(_NO_RESULTS_SELECTOR))
+    if page.css(_NO_RESULTS_SELECTOR):
+        return True
+    return any(_card_link(START_URL, a.attrib.get("href", "")) for a in page.css(_CARD_SELECTOR))
 
 
 def parse_listing_cards(html: str, base_url: str) -> list[dict[str, Any]]:
     """Summary of each card in a results page (year, km, transmission, price).
-    Reserved cars are left out."""
+    Reserved cars and links outside the site are left out."""
     page = Selector(html)
     cards: list[dict[str, Any]] = []
     seen: set[str] = set()
     for anchor in page.css(_CARD_SELECTOR):
-        href = anchor.attrib.get("href", "")
-        if not href or _RESERVED_BADGE in anchor.get_all_text():
+        link = _card_link(base_url, anchor.attrib.get("href", ""))
+        if link is None or _RESERVED_BADGE in anchor.get_all_text():
             continue
         # data-testid="card-product-<car id>"
         car_id = anchor.attrib.get("data-testid", "").removeprefix("card-product-") or None
-        link = _with_id(urljoin(base_url, href), car_id)
+        link = _with_id(link, car_id)
         if link in seen:
             continue
         seen.add(link)

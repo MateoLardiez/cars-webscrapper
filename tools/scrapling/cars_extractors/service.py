@@ -9,7 +9,7 @@ from typing import Any, Callable
 from scrapling.fetchers import Fetcher, StealthyFetcher
 
 from .errors import ListingGone
-from .registry import get_adapter, list_sites as registered_sites
+from .registry import get_adapter, get_link_adapter, list_sites as registered_sites
 
 MAX_BATCH = 10
 UNSUPPORTED = {"supported": False, "error": "No adapter for this site."}
@@ -101,17 +101,22 @@ def _is_gone(exc: Exception, adapter: Any) -> bool:
 def get_listing_details(urls: list[str], fetch_html: FetchHtml | None = None) -> dict[str, Any]:
     """Full fields of each listing, read from its own page. One failing URL does
     not fail the batch: it gets an `error` instead of a `listing`, plus
-    `gone: true` when the car does not exist any more."""
+    `gone: true` when the car does not exist any more.
+
+    A batch is of one site, the one of its first valid link. Any other URL gets
+    an `error` without being requested: links come from scraped pages."""
     if not urls:
         return {"supported": True, "error": "urls is empty"}
     if len(urls) > MAX_BATCH:
         return {"supported": True, "error": f"Too many urls, send at most {MAX_BATCH} per call."}
-    adapter = get_adapter(urls[0])
+    adapter = next(filter(None, map(get_link_adapter, urls)), None)
     if adapter is None:
         return dict(UNSUPPORTED)
     fetch = _fetcher(adapter, fetch_html)
 
     def one(url: str) -> dict[str, Any]:
+        if get_link_adapter(url) is not adapter:
+            return {"url": url, "error": f"ValueError: Not a URL of the {adapter.SITE_ID} site"}
         try:
             return {"url": url, "listing": adapter.parse_listing_details(fetch(url), url)}
         except Exception as exc:

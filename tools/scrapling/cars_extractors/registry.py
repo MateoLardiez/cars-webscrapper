@@ -4,6 +4,7 @@ from types import ModuleType
 from urllib.parse import urlparse
 
 from . import autocity, autonorte, avec, carone, grupoquijada, kavak, tutecars
+from .urls import is_https_on
 
 _ADAPTERS: dict[str, tuple[str, ModuleType]] = {
     kavak.HOSTNAME: (kavak.PATH_PREFIX, kavak),
@@ -26,6 +27,15 @@ def get_adapter(url: str) -> ModuleType | None:
     # A site whose car pages are not under the results path names the other prefixes
     prefixes = (prefix, *getattr(module, "EXTRA_PATH_PREFIXES", ()))
     return module if any(path == p or path.startswith(p + "/") for p in prefixes) else None
+
+
+def get_link_adapter(url: str) -> ModuleType | None:
+    """The adapter of a car link that is safe to request: as `get_adapter`, but
+    only https on exactly the site's host."""
+    # The host goes first: `get_adapter` raises on a URL that cannot be parsed
+    if not any(is_https_on(url, hostname) for hostname in _ADAPTERS):
+        return None
+    return get_adapter(url)
 
 
 def list_sites() -> list[dict[str, str | None]]:
