@@ -1,5 +1,50 @@
 import { describe, expect, it } from "vitest";
-import { EMPTY_FORM, formErrors, formToFilters, hasFormErrors, MIN_YEAR, maxYear } from "./searchForm";
+import {
+  EMPTY_FORM,
+  filtersToForm,
+  formErrors,
+  formFromState,
+  formToFilters,
+  hasFormErrors,
+  MIN_YEAR,
+  maxYear,
+  repeatSearchState,
+  type SearchForm,
+} from "./searchForm";
+
+const FILLED_FORM: SearchForm = {
+  minPrice: "0",
+  maxPrice: "10000",
+  minKm: "1000",
+  maxKm: "100000",
+  minYear: "2015",
+  maxYear: "2020",
+  transmission: "automatic",
+  brand: "Ford",
+  model: "Ka",
+  includeColors: ["gris"],
+  excludeColors: ["verde", "amarillo"],
+};
+
+describe("filtersToForm", () => {
+  it("gives back the form that produced the filters, zeros included", () => {
+    expect(filtersToForm(formToFilters(FILLED_FORM))).toEqual(FILLED_FORM);
+  });
+
+  it("turns filters that accept anything into an empty form", () => {
+    expect(filtersToForm(formToFilters(EMPTY_FORM))).toEqual(EMPTY_FORM);
+  });
+});
+
+describe("formFromState", () => {
+  it("fills the form with the filters of a repeated search", () => {
+    expect(formFromState(repeatSearchState(formToFilters(FILLED_FORM)))).toEqual(FILLED_FORM);
+  });
+
+  it.each([null, undefined, "text", {}, { filters: null }])("starts empty with the state %j", (state) => {
+    expect(formFromState(state)).toEqual(EMPTY_FORM);
+  });
+});
 
 describe("formToFilters", () => {
   it("turns an empty form into filters that accept anything", () => {
