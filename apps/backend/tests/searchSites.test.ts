@@ -8,8 +8,7 @@ import type {
   ListResult,
   SiteEntry,
 } from "../src/services/search/extractorClient.js";
-import type { SearchFilters } from "@cars-webscrapper/shared";
-import { CANCELLED_REASON } from "../src/services/search/pipeline.js";
+import { CANCELLED_REASON, type SearchFilters } from "@cars-webscrapper/shared";
 import { searchSites, summarizeOutcomes, type SavedCar, type SiteOutcome } from "../src/services/search/searchSites.js";
 
 const filters: SearchFilters = {

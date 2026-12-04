@@ -1,15 +1,16 @@
 import { useState, useCallback, useRef } from "react";
-import type { Car, SearchFilters, SiteStatus, SseEvent } from "@cars-webscrapper/shared";
-import { streamSearch } from "../lib/api.js";
+import type { Car, FeedEvent, SearchFilters, SiteStatus } from "@cars-webscrapper/shared";
+import { getSearch, streamSearch } from "../lib/api.js";
+import { finalViewOf, waitForClosedSearch } from "../lib/reconcileSearch.js";
 import { cancelSites } from "../lib/searchStatus.js";
 
 type Status = "idle" | "running" | "done" | "failed" | "cancelled";
 
 export function useSearchStream() {
   const [status, setStatus] = useState<Status>("idle");
-  // Controller of the search in progress: cancel() aborts it
+  // Controller of the latest search: cancel() aborts it
   const controllerRef = useRef<AbortController | null>(null);
-  const [events, setEvents] = useState<SseEvent[]>([]);
+  const [events, setEvents] = useState<FeedEvent[]>([]);
   const [cars, setCars] = useState<Car[]>([]);
   const [summary, setSummary] = useState<{ carsFound: number; durationMs: number } | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -25,9 +26,29 @@ export function useSearchStream() {
     setSummary(null);
     setFailure(null);
     setSites([]);
+    let searchId: number | null = null;
+
+    // The backend may have finished before noticing the cancel: what it stored wins
+    const reconcile = async (id: number) => {
+      const saved = await waitForClosedSearch(() => getSearch(id));
+      // Another search may have started while waiting
+      if (!saved || controllerRef.current !== controller) return;
+      const view = finalViewOf(saved);
+      setCars(saved.cars);
+      // Empty when the backend could not store them: the live ones are better than nothing
+      if (saved.sites.length > 0) setSites(saved.sites);
+      setSummary(view.summary);
+      setFailure(view.failure);
+      setStatus(view.status);
+    };
 
     try {
       await streamSearch(filters, (event) => {
+        // Only needed to read the search back, it is not activity to show
+        if (event.type === "search_started") {
+          searchId = event.searchId;
+          return;
+        }
         setEvents((prev) => [...prev, event]);
         if (event.type === "site_status") {
           const { type: _type, ...status } = event;
@@ -57,12 +78,11 @@ export function useSearchStream() {
       if (controller.signal.aborted) {
         setSites((prev) => cancelSites(prev));
         setStatus("cancelled");
+        if (searchId !== null) await reconcile(searchId);
         return;
       }
       setFailure(err instanceof Error ? err.message : "Unknown error");
       setStatus("failed");
-    } finally {
-      controllerRef.current = null;
     }
   }, []);
 

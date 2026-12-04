@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { SiteStatus } from "@cars-webscrapper/shared";
+import { CANCELLED_REASON, type SiteStatus } from "@cars-webscrapper/shared";
 import {
-  CANCELLED_REASON,
   cancelSites,
   describeDoneSite,
   describeFailureDetail,

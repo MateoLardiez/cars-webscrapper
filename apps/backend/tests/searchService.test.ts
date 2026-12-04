@@ -1,9 +1,8 @@
 import { EventEmitter } from "node:events";
 import type { Response } from "express";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { SearchFilters } from "@cars-webscrapper/shared";
+import { CANCELLED_REASON, type SearchFilters } from "@cars-webscrapper/shared";
 import type { Extractor } from "../src/services/search/extractorClient.js";
-import { CANCELLED_REASON } from "../src/services/search/pipeline.js";
 import { runSearch } from "../src/services/searchService.js";
 
 const mocks = vi.hoisted(() => ({
@@ -146,6 +145,28 @@ describe("runSearch", () => {
     expect(mocks.searches.markFailed).not.toHaveBeenCalled();
     expect(log).toHaveBeenCalled();
     log.mockRestore();
+  });
+
+  it("sends the id of the search before reading any site", async () => {
+    const res = new FakeResponse();
+    const write = vi.spyOn(res, "write");
+
+    await run(res);
+
+    expect(write.mock.calls[0]).toEqual([`data: ${JSON.stringify({ type: "search_started", searchId: 7 })}\n\n`]);
+  });
+
+  // The client may already show it as cancelled: it reads this status back to correct itself
+  it("stores it as done when the stream closes after the last site finished", async () => {
+    const res = new FakeResponse();
+    mocks.searches.saveSiteResults.mockImplementation(async () => {
+      res.emit("close");
+    });
+
+    await run(res);
+
+    expect(mocks.searches.markDone).toHaveBeenCalledTimes(1);
+    expect(mocks.searches.markCancelled).not.toHaveBeenCalled();
   });
 
   it("stores a search that runs to the end as done", async () => {

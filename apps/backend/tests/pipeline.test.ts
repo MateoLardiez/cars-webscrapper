@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { SseEvent } from "@cars-webscrapper/shared";
+import { CANCELLED_REASON, type SseEvent } from "@cars-webscrapper/shared";
 import type {
   DetailsResult,
   Extractor,
@@ -12,7 +12,6 @@ import type {
 import type { SearchFilters } from "../src/services/search/filters.js";
 import {
   BROAD_MAX_PAGES,
-  CANCELLED_REASON,
   runPipeline,
   SAFETY_MAX_PAGES,
   toSiteFilters,

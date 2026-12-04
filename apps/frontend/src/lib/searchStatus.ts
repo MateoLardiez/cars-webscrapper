@@ -1,8 +1,4 @@
-import type { SiteStatus } from "@cars-webscrapper/shared";
-
-// Reason the backend stores when a search is cancelled. It saves the search as "failed"
-// with this text, so the history recognizes a cancelled search by it.
-export const CANCELLED_REASON = "Cancelada";
+import { CANCELLED_REASON, type SiteStatus } from "@cars-webscrapper/shared";
 
 export function isCancelledSearch(search: { status: string; failureReason: string | null }): boolean {
   return search.status === "failed" && search.failureReason === CANCELLED_REASON;

@@ -1,4 +1,4 @@
-import type { SseEvent } from "@cars-webscrapper/shared";
+import { CANCELLED_REASON, type SseEvent } from "@cars-webscrapper/shared";
 import type { CreateCarInput } from "../../repositories/carRepository.js";
 import { canonicalColor } from "./colors.js";
 import type { ToUsd, UsdRate } from "./currency.js";
@@ -10,8 +10,6 @@ import { canonicalTransmission, isCandidate, matchesFilters, type SearchFilters 
 export const BROAD_MAX_PAGES = 50;
 export const SAFETY_MAX_PAGES = 500;
 export const DETAILS_BATCH = 10;
-// Failure reason of a search the client abandoned
-export const CANCELLED_REASON = "Cancelada";
 
 export type NewCar = Omit<CreateCarInput, "searchId">;
 
