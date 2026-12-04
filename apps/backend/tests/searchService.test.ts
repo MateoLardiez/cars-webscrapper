@@ -136,6 +136,18 @@ describe("runSearch", () => {
     ]);
   });
 
+  it("keeps the outcome of the search when the site results cannot be saved", async () => {
+    mocks.searches.saveSiteResults.mockRejectedValue(new Error("database is locked"));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await run(new FakeResponse());
+
+    expect(mocks.searches.markDone).toHaveBeenCalledTimes(1);
+    expect(mocks.searches.markFailed).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalled();
+    log.mockRestore();
+  });
+
   it("stores a search that runs to the end as done", async () => {
     await run(new FakeResponse());
 

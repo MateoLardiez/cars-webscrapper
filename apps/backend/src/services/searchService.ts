@@ -7,7 +7,7 @@ import { carsCli, createExtractor } from "./search/extractorClient.js";
 import { CANCELLED_REASON } from "./search/pipeline.js";
 import { createUsdConverter } from "./search/currency.js";
 import { describeFilters } from "./search/describe.js";
-import { searchSites, summarizeOutcomes } from "./search/searchSites.js";
+import { searchSites, summarizeOutcomes, type SiteOutcome } from "./search/searchSites.js";
 import { toSearchDetail } from "./search/searchDetail.js";
 
 // Searches read the sites with code only: no LLM call, so no tokens and no cost
@@ -29,6 +29,15 @@ export async function failInterruptedSearches() {
 export async function getSearchDetail(id: number) {
   const search = await searchRepository.findById(id);
   return search ? toSearchDetail(search) : null;
+}
+
+// The per-site rows are secondary: failing to write them must not change how the search ends
+async function saveSiteResults(searchId: number, outcomes: SiteOutcome[]) {
+  try {
+    await searchRepository.saveSiteResults(searchId, outcomes);
+  } catch (err) {
+    console.error(`Could not save the site results of search ${searchId}`, err);
+  }
 }
 
 export async function runSearch(filters: SearchFilters, res: Response) {
@@ -59,7 +68,7 @@ export async function runSearch(filters: SearchFilters, res: Response) {
     });
 
     // Saved before the status, so a failed search keeps its per-site results too
-    await searchRepository.saveSiteResults(search.id, outcomes);
+    await saveSiteResults(search.id, outcomes);
     const durationMs = Date.now() - startedAt;
     // A disconnect after the last site finished leaves a complete search: not cancelled
     if (outcomes.some((outcome) => outcome.reason === CANCELLED_REASON)) {
