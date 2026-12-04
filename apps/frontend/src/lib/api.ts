@@ -1,11 +1,11 @@
-import type { Catalog, Search, SearchFilters, Car, SseEvent } from "@cars-webscrapper/shared";
+import type { Catalog, Search, SearchDetail, SearchFilters, Car, SseEvent } from "@cars-webscrapper/shared";
 
 export async function listSearches(): Promise<Search[]> {
   const res = await fetch("/searches");
   return res.json();
 }
 
-export async function getSearch(id: number): Promise<Search & { cars: Car[] }> {
+export async function getSearch(id: number): Promise<SearchDetail & { cars: Car[] }> {
   const res = await fetch(`/searches/${id}`);
   return res.json();
 }
