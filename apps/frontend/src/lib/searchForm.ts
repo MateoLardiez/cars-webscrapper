@@ -53,6 +53,43 @@ export function formToFilters(form: SearchForm): SearchFilters {
   };
 }
 
+function toText(value: number | null): string {
+  return value === null ? "" : String(value);
+}
+
+// The inverse of formToFilters, to fill the form with the filters of a saved search
+export function filtersToForm(filters: SearchFilters): SearchForm {
+  return {
+    minPrice: toText(filters.minPriceUsd),
+    maxPrice: toText(filters.maxPriceUsd),
+    minKm: toText(filters.minKm),
+    maxKm: toText(filters.maxKm),
+    minYear: toText(filters.minYear),
+    maxYear: toText(filters.maxYear),
+    transmission: filters.transmission ?? "any",
+    brand: filters.brand ?? "",
+    model: filters.model ?? "",
+    includeColors: filters.includeColors,
+    excludeColors: filters.excludeColors,
+  };
+}
+
+/** Router state that asks the search page to open with these filters. */
+export interface RepeatSearchState {
+  filters: SearchFilters;
+}
+
+export function repeatSearchState(filters: SearchFilters): RepeatSearchState {
+  return { filters };
+}
+
+// The router state is untyped: anything without filters means a normal, empty form
+export function formFromState(state: unknown): SearchForm {
+  if (typeof state !== "object" || state === null) return EMPTY_FORM;
+  const { filters } = state as Partial<RepeatSearchState>;
+  return filters ? filtersToForm(filters) : EMPTY_FORM;
+}
+
 // Cars from 1900 on, and up to next year (cars are listed ahead of time)
 export const MIN_YEAR = 1900;
 export function maxYear(): number {

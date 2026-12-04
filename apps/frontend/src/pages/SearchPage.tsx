@@ -1,3 +1,5 @@
+import { useLocation } from "react-router-dom";
+import { formFromState } from "@/lib/searchForm";
 import { useSearchStream } from "../hooks/useSearchStream.js";
 import { useCatalog } from "../hooks/useCatalog.js";
 import ResultsTable from "../components/ResultsTable.js";
@@ -10,6 +12,8 @@ export default function SearchPage() {
   const { catalog, error: catalogError } = useCatalog();
   const { status, events, cars, summary, failure, sites, run, cancel } = useSearchStream();
   const running = status === "running";
+  // "Repetir búsqueda" in the history arrives here with the saved filters
+  const { state } = useLocation();
 
   return (
     <div className="space-y-10">
@@ -26,7 +30,13 @@ export default function SearchPage() {
             {catalogError}. Podés buscar sin marca ni modelo.
           </p>
         )}
-        <SearchForm catalog={catalog} running={running} onSubmit={run} onCancel={cancel} />
+        <SearchForm
+          catalog={catalog}
+          running={running}
+          initialForm={formFromState(state)}
+          onSubmit={run}
+          onCancel={cancel}
+        />
       </section>
 
       {status !== "idle" && (

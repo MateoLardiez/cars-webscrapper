@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { LoaderCircle, Search } from "lucide-react";
 import type { Catalog, SearchFilters } from "@cars-webscrapper/shared";
-import { EMPTY_FORM, formErrors, formToFilters, hasFormErrors, type SearchForm as FormState } from "../lib/searchForm.js";
+import { formErrors,formToFilters, hasFormErrors, type SearchForm as FormState } from "../lib/searchForm.js";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -32,12 +32,14 @@ const TRANSMISSION_LABELS: Record<FormState["transmission"], string> = {
 interface Props {
   catalog: Catalog | null;
   running: boolean;
+  /** Read once, when the form mounts */
+  initialForm: FormState;
   onSubmit: (filters: SearchFilters) => void;
   onCancel: () => void;
 }
 
-export default function SearchForm({ catalog, running, onSubmit, onCancel }: Props) {
-  const [form, setForm] = useState<FormState>(EMPTY_FORM);
+export default function SearchForm({ catalog, running, initialForm, onSubmit, onCancel }: Props) {
+  const [form, setForm] = useState<FormState>(initialForm);
   const errors = formErrors(form);
   const invalid = hasFormErrors(errors);
   const models = catalog?.brands.find((b) => b.name === form.brand)?.models ?? [];

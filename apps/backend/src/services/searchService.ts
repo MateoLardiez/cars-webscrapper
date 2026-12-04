@@ -7,7 +7,8 @@ import { carsCli, createExtractor } from "./search/extractorClient.js";
 import { CANCELLED_REASON } from "./search/pipeline.js";
 import { createUsdConverter } from "./search/currency.js";
 import { describeFilters } from "./search/describe.js";
-import { searchSites, summarizeOutcomes } from "./search/searchSites.js";
+import { searchSites, summarizeOutcomes, type SiteOutcome } from "./search/searchSites.js";
+import { toSearchDetail } from "./search/searchDetail.js";
 
 // Searches read the sites with code only: no LLM call, so no tokens and no cost
 const NO_USAGE: UsageSummary = {
@@ -17,6 +18,27 @@ const NO_USAGE: UsageSummary = {
   cacheCreationTokens: 0,
   costUsd: 0,
 };
+
+// A search only lives inside the process that runs it: at startup, any search
+// still marked as running was cut off and nothing will ever close it
+export async function failInterruptedSearches() {
+  return searchRepository.markInterrupted("Interrumpida por un reinicio del servidor");
+}
+
+// Null when there is no such search
+export async function getSearchDetail(id: number) {
+  const search = await searchRepository.findById(id);
+  return search ? toSearchDetail(search) : null;
+}
+
+// The per-site rows are secondary: failing to write them must not change how the search ends
+async function saveSiteResults(searchId: number, outcomes: SiteOutcome[]) {
+  try {
+    await searchRepository.saveSiteResults(searchId, outcomes);
+  } catch (err) {
+    console.error(`Could not save the site results of search ${searchId}`, err);
+  }
+}
 
 export async function runSearch(filters: SearchFilters, res: Response) {
   // The client closing the stream cancels the search. Listen before the first
@@ -28,7 +50,7 @@ export async function runSearch(filters: SearchFilters, res: Response) {
   initSse(res);
 
   // No source URL: the search runs on every site with an adapter
-  const search = await searchRepository.create(describeFilters(filters), "");
+  const search = await searchRepository.create(describeFilters(filters), "", JSON.stringify(filters));
   const startedAt = Date.now();
 
   try {
@@ -45,6 +67,8 @@ export async function runSearch(filters: SearchFilters, res: Response) {
       emit: (event) => sendSseEvent(res, event),
     });
 
+    // Saved before the status, so a failed search keeps its per-site results too
+    await saveSiteResults(search.id, outcomes);
     const durationMs = Date.now() - startedAt;
     // A disconnect after the last site finished leaves a complete search: not cancelled
     if (outcomes.some((outcome) => outcome.reason === CANCELLED_REASON)) {
