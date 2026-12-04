@@ -1,7 +1,5 @@
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "@fontsource-variable/geist";
-@import "@fontsource-variable/geist-mono";
 
 /* El tema oscuro sigue al sistema, no a una clase .dark */
 @custom-variant dark (@media (prefers-color-scheme: dark));
