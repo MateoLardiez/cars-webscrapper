@@ -9,14 +9,20 @@ export function isCancelledSearch(search: { status: string; failureReason: strin
 }
 
 // The detail of a search shows its failure reason only when nothing else on the page does:
-// a cancelled search says so in its badge, and a failed site explains itself in the site list
+// a cancelled search says so in its badge, and the site list may already show the same text
 export function showsFailureReason(search: {
   status: string;
   failureReason: string | null;
-  sites: Pick<SiteStatus, "status">[];
+  sites: Pick<SiteStatus, "site" | "status" | "reason">[];
 }): boolean {
   if (search.failureReason === null || isCancelledSearch(search)) return false;
-  return !search.sites.some((site) => site.status === "failed");
+  // Same text the backend builds from the failed sites. Anything else is a different error,
+  // and if that format ever changes the line is shown again rather than lost
+  const fromSites = search.sites
+    .filter((site) => site.status === "failed")
+    .map((site) => `${site.site}: ${site.reason}`)
+    .join("; ");
+  return search.failureReason !== fromSites;
 }
 
 // A site cut by the user is "failed" in the data, but it is not an error to show

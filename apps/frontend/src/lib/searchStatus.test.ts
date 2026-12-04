@@ -14,8 +14,20 @@ describe("showsFailureReason", () => {
     expect(showsFailureReason({ status: "failed", failureReason: "Database error", sites: [done] })).toBe(true);
   });
 
+  it("shows a reason that is not the one of the failed sites", () => {
+    expect(showsFailureReason({ status: "failed", failureReason: "Database error", sites: [done, failed] })).toBe(true);
+  });
+
   it("does not repeat a failure the site list already shows", () => {
     expect(showsFailureReason({ status: "done", failureReason: "carone: timeout", sites: [done, failed] })).toBe(false);
+  });
+
+  it("does not repeat the failures of several sites", () => {
+    const other: SiteStatus = { ...failed, site: "avec", reason: "HTTP 500" };
+
+    expect(
+      showsFailureReason({ status: "failed", failureReason: "carone: timeout; avec: HTTP 500", sites: [failed, other] })
+    ).toBe(false);
   });
 
   it("shows nothing without a reason or for a cancelled search", () => {
