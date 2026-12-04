@@ -55,6 +55,38 @@ afterAll(async () => {
   rmSync(testDir, { recursive: true, force: true });
 });
 
+describe("searchRepository filters and site results", () => {
+  it("returns the stored filters and one row per site with the detail", async () => {
+    const search = await searchRepository.create("with filters", "", '{"brand":"Ford"}');
+    await searchRepository.saveSiteResults(search.id, [
+      { site: "alpha", status: "done", carsFound: 2, unreadable: 1, reason: null, truncated: true },
+      { site: "beta", status: "failed", carsFound: 0, unreadable: 0, reason: "boom" },
+    ]);
+
+    const detail = await searchRepository.findById(search.id);
+
+    expect(detail?.filters).toBe('{"brand":"Ford"}');
+    expect(detail?.sites).toMatchObject([
+      { site: "alpha", status: "done", carsFound: 2, unreadable: 1, reason: null, truncated: true },
+      { site: "beta", status: "failed", carsFound: 0, unreadable: 0, reason: "boom", truncated: false },
+    ]);
+  });
+
+  it("loads a search saved without filters or site results", async () => {
+    const search = await searchRepository.create("old", "");
+
+    expect(await searchRepository.findById(search.id)).toMatchObject({ filters: null, sites: [] });
+  });
+
+  it("leaves the filters out of the list", async () => {
+    await searchRepository.create("with filters", "", "{}");
+
+    const [listed] = await searchRepository.findAll();
+
+    expect(listed).not.toHaveProperty("filters");
+  });
+});
+
 describe("searchRepository.markInterrupted", () => {
   it("fails every running search and keeps its saved cars", async () => {
     const first = await searchRepository.create("first", "");

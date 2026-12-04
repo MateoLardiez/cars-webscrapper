@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
     markDone: vi.fn(),
     markFailed: vi.fn(),
     markCancelled: vi.fn(),
+    saveSiteResults: vi.fn(),
   },
   createCar: vi.fn(),
   extractor: {} as Extractor,
@@ -106,6 +107,45 @@ describe("runSearch", () => {
 
     expect(list).not.toHaveBeenCalled();
     expect(mocks.searches.markCancelled).toHaveBeenCalledTimes(1);
+  });
+
+  it("stores the filters when the search is created", async () => {
+    await run(new FakeResponse());
+
+    expect(mocks.searches.create).toHaveBeenCalledWith(expect.any(String), "", JSON.stringify(filters));
+  });
+
+  it("stores the result of each site", async () => {
+    await run(new FakeResponse());
+
+    expect(mocks.searches.saveSiteResults).toHaveBeenCalledWith(7, [
+      { site: "alpha", status: "done", carsFound: 0, unreadable: 0, reason: null },
+    ]);
+  });
+
+  it("stores the result of each site when the search fails", async () => {
+    mocks.extractor.list = async () => {
+      throw new Error("boom");
+    };
+
+    await run(new FakeResponse());
+
+    expect(mocks.searches.markFailed).toHaveBeenCalledTimes(1);
+    expect(mocks.searches.saveSiteResults).toHaveBeenCalledWith(7, [
+      expect.objectContaining({ site: "alpha", status: "failed", reason: expect.stringContaining("boom") }),
+    ]);
+  });
+
+  it("keeps the outcome of the search when the site results cannot be saved", async () => {
+    mocks.searches.saveSiteResults.mockRejectedValue(new Error("database is locked"));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await run(new FakeResponse());
+
+    expect(mocks.searches.markDone).toHaveBeenCalledTimes(1);
+    expect(mocks.searches.markFailed).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalled();
+    log.mockRestore();
   });
 
   it("stores a search that runs to the end as done", async () => {
