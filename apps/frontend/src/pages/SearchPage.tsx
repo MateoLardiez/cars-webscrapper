@@ -17,13 +17,13 @@ export default function SearchPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Nueva búsqueda</h1>
           <p className="mt-2 max-w-xl text-sm text-muted-foreground">
-            Define qué auto quieres. La búsqueda corre en todos los sitios disponibles, normaliza precios y
+            Definí qué auto querés. La búsqueda corre en todos los sitios disponibles, normaliza precios y
             kilometraje, y guarda las coincidencias en tiempo real.
           </p>
         </div>
         {catalogError && (
           <p role="alert" className="text-sm text-destructive">
-            {catalogError}. Puedes buscar sin marca ni modelo.
+            {catalogError}. Podés buscar sin marca ni modelo.
           </p>
         )}
         <SearchForm catalog={catalog} running={running} onSubmit={run} onCancel={cancel} />

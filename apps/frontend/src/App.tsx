@@ -27,7 +27,7 @@ export default function App() {
         </Routes>
       </main>
       <footer className="border-t py-6 text-center text-xs text-muted-foreground">
-        Impulsado por Claude Agent SDK y Playwright MCP
+        Busca autos usados en concesionarias online
       </footer>
     </div>
   );

@@ -82,7 +82,7 @@ export default function SearchForm({ catalog, running, onSubmit, onCancel }: Pro
             value={form.model}
             options={models.map((m) => m.name)}
             disabled={running || form.brand === ""}
-            anyLabel={form.brand === "" ? "Elige una marca primero" : "Cualquiera"}
+            anyLabel={form.brand === "" ? "Elegí una marca primero" : "Cualquiera"}
             searchPlaceholder="Buscar modelo…"
             emptyText="No hay modelos con ese nombre."
             onChange={(model) => set("model", model)}

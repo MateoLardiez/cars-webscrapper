@@ -1,7 +1,6 @@
 import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, SearchX } from "lucide-react";
 import { useSearchDetail } from "../hooks/useSearchDetail.js";
-import { formatCost, formatTokens, sourceLabel, totalTokens } from "@/lib/format";
 import { isCancelledSearch } from "@/lib/searchStatus";
 import ResultsTable from "../components/ResultsTable.js";
 import StatusBadge from "../components/StatusBadge.js";
@@ -54,37 +53,12 @@ export default function HistoryDetailPage() {
         <h1 className="mt-1 max-w-3xl text-xl font-semibold leading-snug tracking-tight">
           {data.query}
         </h1>
-        <dl className="mt-6 grid grid-cols-2 gap-x-8 gap-y-4 sm:grid-cols-4">
+        <dl className="mt-6 grid grid-cols-2 gap-x-8 gap-y-4 sm:grid-cols-3">
           <Meta label="Cuándo">{new Date(data.createdAt).toLocaleString("es-AR")}</Meta>
-          <Meta label="Fuente">{sourceLabel(data.sourceUrl)}</Meta>
           <Meta label="Estado">
             <StatusBadge search={data} />
           </Meta>
           <Meta label="Autos">{data.carsFound}</Meta>
-          <Meta label="Costo">{data.costUsd === null ? "Sin datos" : formatCost(data.costUsd)}</Meta>
-          <Meta label="Tokens">
-            {data.inputTokens === null ||
-            data.outputTokens === null ||
-            data.cacheReadTokens === null ||
-            data.cacheCreationTokens === null ? (
-              "Sin datos"
-            ) : (
-              <>
-                {formatTokens(
-                  totalTokens({
-                    inputTokens: data.inputTokens,
-                    outputTokens: data.outputTokens,
-                    cacheReadTokens: data.cacheReadTokens,
-                    cacheCreationTokens: data.cacheCreationTokens,
-                  })
-                )}
-                <span className="block text-xs text-muted-foreground">
-                  entrada {formatTokens(data.inputTokens)} · salida {formatTokens(data.outputTokens)} ·
-                  caché {formatTokens(data.cacheReadTokens + data.cacheCreationTokens)}
-                </span>
-              </>
-            )}
-          </Meta>
         </dl>
       </section>
 

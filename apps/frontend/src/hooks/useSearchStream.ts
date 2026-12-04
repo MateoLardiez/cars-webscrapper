@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef } from "react";
-import type { Car, SearchFilters, SiteStatus, SseEvent, UsageSummary } from "@cars-webscrapper/shared";
+import type { Car, SearchFilters, SiteStatus, SseEvent } from "@cars-webscrapper/shared";
 import { streamSearch } from "../lib/api.js";
 import { cancelSites } from "../lib/searchStatus.js";
 
@@ -11,11 +11,7 @@ export function useSearchStream() {
   const controllerRef = useRef<AbortController | null>(null);
   const [events, setEvents] = useState<SseEvent[]>([]);
   const [cars, setCars] = useState<Car[]>([]);
-  const [summary, setSummary] = useState<{
-    carsFound: number;
-    durationMs: number;
-    usage: UsageSummary | null;
-  } | null>(null);
+  const [summary, setSummary] = useState<{ carsFound: number; durationMs: number } | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   // Last status of each site, in the order the sites first reported
   const [sites, setSites] = useState<SiteStatus[]>([]);
@@ -48,7 +44,6 @@ export function useSearchStream() {
           setSummary({
             carsFound: event.carsFound,
             durationMs: event.durationMs,
-            usage: event.usage,
           });
           setStatus("done");
         }
