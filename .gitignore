@@ -7,6 +7,9 @@ apps/backend/.env
 apps/backend/data
 apps/backend/.playwright-mcp
 
+# Frontend
+apps/frontend/dist/
+
 
 # AI
 .playwright-mcp
