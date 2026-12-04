@@ -1,12 +1,10 @@
 import { Ban, CircleAlert, CircleCheck, LoaderCircle } from "lucide-react";
-import type { UsageSummary } from "@cars-webscrapper/shared";
-import { formatUsage } from "@/lib/format";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { cn } from "@/lib/utils";
 
 interface Props {
   status: "idle" | "running" | "done" | "failed" | "cancelled";
-  summary: { carsFound: number; durationMs: number; usage: UsageSummary | null } | null;
+  summary: { carsFound: number; durationMs: number } | null;
   failure: string | null;
 }
 
@@ -23,14 +21,7 @@ export default function StatusBanner({ status, summary, failure }: Props) {
     },
     done: {
       title: "Completado",
-      detail: summary
-        ? [
-            `${summary.carsFound} autos · ${(summary.durationMs / 1000).toFixed(1)} s`,
-            formatUsage(summary.usage),
-          ]
-            .filter(Boolean)
-            .join(" · ")
-        : "",
+      detail: summary ? `${summary.carsFound} autos · ${(summary.durationMs / 1000).toFixed(1)} s` : "",
       Icon: CircleCheck,
       tone: "text-success",
       spin: false,
