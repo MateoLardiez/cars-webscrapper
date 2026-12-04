@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { SearchFilters } from "@cars-webscrapper/shared";
 import { canonicalBrand, canonicalModel } from "./catalog.js";
+import { canonicalColor } from "./colors.js";
 
 const amount = z.number().nonnegative().nullable().default(null);
 const colors = z.array(z.string().trim().min(1)).default([]);
@@ -34,7 +35,19 @@ function yearRangeError(min: number | null, max: number | null): string | null {
   return outOfRange(min) || outOfRange(max) ? `Año: debe estar entre ${MIN_YEAR} y ${maxYear}` : null;
 }
 
-// Validates the body of POST /searches and turns brand and model into catalog names
+// Maps each color to its palette name ("plateado" becomes "plata"). A color outside the palette
+// would match no listing, so it is an error instead of a filter that silently does nothing.
+function paletteColors(names: string[]): { ok: true; colors: string[] } | { ok: false; error: string } {
+  const colors: string[] = [];
+  for (const name of names) {
+    const color = canonicalColor(name);
+    if (color === null) return { ok: false, error: `Unknown color: ${name}` };
+    colors.push(color);
+  }
+  return { ok: true, colors };
+}
+
+// Validates the body of POST /searches and turns brand, model and colors into catalog names
 export function parseSearchRequest(body: unknown): SearchRequestResult {
   const parsed = RequestSchema.safeParse(body);
   if (!parsed.success) {
@@ -49,6 +62,13 @@ export function parseSearchRequest(body: unknown): SearchRequestResult {
     yearRangeError(filters.minYear, filters.maxYear) ??
     rangeError("Año", filters.minYear, filters.maxYear);
   if (error !== null) return { ok: false, error };
+
+  const include = paletteColors(filters.includeColors);
+  if (!include.ok) return include;
+  const exclude = paletteColors(filters.excludeColors);
+  if (!exclude.ok) return exclude;
+  filters.includeColors = include.colors;
+  filters.excludeColors = exclude.colors;
 
   if (filters.model !== null && filters.brand === null) {
     return { ok: false, error: "A model needs a brand" };
