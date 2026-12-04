@@ -35,9 +35,34 @@ export function isPartialSite(site: Pick<SiteStatus, "status" | "truncated">): b
   return site.status === "done" && site.truncated === true;
 }
 
-export function describeDoneSite(site: Pick<SiteStatus, "status" | "carsFound" | "truncated">): string {
-  const count = `${site.carsFound} autos`;
+function couldNotBeRead(count: number): string {
+  return count === 1 ? "no se pudo leer" : "no se pudieron leer";
+}
+
+export function describeDoneSite(
+  site: Pick<SiteStatus, "status" | "carsFound" | "unreadable" | "truncated">
+): string {
+  const found = `${site.carsFound} autos`;
+  const count = site.unreadable > 0 ? `${found}, ${site.unreadable} ${couldNotBeRead(site.unreadable)}` : found;
   return isPartialSite(site) ? `${count} · resultados parciales` : count;
+}
+
+// What a failed or cancelled site left behind, to append after its reason. Empty if nothing.
+export function describeFailureDetail(
+  site: Pick<SiteStatus, "status" | "reason" | "carsFound" | "unreadable">
+): string {
+  const cancelled = isCancelledSite(site);
+  // A cancelled site only needs the detail when some car could not be read
+  if (site.unreadable === 0) {
+    return cancelled || site.carsFound === 0 ? "" : ` (${site.carsFound} autos guardados antes del error)`;
+  }
+  // With no saved cars the unreadable count stands alone, so it has to name what it counts
+  if (site.carsFound === 0) {
+    const noun = site.unreadable === 1 ? "auto" : "autos";
+    return ` (${site.unreadable} ${noun} ${couldNotBeRead(site.unreadable)})`;
+  }
+  const saved = cancelled ? `${site.carsFound} autos` : `${site.carsFound} autos guardados antes del error`;
+  return ` (${saved}, ${site.unreadable} ${couldNotBeRead(site.unreadable)})`;
 }
 
 // A site still searching or waiting when the user cancels would stay that way forever,

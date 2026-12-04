@@ -1,7 +1,7 @@
 import { Ban, CircleAlert, CircleCheck, CircleDashed, LoaderCircle, TriangleAlert } from "lucide-react";
 import type { SiteStatus } from "@cars-webscrapper/shared";
 import { cn } from "@/lib/utils";
-import { describeDoneSite, isCancelledSite, isPartialSite } from "@/lib/searchStatus";
+import { describeDoneSite, describeFailureDetail, isCancelledSite, isPartialSite } from "@/lib/searchStatus";
 
 // One row per site: whether it is still running, how many cars it gave, why it failed
 export default function SiteStatuses({ sites }: { sites: SiteStatus[] }) {
@@ -24,10 +24,9 @@ export default function SiteStatuses({ sites }: { sites: SiteStatus[] }) {
 function describe(site: SiteStatus): string {
   if (site.status === "pending") return "En espera";
   if (site.status === "running") return "Buscando…";
-  if (isCancelledSite(site)) return "Cancelada";
+  if (isCancelledSite(site)) return `Cancelada${describeFailureDetail(site)}`;
   if (site.status === "failed") {
-    const saved = site.carsFound > 0 ? ` (${site.carsFound} autos guardados antes del error)` : "";
-    return `Falló: ${site.reason ?? "error desconocido"}${saved}`;
+    return `Falló: ${site.reason ?? "error desconocido"}${describeFailureDetail(site)}`;
   }
   return describeDoneSite(site);
 }

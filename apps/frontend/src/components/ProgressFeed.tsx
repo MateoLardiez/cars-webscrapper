@@ -5,7 +5,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
-import { describeDoneSite, isPartialSite } from "@/lib/searchStatus";
+import { describeDoneSite, describeFailureDetail, isPartialSite } from "@/lib/searchStatus";
 
 export default function ProgressFeed({ events }: { events: SseEvent[] }) {
   const [showThoughts, setShowThoughts] = useState(false);
@@ -90,7 +90,8 @@ function getText(e: SseEvent): string {
       if (e.status === "pending") return `${e.site} · en espera`;
       if (e.status === "running") return `${e.site} · buscando`;
       if (e.status === "done") return `${e.site} · ${describeDoneSite(e)}`;
-      return `${e.site} · falló: ${e.reason ?? "error desconocido"}`;
+      // The feed only mentions the saved cars next to unreadable ones
+      return `${e.site} · falló: ${e.reason ?? "error desconocido"}${e.unreadable > 0 ? describeFailureDetail(e) : ""}`;
     case "extraction_failed":
       return e.reason;
     case "done":
