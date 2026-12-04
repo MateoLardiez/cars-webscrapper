@@ -171,19 +171,40 @@ class FakeSend:
 OK = (200, b'{"data": []}')
 
 
-def test_get_waits_the_crawl_delay_before_each_request():
-    waits: list[float] = []
-    assert asofix._get(f"{API}/x", send=FakeSend(OK), sleep=waits.append) == '{"data": []}'
-    assert waits == [asofix.CRAWL_DELAY_SECONDS]
+class FakeTime:
+    """A clock that only moves when something sleeps."""
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+        self.waits: list[float] = []
+
+    def clock(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.waits.append(seconds)
+        self.now += seconds
+
+
+def get(send: FakeSend, time: FakeTime) -> str:
+    return asofix._get(f"{API}/x", send=send, sleep=time.sleep, clock=time.clock)
+
+
+def test_get_waits_the_crawl_delay_between_requests():
+    time = FakeTime()
+    assert get(FakeSend(OK), time) == '{"data": []}'
+    get(FakeSend(OK), time)
+    assert time.waits == [asofix.CRAWL_DELAY_SECONDS, asofix.CRAWL_DELAY_SECONDS]
 
 
 @pytest.mark.parametrize("first", [(503, b""), (429, b""), ConnectionError("reset")])
 def test_a_transient_failure_is_retried_once(first):
     send = FakeSend(first, OK)
-    waits: list[float] = []
-    assert asofix._get(f"{API}/x", send=send, sleep=waits.append) == '{"data": []}'
+    time = FakeTime()
+    assert get(send, time) == '{"data": []}'
     assert send.calls == 2
-    assert waits == [asofix.CRAWL_DELAY_SECONDS, asofix.RETRY_DELAY_SECONDS]
+    # The retry delay already covers the crawl delay: its turn adds no wait
+    assert time.waits == [asofix.CRAWL_DELAY_SECONDS, asofix.RETRY_DELAY_SECONDS, 0.0]
 
 
 def test_a_second_failure_raises():
