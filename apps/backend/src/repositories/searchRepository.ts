@@ -63,4 +63,22 @@ export const searchRepository = {
       data: { status: "timeout", durationMs },
     });
   },
+
+  // Fails every search still marked as running and returns how many there were.
+  // `carsFound` is only written when a search closes, so it is counted here too
+  async markInterrupted(reason: string) {
+    const running = await db.search.findMany({
+      where: { status: "running" },
+      select: { id: true, _count: { select: { cars: true } } },
+    });
+    await db.$transaction(
+      running.map(({ id, _count }) =>
+        db.search.update({
+          where: { id },
+          data: { status: "failed", failureReason: reason, carsFound: _count.cars },
+        })
+      )
+    );
+    return running.length;
+  },
 };
