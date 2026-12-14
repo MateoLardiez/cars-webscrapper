@@ -5,9 +5,9 @@ with its attributes (year, brand, model, km, transmission, colour), but the
 price fields are 0. The real price is printed in `short_description`, in pesos
 ("$ 13.900.000") or dollars ("US$ 36.500"), so the price comes from that text.
 
-`fetch` turns a results URL (/usados/) into the GET of the whole stock and a car
-URL (/producto/<slug>/) into the GET of that one product by slug. The stock fits
-in one answer (WooCommerce allows 100 per page), so there is no next page.
+`fetch` turns a results URL (/usados/) into the GETs that read the whole stock,
+page by page (WooCommerce allows 100 products per page), and a product URL
+(/producto/<slug>/) into the GET of that one product by slug.
 """
 
 import json
@@ -197,5 +197,5 @@ def parse_listing_details(text: str, url: str) -> dict[str, Any]:
 
 
 def next_page_url(text: str, current_url: str) -> None:
-    """The whole stock is in one answer: there is no next page."""
+    """fetch reads the whole stock, so there is no next page to follow."""
     return None

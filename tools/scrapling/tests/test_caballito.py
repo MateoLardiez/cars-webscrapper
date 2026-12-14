@@ -157,7 +157,7 @@ def test_an_answer_that_is_not_a_products_list_is_not_gone():
     assert "gone" not in result["results"][0]
 
 
-def test_the_whole_stock_is_one_page():
+def test_there_is_no_next_page_to_follow():
     assert caballito.next_page_url(LIST_TEXT, caballito.START_URL) is None
 
 
