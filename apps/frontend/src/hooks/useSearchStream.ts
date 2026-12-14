@@ -8,6 +8,8 @@ type Status = "idle" | "running" | "done" | "failed" | "cancelled";
 
 export function useSearchStream() {
   const [status, setStatus] = useState<Status>("idle");
+  // Filters of the latest search, to refill the form when the user comes back to it
+  const [filters, setFilters] = useState<SearchFilters | null>(null);
   // Controller of the latest search: cancel() aborts it
   const controllerRef = useRef<AbortController | null>(null);
   const [events, setEvents] = useState<FeedEvent[]>([]);
@@ -21,6 +23,7 @@ export function useSearchStream() {
     const controller = new AbortController();
     controllerRef.current = controller;
     setStatus("running");
+    setFilters(filters);
     setEvents([]);
     setCars([]);
     setSummary(null);
@@ -80,5 +83,5 @@ export function useSearchStream() {
     controllerRef.current?.abort();
   }, []);
 
-  return { status, events, cars, summary, failure, sites, run, cancel };
+  return { status, filters, events, cars, summary, failure, sites, run, cancel };
 }
