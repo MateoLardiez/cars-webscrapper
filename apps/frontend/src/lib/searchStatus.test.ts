@@ -4,6 +4,7 @@ import {
   cancelSites,
   describeDoneSite,
   describeFailureDetail,
+  failUnfinishedSites,
   isCancelledSearch,
   isCancelledSite,
   isPartialSite,
@@ -167,5 +168,17 @@ describe("cancelSites", () => {
     const finished: SiteStatus = { site: "kavak", status: "done", carsFound: 5, unreadable: 1, reason: null };
 
     expect(cancelSites([finished])).toEqual([finished]);
+  });
+});
+
+describe("failUnfinishedSites", () => {
+  it("fails the unfinished sites with the given reason and keeps the rest", () => {
+    const finished: SiteStatus = { site: "kavak", status: "done", carsFound: 5, unreadable: 0, reason: null };
+    const running: SiteStatus = { site: "carone", status: "running", carsFound: 1, unreadable: 0, reason: null };
+
+    expect(failUnfinishedSites([finished, running], "connection lost")).toEqual([
+      finished,
+      { ...running, status: "failed", reason: "connection lost" },
+    ]);
   });
 });

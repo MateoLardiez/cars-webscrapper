@@ -61,12 +61,14 @@ export function describeFailureDetail(
   return ` (${saved}, ${site.unreadable} ${couldNotBeRead(site.unreadable)})`;
 }
 
-// A site still searching or waiting when the user cancels would stay that way forever,
-// so it is marked as cancelled. Sites already finished keep their result.
-export function cancelSites(sites: SiteStatus[]): SiteStatus[] {
+// A site still searching or waiting when the stream stops would stay that way forever,
+// so it is marked as failed. Sites already finished keep their result.
+export function failUnfinishedSites(sites: SiteStatus[], reason: string): SiteStatus[] {
   return sites.map((site): SiteStatus =>
-    site.status === "running" || site.status === "pending"
-      ? { ...site, status: "failed", reason: CANCELLED_REASON }
-      : site
+    site.status === "running" || site.status === "pending" ? { ...site, status: "failed", reason } : site
   );
+}
+
+export function cancelSites(sites: SiteStatus[]): SiteStatus[] {
+  return failUnfinishedSites(sites, CANCELLED_REASON);
 }
