@@ -4,20 +4,28 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
+import { isAtBottom, type Feed } from "@/lib/activityFeed";
 import { cn } from "@/lib/utils";
 import { describeDoneSite, describeFailureDetail, isPartialSite } from "@/lib/searchStatus";
 
-export default function ProgressFeed({ events }: { events: FeedEvent[] }) {
+export default function ProgressFeed({ feed }: { feed: Feed }) {
   const [showThoughts, setShowThoughts] = useState(false);
   const scrollRef = useRef<HTMLUListElement>(null);
+  // Whether to follow new events: false while the user is reading older ones
+  const followRef = useRef(true);
 
-  const visible = events.filter((e) =>
-    showThoughts ? true : e.type !== "agent_thinking"
+  const visible = feed.entries.filter(({ event }) =>
+    showThoughts ? true : event.type !== "agent_thinking"
   );
 
+  // Depends on the entries, not on their number: it stops growing once the feed is full
   useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
-  }, [visible.length]);
+    const list = scrollRef.current;
+    if (!list) return;
+    // An emptied feed is a new search: follow it from the start
+    if (feed.entries.length === 0) followRef.current = true;
+    if (followRef.current) list.scrollTop = list.scrollHeight;
+  }, [feed.entries, showThoughts]);
 
   return (
     <div className="overflow-hidden rounded-lg border bg-card">
@@ -35,15 +43,25 @@ export default function ProgressFeed({ events }: { events: FeedEvent[] }) {
         </div>
       </div>
       <Separator />
+      {feed.hidden > 0 && (
+        <p className="px-3 pt-3 font-mono text-xs text-muted-foreground">
+          {feed.hidden === 1 ? "1 evento anterior oculto" : `${feed.hidden} eventos anteriores ocultos`}
+        </p>
+      )}
       <ul
         ref={scrollRef}
+        onScroll={(e) => {
+          followRef.current = isAtBottom(e.currentTarget);
+        }}
         className="max-h-[480px] space-y-2.5 overflow-y-auto p-3 font-mono text-xs leading-relaxed"
       >
         {visible.length === 0 && (
           <li className="text-muted-foreground">Sin actividad todavía.</li>
         )}
-        {visible.map((e, i) => (
-          <li key={i} className="animate-slide-in flex items-start gap-2">
+        {visible.map(({ id, event: e }) => (
+          // No entry animation: a transform on the rows stops the browser from keeping the
+          // reader's position when older rows are dropped
+          <li key={id} className="flex items-start gap-2">
             <Tag type={e.type} />
             <span
               className={cn(

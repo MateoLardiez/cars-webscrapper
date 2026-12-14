@@ -1,5 +1,6 @@
 import { useState, useCallback, useRef } from "react";
-import type { Car, FeedEvent, SearchFilters, SiteStatus } from "@cars-webscrapper/shared";
+import type { Car, SearchFilters, SiteStatus } from "@cars-webscrapper/shared";
+import { EMPTY_FEED, MAX_FEED_EVENTS, appendCapped, type Feed } from "../lib/activityFeed.js";
 import { getSearch, streamSearch } from "../lib/api.js";
 import { CONNECTION_LOST_REASON, followSearch } from "../lib/followSearch.js";
 import { cancelSites, failUnfinishedSites } from "../lib/searchStatus.js";
@@ -12,7 +13,7 @@ export function useSearchStream() {
   const [filters, setFilters] = useState<SearchFilters | null>(null);
   // Controller of the latest search: cancel() aborts it
   const controllerRef = useRef<AbortController | null>(null);
-  const [events, setEvents] = useState<FeedEvent[]>([]);
+  const [feed, setFeed] = useState<Feed>(EMPTY_FEED);
   const [cars, setCars] = useState<Car[]>([]);
   const [summary, setSummary] = useState<{ carsFound: number; durationMs: number } | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -24,7 +25,7 @@ export function useSearchStream() {
     controllerRef.current = controller;
     setStatus("running");
     setFilters(filters);
-    setEvents([]);
+    setFeed(EMPTY_FEED);
     setCars([]);
     setSummary(null);
     setFailure(null);
@@ -40,7 +41,7 @@ export function useSearchStream() {
         setStatus("cancelled");
       },
       onEvent: (event) => {
-        setEvents((prev) => [...prev, event]);
+        setFeed((prev) => appendCapped(prev, event, MAX_FEED_EVENTS));
         if (event.type === "site_status") {
           const { type: _type, ...status } = event;
           setSites((prev) =>
@@ -83,5 +84,5 @@ export function useSearchStream() {
     controllerRef.current?.abort();
   }, []);
 
-  return { status, filters, events, cars, summary, failure, sites, run, cancel };
+  return { status, filters, feed, cars, summary, failure, sites, run, cancel };
 }
