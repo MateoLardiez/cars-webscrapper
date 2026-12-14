@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import type { Response } from "express";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { CANCELLED_REASON, type SearchFilters } from "@cars-webscrapper/shared";
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
+import { CANCELLED_REASON, type SearchFilters, type SseEvent } from "@cars-webscrapper/shared";
 import type { Extractor } from "../src/services/search/extractorClient.js";
 import { runSearch } from "../src/services/searchService.js";
 
@@ -44,7 +44,7 @@ class FakeResponse extends EventEmitter {
   writableEnded = false;
   setHeader() {}
   flushHeaders() {}
-  write() {
+  write(_chunk: string) {
     return true;
   }
   end() {
@@ -174,5 +174,76 @@ describe("runSearch", () => {
 
     expect(mocks.searches.markDone).toHaveBeenCalledTimes(1);
     expect(mocks.searches.markCancelled).not.toHaveBeenCalled();
+  });
+
+  describe("when the database fails", () => {
+    const locked = new Error("database is locked");
+
+    beforeEach(() => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    const sentEvents = (write: MockInstance<FakeResponse["write"]>) =>
+      write.mock.calls.map(([chunk]) => JSON.parse(String(chunk).replace("data: ", "")) as SseEvent);
+
+    it("tells the client and ends the response when the search cannot be created", async () => {
+      mocks.searches.create.mockRejectedValue(locked);
+      const res = new FakeResponse();
+      const write = vi.spyOn(res, "write");
+      const list = vi.spyOn(mocks.extractor, "list");
+
+      await run(res);
+
+      expect(sentEvents(write)).toEqual([{ type: "extraction_failed", reason: expect.any(String) }]);
+      expect(res.writableEnded).toBe(true);
+      expect(list).not.toHaveBeenCalled();
+      expect(console.error).toHaveBeenCalledWith(expect.any(String), locked);
+    });
+
+    it("still sends the failure and ends the response when it cannot be stored as failed", async () => {
+      mocks.extractor.sites = async () => {
+        throw new Error("boom");
+      };
+      mocks.searches.markFailed.mockRejectedValue(locked);
+      const res = new FakeResponse();
+      const write = vi.spyOn(res, "write");
+
+      await run(res);
+
+      expect(sentEvents(write).at(-1)).toEqual({ type: "extraction_failed", reason: "boom" });
+      expect(res.writableEnded).toBe(true);
+      expect(console.error).toHaveBeenCalledWith(expect.any(String), locked);
+    });
+
+    it("ends the response when neither markDone nor markFailed can be written", async () => {
+      mocks.searches.markDone.mockRejectedValue(locked);
+      mocks.searches.markFailed.mockRejectedValue(locked);
+      const res = new FakeResponse();
+      const write = vi.spyOn(res, "write");
+
+      await run(res);
+
+      expect(sentEvents(write).at(-1)).toEqual({ type: "extraction_failed", reason: locked.message });
+      expect(res.writableEnded).toBe(true);
+    });
+
+    it("ends the response when a cancelled search cannot be stored", async () => {
+      const res = new FakeResponse();
+      const end = vi.spyOn(res, "end");
+      mocks.extractor.sites = async () => {
+        res.emit("close");
+        throw new Error("The operation was aborted");
+      };
+      mocks.searches.markCancelled.mockRejectedValue(locked);
+
+      await run(res);
+
+      expect(end).toHaveBeenCalled();
+      expect(console.error).toHaveBeenCalledWith(expect.any(String), locked);
+    });
   });
 });
