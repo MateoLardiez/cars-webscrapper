@@ -992,6 +992,16 @@
       ]
     },
     {
+      "name": "Lexus",
+      "aliases": [],
+      "models": [
+        {
+          "name": "RX",
+          "aliases": []
+        }
+      ]
+    },
+    {
       "name": "Mercedes-Benz",
       "aliases": [
         "Mercedes Benz"

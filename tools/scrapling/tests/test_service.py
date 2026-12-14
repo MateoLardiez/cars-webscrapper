@@ -285,6 +285,7 @@ def test_sites_lists_every_adapter_with_its_start_url():
             {"id": "autocity", "start_url": "https://autocity.com.ar/catalogo/usados/", "currency": "ARS"},
             {"id": "autonorte", "start_url": "https://autonortepilar.com.ar/vehiculos", "currency": "ARS"},
             {"id": "tutecars", "start_url": "https://tutecars.com.ar/buscar", "currency": "ARS"},
+            {"id": "kansai", "start_url": "https://www.kansai.com.ar/usados", "currency": "ARS"},
         ]
     }
 
