@@ -291,6 +291,7 @@ def test_sites_lists_every_adapter_with_its_start_url():
             {"id": "giroautomotor", "start_url": "https://www.giroautomotor.com/sitemap.xml", "currency": "ARS"},
             {"id": "sanblas", "start_url": "https://www.sanblasauto.com.ar/usados.html", "currency": "ARS"},
             {"id": "caballito", "start_url": "https://www.caballitoautomotores.com/usados/", "currency": "ARS"},
+            {"id": "autopremium", "start_url": "https://autopremium.com.ar/vehiculos.php", "currency": "USD"},
         ]
     }
 
