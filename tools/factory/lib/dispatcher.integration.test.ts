@@ -1,0 +1,430 @@
+/**
+ * Runs the real dispatcher.ts against a temporary repo and HOME, a fake Kaneo over HTTP and fake
+ * `gh`, `claude`, `npx` (crysk) and `notify-send` on the PATH. Nothing outside the temp folder changes.
+ */
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+const DISPATCHER = fileURLToPath(new URL("../dispatcher.ts", import.meta.url));
+const AGENT_PROMPT = fileURLToPath(new URL("../agent-prompt.md", import.meta.url));
+const TSX = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
+
+const TITLE = "Crawl delay";
+const BRANCH = "agent/CW-17-crawl-delay";
+const PR_URL = "https://github.com/owner/repo/pull/36";
+
+// ---------- fake executables (CommonJS: the temp folder has no package.json) ----------
+
+const FAKE_GH = `#!/usr/bin/env node
+const fs = require("fs");
+const args = process.argv.slice(2);
+const state = JSON.parse(fs.readFileSync(process.env.FAKE_STATE, "utf8"));
+const save = () => fs.writeFileSync(process.env.FAKE_STATE, JSON.stringify(state));
+const value = (flag) => args[args.indexOf(flag) + 1];
+if (state.ghFails) { console.error("could not resolve host: github.com"); process.exit(1); }
+const command = args[0] + " " + args[1];
+if (command === "pr list") {
+  const prs = state.prs.filter((pr) => pr.branch === value("--head"));
+  const wanted = value("--state") === "open" ? prs.filter((pr) => pr.state === "OPEN") : prs;
+  if (args.includes("--jq")) console.log(wanted[0] ? wanted[0].url : "");
+  else console.log(JSON.stringify(wanted.map((pr) => ({ url: pr.url, state: pr.state, closedAt: pr.closedAt }))));
+} else if (command === "pr view") {
+  const pr = state.prs.find((candidate) => candidate.url === args[2] || candidate.url.endsWith("/" + args[2]));
+  const fields = value("--json");
+  if (fields === "state") console.log(pr.state);
+  else if (fields === "mergeable") console.log("MERGEABLE");
+  else console.log(JSON.stringify({ url: pr.url, state: pr.state, closedAt: pr.closedAt }));
+} else if (command === "pr diff") {
+  console.log("tools/scrapling/pacing.py");
+} else if (command === "pr merge") {
+  state.prs[0].state = "MERGED";
+  save();
+}
+`;
+
+const FAKE_NPX = `#!/usr/bin/env node
+const state = JSON.parse(require("fs").readFileSync(process.env.FAKE_STATE, "utf8"));
+if (state.cryskHangs && process.argv.includes("--wait")) setTimeout(() => {}, 60000);
+else console.log(JSON.stringify(state.cryskFixed
+  ? { next_action: "done", unresolved_blocking: 0, findings: [] }
+  : { next_action: "fix", unresolved_blocking: 1, findings: [] }));
+`;
+
+// Like the real agent: moves its task to in-progress first. Then it either hangs (to be cut) or ends.
+const FAKE_CLAUDE = `#!/usr/bin/env node
+const fs = require("fs");
+const prompt = process.argv[process.argv.indexOf("-p") + 1];
+const taskId = /\\(id \`([^\`]+)\`\\)/.exec(prompt)[1];
+fs.appendFileSync(process.env.FAKE_PROMPTS, JSON.stringify(prompt) + "\\n");
+(async () => {
+  await fetch(process.env.KANEO_URL + "/api/task/status/" + taskId, { method: "PUT", body: JSON.stringify({ status: "in-progress" }) });
+  const state = JSON.parse(fs.readFileSync(process.env.FAKE_STATE, "utf8"));
+  if (state.agentHangs) return setTimeout(() => {}, 60000);
+  const pr = state.prs.find((candidate) => candidate.state === "OPEN");
+  if (pr) { state.cryskFixed = true; fs.writeFileSync(process.env.FAKE_STATE, JSON.stringify(state)); }
+  console.log(JSON.stringify({ is_error: false, num_turns: 1, result: "PR_URL: " + (pr ? pr.url : "none") }));
+})();
+`;
+
+// ---------- fake Kaneo ----------
+
+interface FakeTask {
+  id: string;
+  number: number;
+  title: string;
+  status: string;
+  labels: string[];
+}
+
+interface Kaneo {
+  tasks: FakeTask[];
+  links: Record<string, { url: string; resourceType: string }[]>;
+  /** Every write, e.g. "PUT /task/status/task-17 in-review". */
+  writes: string[];
+  comments: string[];
+}
+
+function fakeKaneo(kaneo: Kaneo): Server {
+  return createServer((request, response) => {
+    let raw = "";
+    request.on("data", (chunk: Buffer) => (raw += chunk.toString()));
+    request.on("end", () => {
+      const path = (request.url ?? "").replace(/^\/api/, "").split("?")[0]!;
+      const id = path.split("/").at(-1)!;
+      const body = raw ? (JSON.parse(raw) as Record<string, string>) : {};
+      const reply = (value: unknown): void => {
+        response.setHeader("Content-Type", "application/json");
+        response.end(JSON.stringify(value));
+      };
+
+      if (request.method !== "GET") {
+        kaneo.writes.push(`${request.method} ${path}${body.status ? ` ${body.status}` : ""}`);
+        if (path.startsWith("/task/status/")) kaneo.tasks.find((task) => task.id === id)!.status = body.status!;
+        if (path.startsWith("/comment/")) kaneo.comments.push(body.content!);
+        if (path.startsWith("/external-link/")) {
+          (kaneo.links[id] ??= []).push({ url: body.url!, resourceType: body.resourceType! });
+        }
+        if (request.method === "DELETE") {
+          const labelId = path.split("/")[2]!;
+          for (const task of kaneo.tasks) task.labels = task.labels.filter((name) => `${task.id}-${name}` !== labelId);
+        }
+        return reply({});
+      }
+
+      if (path.startsWith("/task/tasks/")) {
+        const tasks = kaneo.tasks.map((task) => ({
+          ...task,
+          priority: "low",
+          labels: task.labels.map((name) => ({ id: `${task.id}-${name}`, name })),
+        }));
+        return reply({ data: { columns: [{ tasks }] }, pagination: { totalPages: 1, relatedTotalPages: 1 } });
+      }
+      if (path.startsWith("/task-relation/")) return reply([]);
+      if (path.startsWith("/external-link/")) return reply(kaneo.links[id] ?? []);
+      if (path.startsWith("/project/")) return reply({ workspaceId: "workspace" });
+      return reply(kaneo.tasks.find((task) => task.id === id) ?? {});
+    });
+  });
+}
+
+// ---------- harness ----------
+
+interface FakeState {
+  prs: { url: string; branch: string; state: string; closedAt?: string }[];
+  ghFails?: boolean;
+  agentHangs?: boolean;
+  cryskHangs?: boolean;
+  cryskFixed?: boolean;
+}
+
+let root: string;
+let repo: string;
+let kaneo: Kaneo;
+let server: Server;
+let kaneoUrl: string;
+let processes: ChildProcess[] = [];
+
+const runsDir = (): string => join(repo, "tools", "factory", "runs");
+const runFilePath = (): string => join(runsDir(), "CW-17.json");
+const stateFile = (): string => join(root, "state.json");
+const setState = (state: FakeState): void => writeFileSync(stateFile(), JSON.stringify(state));
+
+function prompts(): string[] {
+  const file = join(root, "prompts");
+  if (!existsSync(file)) return [];
+  return readFileSync(file, "utf8").trim().split("\n").map((line) => JSON.parse(line) as string);
+}
+
+function statusWrites(): string[] {
+  return kaneo.writes.filter((write) => write.startsWith("PUT /task/status/")).map((write) => write.split(" ").at(-1)!);
+}
+
+beforeEach(async () => {
+  root = mkdtempSync(join(tmpdir(), "factory-e2e-"));
+  repo = join(root, "repo");
+  mkdirSync(runsDir(), { recursive: true });
+  execFileSync("git", ["init", "--quiet", repo]);
+  copyFileSync(AGENT_PROMPT, join(repo, "tools", "factory", "agent-prompt.md"));
+
+  mkdirSync(join(root, "home", ".config", "factory"), { recursive: true });
+  writeFileSync(join(root, "home", ".config", "factory", "kaneo.env"), "KANEO_API_KEY=test\n");
+  writeFileSync(join(root, "home", ".config", "factory", "github.env"), "GH_TOKEN=test\n");
+
+  mkdirSync(join(root, "bin"));
+  const fakes = { gh: FAKE_GH, npx: FAKE_NPX, claude: FAKE_CLAUDE, "notify-send": "#!/usr/bin/env node\n" };
+  for (const [name, source] of Object.entries(fakes)) {
+    writeFileSync(join(root, "bin", name), source);
+    chmodSync(join(root, "bin", name), 0o755);
+  }
+  setState({ prs: [] });
+
+  kaneo = {
+    tasks: [{ id: "task-17", number: 17, title: TITLE, status: "in-progress", labels: ["agent-task"] }],
+    links: {},
+    writes: [],
+    comments: [],
+  };
+  server = fakeKaneo(kaneo);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("fake Kaneo has no port");
+  kaneoUrl = `http://127.0.0.1:${address.port}`;
+});
+
+afterEach(async () => {
+  for (const child of processes) child.kill("SIGKILL");
+  processes = [];
+  server.closeAllConnections();
+  await new Promise((resolve) => server.close(resolve));
+  rmSync(root, { recursive: true, force: true });
+});
+
+function startDispatcher(...args: string[]) {
+  const child = spawn(process.execPath, ["--import", TSX, DISPATCHER, ...args], {
+    cwd: repo,
+    env: {
+      PATH: `${join(root, "bin")}${delimiter}${process.env.PATH}`,
+      HOME: join(root, "home"),
+      KANEO_URL: kaneoUrl,
+      FAKE_STATE: stateFile(),
+      FAKE_PROMPTS: join(root, "prompts"),
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  processes.push(child);
+  let output = "";
+  child.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
+  child.stderr.on("data", (chunk: Buffer) => (output += chunk.toString()));
+  const done = new Promise<{ code: number | null; output: string }>((resolve) =>
+    child.on("close", (code) => resolve({ code, output })),
+  );
+  return { child, done };
+}
+
+const dispatch = (...args: string[]) => startDispatcher(...args).done;
+
+function liveProcess(): number {
+  const child = spawn("sleep", ["30"], { stdio: "ignore" });
+  processes.push(child);
+  return child.pid!;
+}
+
+/** A pid no process has: one that already ended. */
+function deadPid(): number {
+  return Number(execFileSync("sh", ["-c", "echo $$"], { encoding: "utf8" }).trim());
+}
+
+function recordRun(pid: number, startedAt = new Date()): void {
+  writeFileSync(
+    runFilePath(),
+    JSON.stringify({
+      taskNumber: 17,
+      taskId: "task-17",
+      taskTitle: TITLE,
+      branch: BRANCH,
+      worktree: join(root, "repo-worktrees", "CW-17"),
+      pid,
+      startedAt: startedAt.toISOString(),
+    }),
+  );
+}
+
+const openPr = { url: PR_URL, branch: BRANCH, state: "OPEN" };
+const OLD_PR_URL = "https://github.com/owner/repo/pull/12";
+/** Merged long before the run that was cut: the work of an earlier round of the same task. */
+const oldPr = { url: OLD_PR_URL, branch: BRANCH, state: "MERGED", closedAt: "2020-01-01T00:00:00Z" };
+const inAnHour = (): string => new Date(Date.now() + 60 * 60 * 1000).toISOString();
+const linkTo = (url: string) => ({ url, resourceType: "pull_request" });
+
+async function waitFor(condition: () => boolean): Promise<void> {
+  const deadline = Date.now() + 15_000;
+  while (!condition()) {
+    if (Date.now() > deadline) throw new Error("condition not met in time");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+// ---------- tests ----------
+
+describe("dispatcher: tasks left in-progress by a cut run", { timeout: 30_000 }, () => {
+  it("with an open PR: moves it to in-review, sends an agent to the PR and merges it", async () => {
+    recordRun(deadPid());
+    setState({ prs: [openPr] });
+
+    const { code, output } = await dispatch();
+
+    expect(code, output).toBe(0);
+    expect(statusWrites()[0]).toBe("in-review");
+    expect(kaneo.links["task-17"]).toEqual([{ url: PR_URL, resourceType: "pull_request" }]);
+    expect(prompts()).toHaveLength(1);
+    expect(prompts()[0]).toContain(`PR existente: ${PR_URL}`);
+    expect(prompts()[0]).toContain(`git -C ${join(repo, "..", "repo-worktrees", "CW-17")} status`);
+    expect(kaneo.tasks[0]!.status).toBe("done");
+    expect(existsSync(runFilePath())).toBe(false);
+  });
+
+  it("without a PR: moves it back to to-do and an agent takes it again", async () => {
+    recordRun(deadPid());
+
+    const { code, output } = await dispatch();
+
+    expect(code, output).toBe(0);
+    expect(statusWrites()[0]).toBe("to-do");
+    expect(kaneo.comments[0]).toContain("se cortó");
+    expect(prompts()).toHaveLength(1);
+    expect(prompts()[0]).toContain("PR existente: ninguno");
+  });
+
+  it("with a PR merged by hand: closes it as done", async () => {
+    recordRun(deadPid());
+    setState({ prs: [{ ...openPr, state: "MERGED", closedAt: inAnHour() }] });
+
+    await dispatch();
+
+    expect(statusWrites()).toEqual(["in-review", "done"]);
+    expect(prompts()).toEqual([]);
+  });
+
+  it("ignores a PR closed before the cut run: the task goes back to to-do, not done", async () => {
+    recordRun(deadPid());
+    setState({ prs: [oldPr] });
+    kaneo.links["task-17"] = [linkTo(OLD_PR_URL)];
+
+    await dispatch();
+
+    expect(statusWrites()[0]).toBe("to-do");
+    expect(statusWrites()).not.toContain("done");
+  });
+
+  it("with an old PR still linked, settles the open one of the cut run", async () => {
+    recordRun(deadPid());
+    setState({ prs: [openPr, oldPr] });
+    kaneo.links["task-17"] = [linkTo(OLD_PR_URL)];
+
+    await dispatch();
+
+    expect(statusWrites()[0]).toBe("in-review");
+    expect(prompts()[0]).toContain(`PR existente: ${PR_URL}`);
+  });
+
+  it("recovers it when the pid now belongs to another process", async () => {
+    recordRun(liveProcess(), new Date(Date.now() - 24 * 60 * 60 * 1000));
+
+    await dispatch();
+
+    expect(statusWrites()[0]).toBe("to-do");
+  });
+
+  it("leaves it alone while its agent is still running", async () => {
+    recordRun(liveProcess());
+
+    const { output } = await dispatch();
+
+    expect(kaneo.writes).toEqual([]);
+    expect(output).toContain("sigue vivo");
+    expect(existsSync(runFilePath())).toBe(true);
+  });
+
+  it("leaves it alone without a run file: a human may be working on it", async () => {
+    const { output } = await dispatch();
+
+    expect(kaneo.writes).toEqual([]);
+    expect(output).toContain("sin un agente registrado");
+  });
+
+  it("moves nothing when GitHub does not answer", async () => {
+    recordRun(deadPid());
+    setState({ prs: [openPr], ghFails: true });
+
+    const { output } = await dispatch();
+
+    expect(kaneo.writes).toEqual([]);
+    expect(output).toContain("could not resolve host");
+    expect(existsSync(runFilePath())).toBe(true);
+  });
+
+  it("only reports with --dry-run", async () => {
+    recordRun(deadPid());
+    setState({ prs: [openPr] });
+
+    const { output } = await dispatch("--dry-run");
+
+    expect(kaneo.writes).toEqual([]);
+    expect(output).toContain("pasaría a in-review");
+    expect(output).toContain("retomar el PR #36");
+    expect(existsSync(runFilePath())).toBe(true);
+  });
+
+  it("drops the run file of a task that is no longer in progress, without moving it", async () => {
+    kaneo.tasks[0]!.status = "done";
+    recordRun(deadPid());
+
+    await dispatch();
+
+    expect(kaneo.writes).toEqual([]);
+    expect(existsSync(runFilePath())).toBe(false);
+  });
+
+  it("recovers after the dispatcher and its agent are killed mid-run", async () => {
+    kaneo.tasks[0]!.status = "to-do";
+    setState({ prs: [], agentHangs: true });
+    const first = startDispatcher();
+    await waitFor(() => existsSync(runFilePath()) && kaneo.tasks[0]!.status === "in-progress");
+    const { pid } = JSON.parse(readFileSync(runFilePath(), "utf8")) as { pid: number };
+
+    // Like a power cut: neither process gets to clean up.
+    first.child.kill("SIGKILL");
+    process.kill(-pid, "SIGKILL");
+    await first.done;
+    await waitFor(() => !existsSync(`/proc/${pid}`));
+    setState({ prs: [openPr] });
+    kaneo.writes = [];
+
+    await dispatch();
+
+    expect(statusWrites()[0]).toBe("in-review");
+    expect(kaneo.tasks[0]!.status).toBe("done");
+  });
+
+  it("recovers when the cut comes after the agent ended, while waiting for Crysk", async () => {
+    kaneo.tasks[0]!.status = "to-do";
+    setState({ prs: [openPr], cryskHangs: true });
+    const first = startDispatcher();
+    // The fake agent ends without moving its task to in-review, and the dispatcher waits on Crysk.
+    await waitFor(() => kaneo.writes.some((write) => write.startsWith("POST /external-link/")));
+    first.child.kill("SIGKILL");
+    await first.done;
+    setState({ prs: [openPr], cryskFixed: true });
+    kaneo.writes = [];
+
+    await dispatch();
+
+    expect(statusWrites()).toEqual(["in-review", "done"]);
+  });
+});

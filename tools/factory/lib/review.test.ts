@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decideReview, parseCryskStatus, prNumberFromUrl, type CryskStatus } from "./review.ts";
+import { decideReview, parseCryskStatus, prNumberFromUrl, type CryskStatus, newestPrUrl, runPrUrl } from "./review.ts";
 
 const status = (overrides: Partial<CryskStatus> = {}): CryskStatus => ({
   nextAction: "done",
@@ -78,5 +78,34 @@ describe("prNumberFromUrl", () => {
     ["https://github.com/o/r/issues/3", null],
   ])("%s -> %s", (url, expected) => {
     expect(prNumberFromUrl(url)).toBe(expected);
+  });
+});
+
+const url = (number: number): string => `https://github.com/owner/repo/pull/${number}`;
+
+describe("newestPrUrl", () => {
+  it("picks the highest pull request number, whatever the order", () => {
+    expect(newestPrUrl([url(36), url(9), url(12)])).toBe(url(36));
+  });
+
+  it("is null without pull requests", () => {
+    expect(newestPrUrl([])).toBeNull();
+  });
+});
+
+describe("runPrUrl", () => {
+  const since = "2026-12-04T22:40:00Z";
+  const pr = (number: number, state: string, closedAt: string | null = null) => ({ url: url(number), state, closedAt });
+
+  it("takes an open PR, over a newer closed one", () => {
+    expect(runPrUrl([pr(40, "CLOSED", "2026-12-05T00:00:00Z"), pr(36, "OPEN")], since)).toBe(url(36));
+  });
+
+  it("takes one merged or closed after the run started", () => {
+    expect(runPrUrl([pr(36, "MERGED", "2026-12-04T23:00:00Z")], since)).toBe(url(36));
+  });
+
+  it("ignores one closed before the run started", () => {
+    expect(runPrUrl([pr(12, "MERGED", "2026-12-01T00:00:00Z")], since)).toBeNull();
   });
 });

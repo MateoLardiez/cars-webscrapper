@@ -85,3 +85,27 @@ export function prNumberFromUrl(url: string): number | null {
   const match = /\/pull\/(\d+)(?:[/?#]|$)/.exec(url);
   return match?.[1] ? Number(match[1]) : null;
 }
+
+export interface PrSummary {
+  url: string;
+  /** OPEN, MERGED or CLOSED. */
+  state: string;
+  /** When it was merged or closed. */
+  closedAt: string | null;
+}
+
+/** A task reopened after an earlier PR has several: the newest is the one that counts. */
+export function newestPrUrl(urls: string[]): string | null {
+  const sorted = [...urls].sort((a, b) => (prNumberFromUrl(b) ?? 0) - (prNumberFromUrl(a) ?? 0));
+  return sorted[0] ?? null;
+}
+
+/**
+ * The pull request of a run that started at `since`: an open one, or one merged or closed after that.
+ * One closed before belongs to an earlier round of the task, and must not settle this one.
+ */
+export function runPrUrl(prs: PrSummary[], since: string): string | null {
+  const open = prs.filter((pr) => pr.state === "OPEN");
+  const closedSince = prs.filter((pr) => pr.closedAt !== null && Date.parse(pr.closedAt) >= Date.parse(since));
+  return newestPrUrl((open.length > 0 ? open : closedSince).map((pr) => pr.url));
+}

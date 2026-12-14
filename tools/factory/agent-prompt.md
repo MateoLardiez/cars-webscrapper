@@ -20,6 +20,13 @@ Para esta ejecución, este prompt reemplaza explícitamente dos reglas que vas a
   backend `{{BACKEND_PORT}}`, frontend `{{FRONTEND_PORT}}`. Pará todo lo que levantes antes de terminar.
 - PR existente: {{PR}}
 
+## Si el worktree ya existe
+
+Un intento anterior pudo cortarse a la mitad. Antes de cualquier otra cosa en él (también antes del
+`pull`), corré `git -C {{WORKTREE}} status` y `git -C {{WORKTREE}} diff`. Los cambios sin commitear
+son trabajo de ese intento: revisalos, terminalos y commitealos con lo tuyo si sirven. No los
+descartes sin entender qué hacían, y no commitees archivos generados.
+
 ## Si ya hay un PR (retomar)
 
 Si "PR existente" no es `ninguno`, la task ya fue implementada y tu trabajo es cerrar la revisión:
