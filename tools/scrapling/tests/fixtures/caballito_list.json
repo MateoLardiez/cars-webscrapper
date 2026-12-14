@@ -1,0 +1,77 @@
+[
+  {
+    "id": 5163,
+    "name": "Honda Fit 1.4",
+    "permalink": "https://www.caballitoautomotores.com/producto/honda-fit-1-4-2/",
+    "short_description": "<p>$ 13.900.000</p>",
+    "attributes": [
+      {"id": 0, "name": "Año", "taxonomy": null, "has_variations": false, "terms": [{"name": "2009", "slug": "2009"}]},
+      {"id": 0, "name": "Marca", "taxonomy": null, "has_variations": false, "terms": [{"name": "Honda", "slug": "honda"}]},
+      {"id": 0, "name": "Modelo", "taxonomy": null, "has_variations": false, "terms": [{"name": "Fit", "slug": "fit"}]},
+      {"id": 0, "name": "Kilómetros", "taxonomy": null, "has_variations": false, "terms": [{"name": "118.427 km", "slug": "118427-km"}]},
+      {"id": 0, "name": "Tipo", "taxonomy": null, "has_variations": false, "terms": [{"name": "Hatchback", "slug": "hatchback"}]},
+      {"id": 0, "name": "Color", "taxonomy": null, "has_variations": false, "terms": [{"name": "Dorado", "slug": "dorado"}]},
+      {"id": 0, "name": "Combustible", "taxonomy": null, "has_variations": false, "terms": [{"name": "Nafta", "slug": "nafta"}]},
+      {"id": 0, "name": "Transmisión", "taxonomy": null, "has_variations": false, "terms": [{"name": "Automática", "slug": "automatica"}]}
+    ]
+  },
+  {
+    "id": 5154,
+    "name": "Nissan Sentra 1.8",
+    "permalink": "https://www.caballitoautomotores.com/producto/nissan-sentra-1-8/",
+    "short_description": "<p>$ 22.500.000</p>",
+    "attributes": [
+      {"id": 0, "name": "Año", "taxonomy": null, "has_variations": false, "terms": [{"name": "2019", "slug": "2019"}]},
+      {"id": 0, "name": "Marca", "taxonomy": null, "has_variations": false, "terms": [{"name": "Nissan", "slug": "nissan"}]},
+      {"id": 0, "name": "Modelo", "taxonomy": null, "has_variations": false, "terms": [{"name": "Sentra", "slug": "sentra"}]},
+      {"id": 0, "name": "Kilómetros", "taxonomy": null, "has_variations": false, "terms": [{"name": "90.207 km", "slug": "90207-km"}]},
+      {"id": 0, "name": "Tipo", "taxonomy": null, "has_variations": false, "terms": [{"name": "Automática", "slug": "automatica"}]},
+      {"id": 0, "name": "Color", "taxonomy": null, "has_variations": false, "terms": [{"name": "Azul", "slug": "azul"}]},
+      {"id": 0, "name": "Combustible", "taxonomy": null, "has_variations": false, "terms": [{"name": "Nafta", "slug": "nafta"}]},
+      {"id": 0, "name": "Transmisión", "taxonomy": null, "has_variations": false, "terms": [{"name": "Automática", "slug": "automatica"}]}
+    ]
+  },
+  {
+    "id": 5126,
+    "name": "Honda HR-V 1.8 Ex",
+    "permalink": "https://www.caballitoautomotores.com/producto/honda-hr-v-1-8-ex/",
+    "short_description": "<p>$ 23.900.000</p>",
+    "attributes": [
+      {"id": 0, "name": "Marca", "taxonomy": null, "has_variations": false, "terms": [{"name": "Honda", "slug": "honda"}]},
+      {"id": 0, "name": "Modelo", "taxonomy": null, "has_variations": false, "terms": [{"name": "HR-V", "slug": "hr-v"}]},
+      {"id": 0, "name": "Kilómetros", "taxonomy": null, "has_variations": false, "terms": [{"name": "182.000 km", "slug": "182000-km"}]},
+      {"id": 0, "name": "Color", "taxonomy": null, "has_variations": false, "terms": [{"name": "Blanco", "slug": "blanco"}]},
+      {"id": 0, "name": "Transmisión", "taxonomy": null, "has_variations": false, "terms": [{"name": "Automática", "slug": "automatica"}]}
+    ]
+  },
+  {
+    "id": 4199,
+    "name": "Honda CR-V 1.5T Blanca",
+    "permalink": "https://www.caballitoautomotores.com/producto/honda-cr-v-1-5t-blanca/",
+    "short_description": "<p>US$ 36.500</p>",
+    "attributes": [
+      {"id": 0, "name": "Año", "taxonomy": null, "has_variations": false, "terms": [{"name": "2021", "slug": "2021"}]},
+      {"id": 0, "name": "Marca", "taxonomy": null, "has_variations": false, "terms": [{"name": "Honda", "slug": "honda"}]},
+      {"id": 0, "name": "Modelo", "taxonomy": null, "has_variations": false, "terms": [{"name": "CR-V", "slug": "cr-v"}]},
+      {"id": 0, "name": "Kilómetros", "taxonomy": null, "has_variations": false, "terms": [{"name": "82.000 km", "slug": "82000-km"}]},
+      {"id": 0, "name": "Tipo", "taxonomy": null, "has_variations": false, "terms": [{"name": "SUV", "slug": "suv"}]},
+      {"id": 0, "name": "Color", "taxonomy": null, "has_variations": false, "terms": [{"name": "Blanco", "slug": "blanco"}]},
+      {"id": 0, "name": "Combustible", "taxonomy": null, "has_variations": false, "terms": [{"name": "Nafta", "slug": "nafta"}]},
+      {"id": 0, "name": "Transmisión", "taxonomy": null, "has_variations": false, "terms": [{"name": "Automática", "slug": "automatica"}]}
+    ]
+  },
+  {
+    "id": 3406,
+    "name": "Cake Kalk INK",
+    "permalink": "https://www.caballitoautomotores.com/producto/cake-kalk-ink/",
+    "short_description": "<p>US$ 6.300</p>",
+    "attributes": [
+      {"id": 0, "name": "Tipo de moto", "taxonomy": null, "has_variations": false, "terms": [{"name": "OFF ROAD", "slug": "off-road"}]},
+      {"id": 0, "name": "Año", "taxonomy": null, "has_variations": false, "terms": [{"name": "2025", "slug": "2025"}]},
+      {"id": 0, "name": "Marca", "taxonomy": null, "has_variations": false, "terms": [{"name": "Cake", "slug": "cake"}]},
+      {"id": 0, "name": "Modelo", "taxonomy": null, "has_variations": false, "terms": [{"name": "KALK INK", "slug": "kalk-ink"}]},
+      {"id": 0, "name": "Kilómetros", "taxonomy": null, "has_variations": false, "terms": [{"name": "1.111 km", "slug": "1111-km"}]},
+      {"id": 0, "name": "Color", "taxonomy": null, "has_variations": false, "terms": [{"name": "Negro", "slug": "negro"}]}
+    ]
+  }
+]
