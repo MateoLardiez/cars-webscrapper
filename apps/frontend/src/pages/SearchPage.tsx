@@ -10,7 +10,7 @@ import StatusBanner from "../components/StatusBanner.js";
 
 export default function SearchPage() {
   const { catalog, error: catalogError } = useCatalog();
-  const { status, events, cars, summary, failure, sites, run, cancel } = useSearchStream();
+  const { status, feed, cars, summary, failure, sites, run, cancel } = useSearchStream();
   const running = status === "running";
   // "Repetir búsqueda" in the history arrives here with the saved filters
   const { state } = useLocation();
@@ -53,7 +53,7 @@ export default function SearchPage() {
             <div>
               <h2 className="text-sm font-semibold">Actividad</h2>
               <div className="mt-3">
-                <ProgressFeed events={events} />
+                <ProgressFeed feed={feed} />
               </div>
             </div>
           </div>
