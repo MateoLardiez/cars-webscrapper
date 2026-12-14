@@ -18,6 +18,15 @@ export default defineConfig({
       "/searches": {
         target: backendUrl,
         changeOrigin: true,
+        // The proxy only pipes the response: if the backend dies halfway, the browser's side
+        // would stay open forever and the search would never leave "running"
+        configure: (proxy) => {
+          proxy.on("proxyRes", (proxyRes, _req, res) => {
+            proxyRes.on("close", () => {
+              if (!proxyRes.complete) res.destroy();
+            });
+          });
+        },
       },
       "/catalog": {
         target: backendUrl,
