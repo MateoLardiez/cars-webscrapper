@@ -32,9 +32,6 @@ MAX_PAGES = 20  # a guard against a site that never answers an empty page
 # The site lists motorcycles too: a car page says so, and only these are cars
 CAR_VEHICLE_TYPE = "Autos y camionetas"
 _CURRENCIES = {"USD": "USD", "$": "ARS"}
-# The class of the element `fetch` wraps the cards of every results page in
-RESULTS_CLASS = "stock-results"
-
 Get = Callable[[str], str]
 
 
@@ -51,8 +48,14 @@ def _page_url(number: int) -> str:
 
 def _stock(get: Get) -> str:
     """One HTML document with the cards of every results page. lxml stops at the
-    first `</html>` of a joined string, so each page's cards are copied in."""
-    pages = [get(_page_url(1))]
+    first `</html>` of a joined string, so each page's cards are copied in.
+
+    The first page must have cards: without them the page is not the results
+    list (or the site changed), and that is an error, not an empty stock."""
+    first = get(_page_url(1))
+    if not _cards(first):
+        raise ValueError("No listing cards found on the first results page")
+    pages = [first]
     for number in range(2, MAX_PAGES + 1):
         html = get(_page_url(number))
         if not _cards(html):
@@ -61,7 +64,7 @@ def _stock(get: Get) -> str:
     else:
         raise RuntimeError(f"More than {MAX_PAGES} pages of cars")
     cards = "".join(card.html_content for html in pages for card in _cards(html))
-    return f'<html><body><main class="{RESULTS_CLASS}">{cards}</main></body></html>'
+    return f"<html><body>{cards}</body></html>"
 
 
 def fetch(url: str, get: Get = _get) -> str:
@@ -72,11 +75,6 @@ def fetch(url: str, get: Get = _get) -> str:
     if path.startswith(CAR_PATH_PREFIX + "/"):
         return get(url)
     raise ValueError("Not an Autopremium results or car page")
-
-
-def is_results_page(html: str) -> bool:
-    """Whether the page is the stock of `fetch`, even one with no cars."""
-    return bool(Selector(html).css(f".{RESULTS_CLASS}"))
 
 
 def _text(nodes: Any) -> str:

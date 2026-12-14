@@ -90,10 +90,12 @@ def test_fetch_reads_every_results_page_until_an_empty_one():
     assert requested == [BASE, f"{BASE}?_pagi_pg=2", f"{BASE}?_pagi_pg=3"]
 
 
-def test_an_empty_stock_is_a_results_page_with_no_cars():
-    html = autopremium.fetch(BASE, fake_get({BASE: EMPTY_HTML, f"{BASE}?_pagi_pg=2": EMPTY_HTML}, []))
-    assert autopremium.parse_listing_cards(html, BASE) == []
-    assert autopremium.is_results_page(html)
+def test_a_first_page_without_cards_is_an_error_not_an_empty_stock():
+    pages = {BASE: EMPTY_HTML}
+    with pytest.raises(ValueError, match="No listing cards"):
+        autopremium.fetch(BASE, fake_get(pages, []))
+    result = list_listings(BASE, fetch_html=lambda url: autopremium.fetch(url, fake_get(pages, [])))
+    assert "No listing cards" in result["error"]
 
 
 def test_list_listings_returns_the_cards_and_no_next_page():
