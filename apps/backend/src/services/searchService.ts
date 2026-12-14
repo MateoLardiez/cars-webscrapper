@@ -39,6 +39,26 @@ async function saveSiteResults(searchId: number, outcomes: SiteOutcome[]) {
   }
 }
 
+// The client still has to get its final event. A search that cannot be closed stays
+// as running until the next startup fails it
+async function closeSearch(searchId: number, close: () => Promise<unknown>) {
+  try {
+    await close();
+  } catch (err) {
+    console.error(`Could not close search ${searchId}`, err);
+  }
+}
+
+// Null when it cannot be stored. No source URL: the search runs on every site with an adapter
+async function createSearch(filters: SearchFilters) {
+  try {
+    return await searchRepository.create(describeFilters(filters), "", JSON.stringify(filters));
+  } catch (err) {
+    console.error("Could not create the search", err);
+    return null;
+  }
+}
+
 export async function runSearch(filters: SearchFilters, res: Response) {
   // The client closing the stream cancels the search. Listen before the first
   // `await`: "close" is not emitted again for a late listener.
@@ -48,8 +68,12 @@ export async function runSearch(filters: SearchFilters, res: Response) {
   });
   initSse(res);
 
-  // No source URL: the search runs on every site with an adapter
-  const search = await searchRepository.create(describeFilters(filters), "", JSON.stringify(filters));
+  const search = await createSearch(filters);
+  if (!search) {
+    sendSseEvent(res, { type: "extraction_failed", reason: "No se pudo guardar la búsqueda en la base de datos" });
+    res.end();
+    return;
+  }
   const startedAt = Date.now();
   sendSseEvent(res, { type: "search_started", searchId: search.id });
 
@@ -72,13 +96,15 @@ export async function runSearch(filters: SearchFilters, res: Response) {
     const durationMs = Date.now() - startedAt;
     // A disconnect after the last site finished leaves a complete search: not cancelled
     if (outcomes.some((outcome) => outcome.reason === CANCELLED_REASON)) {
-      await searchRepository.markCancelled(search.id, CANCELLED_REASON, durationMs, NO_USAGE);
+      await closeSearch(search.id, () =>
+        searchRepository.markCancelled(search.id, CANCELLED_REASON, durationMs, NO_USAGE)
+      );
       return;
     }
     const { status, failureReason } = summarizeOutcomes(outcomes);
     if (status === "failed") {
       const reason = failureReason ?? "Unknown error";
-      await searchRepository.markFailed(search.id, reason, durationMs, NO_USAGE);
+      await closeSearch(search.id, () => searchRepository.markFailed(search.id, reason, durationMs, NO_USAGE));
       sendSseEvent(res, { type: "extraction_failed", reason });
       return;
     }
@@ -89,11 +115,13 @@ export async function runSearch(filters: SearchFilters, res: Response) {
     const durationMs = Date.now() - startedAt;
     // Reading the list of sites throws when the abort kills it
     if (abort.signal.aborted) {
-      await searchRepository.markCancelled(search.id, CANCELLED_REASON, durationMs, NO_USAGE);
+      await closeSearch(search.id, () =>
+        searchRepository.markCancelled(search.id, CANCELLED_REASON, durationMs, NO_USAGE)
+      );
       return;
     }
     const reason = err instanceof Error ? err.message : "Unknown error";
-    await searchRepository.markFailed(search.id, reason, durationMs, NO_USAGE);
+    await closeSearch(search.id, () => searchRepository.markFailed(search.id, reason, durationMs, NO_USAGE));
     sendSseEvent(res, { type: "extraction_failed", reason });
   } finally {
     res.end();
