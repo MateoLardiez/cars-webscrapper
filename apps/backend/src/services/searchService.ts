@@ -96,13 +96,15 @@ export async function runSearch(filters: SearchFilters, res: Response) {
     const durationMs = Date.now() - startedAt;
     // A disconnect after the last site finished leaves a complete search: not cancelled
     if (outcomes.some((outcome) => outcome.reason === CANCELLED_REASON)) {
-      await searchRepository.markCancelled(search.id, CANCELLED_REASON, durationMs, NO_USAGE);
+      await closeSearch(search.id, () =>
+        searchRepository.markCancelled(search.id, CANCELLED_REASON, durationMs, NO_USAGE)
+      );
       return;
     }
     const { status, failureReason } = summarizeOutcomes(outcomes);
     if (status === "failed") {
       const reason = failureReason ?? "Unknown error";
-      await searchRepository.markFailed(search.id, reason, durationMs, NO_USAGE);
+      await closeSearch(search.id, () => searchRepository.markFailed(search.id, reason, durationMs, NO_USAGE));
       sendSseEvent(res, { type: "extraction_failed", reason });
       return;
     }

@@ -219,6 +219,33 @@ describe("runSearch", () => {
       expect(console.error).toHaveBeenCalledWith(expect.any(String), locked);
     });
 
+    it("keeps the reason of the failed sites when the search cannot be stored as failed", async () => {
+      mocks.extractor.list = async () => {
+        throw new Error("boom");
+      };
+      mocks.searches.markFailed.mockRejectedValue(locked);
+      const res = new FakeResponse();
+      const write = vi.spyOn(res, "write");
+
+      await run(res);
+
+      expect(sentEvents(write).at(-1)).toEqual({ type: "extraction_failed", reason: expect.stringContaining("boom") });
+      expect(mocks.searches.markFailed).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not retry when a search cancelled while reading a site cannot be stored", async () => {
+      const res = new FakeResponse();
+      mocks.extractor.list = async () => {
+        res.emit("close");
+        throw new Error("The operation was aborted");
+      };
+      mocks.searches.markCancelled.mockRejectedValue(locked);
+
+      await run(res);
+
+      expect(mocks.searches.markCancelled).toHaveBeenCalledTimes(1);
+    });
+
     it("ends the response when neither markDone nor markFailed can be written", async () => {
       mocks.searches.markDone.mockRejectedValue(locked);
       mocks.searches.markFailed.mockRejectedValue(locked);
