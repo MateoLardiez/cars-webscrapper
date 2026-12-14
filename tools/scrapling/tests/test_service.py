@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 import cars_cli
-from cars_extractors import autocity, autonorte, avec, carone, grupoquijada, kavak, tutecars
+from cars_extractors import autocity, autonorte, avec, carone, grupoquijada, kavak, sanblas, tutecars
 from cars_extractors.registry import get_link_adapter
 from cars_extractors.service import get_listing_details, list_listings, site_info
 
@@ -173,6 +173,7 @@ def test_a_site_without_a_concurrency_limit_is_read_one_link_at_a_time():
     (autocity, 3),
     (autonorte, 3),
     (tutecars, 3),
+    (sanblas, 3),
 ])
 def test_the_details_concurrency_of_every_site(adapter, concurrency):
     assert getattr(adapter, "DETAILS_CONCURRENCY", 1) == concurrency
@@ -228,6 +229,7 @@ def test_a_batch_without_any_url_of_a_site_is_unsupported_without_fetching():
     (autocity, "autocity_list.html"),
     (autonorte, "autonorte_list.html"),
     (tutecars, "tutecars_list.txt"),
+    (sanblas, "sanblas_list.json"),
 ])
 def test_the_card_links_of_every_site_can_be_requested(adapter, fixture):
     text = (FIXTURES / fixture).read_text()
@@ -287,6 +289,7 @@ def test_sites_lists_every_adapter_with_its_start_url():
             {"id": "tutecars", "start_url": "https://tutecars.com.ar/buscar", "currency": "ARS"},
             {"id": "kansai", "start_url": "https://www.kansai.com.ar/usados", "currency": "ARS"},
             {"id": "giroautomotor", "start_url": "https://www.giroautomotor.com/sitemap.xml", "currency": "ARS"},
+            {"id": "sanblas", "start_url": "https://www.sanblasauto.com.ar/usados.html", "currency": "ARS"},
         ]
     }
 

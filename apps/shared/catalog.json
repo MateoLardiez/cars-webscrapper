@@ -832,7 +832,8 @@
         {
           "name": "Serie 1",
           "aliases": [
-            "Serie1"
+            "Serie1",
+            "M135i"
           ]
         },
         {
@@ -952,6 +953,10 @@
           "aliases": [
             "HB 20"
           ]
+        },
+        {
+          "name": "Kona",
+          "aliases": []
         },
         {
           "name": "Tucson",

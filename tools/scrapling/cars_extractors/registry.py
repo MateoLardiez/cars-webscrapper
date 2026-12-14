@@ -3,7 +3,7 @@
 from types import ModuleType
 from urllib.parse import urlparse
 
-from . import autocity, autonorte, avec, carone, giroautomotor, grupoquijada, kansai, kavak, tutecars
+from . import autocity, autonorte, avec, carone, giroautomotor, grupoquijada, kansai, kavak, sanblas, tutecars
 from .urls import is_https_on
 
 _ADAPTERS: dict[str, tuple[str, ModuleType]] = {
@@ -16,6 +16,7 @@ _ADAPTERS: dict[str, tuple[str, ModuleType]] = {
     tutecars.HOSTNAME: (tutecars.PATH_PREFIX, tutecars),
     kansai.HOSTNAME: (kansai.PATH_PREFIX, kansai),
     giroautomotor.HOSTNAME: (giroautomotor.PATH_PREFIX, giroautomotor),
+    sanblas.HOSTNAME: (sanblas.PATH_PREFIX, sanblas),
 }
 
 
