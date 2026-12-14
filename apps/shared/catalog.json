@@ -734,6 +734,10 @@
         {
           "name": "Stelvio",
           "aliases": []
+        },
+        {
+          "name": "Giulia",
+          "aliases": []
         }
       ]
     },
@@ -919,7 +923,8 @@
     {
       "name": "DS",
       "aliases": [
-        "DS Automobiles"
+        "DS Automobiles",
+        "D.s."
       ],
       "models": [
         {
@@ -1094,6 +1099,55 @@
             "XC 40"
           ]
         }
+      ]
+    },
+    {
+      "name": "Porsche",
+      "aliases": [],
+      "models": [
+        {"name": "911", "aliases": []},
+        {"name": "Cayenne", "aliases": []},
+        {"name": "Macan", "aliases": []}
+      ]
+    },
+    {
+      "name": "Maserati",
+      "aliases": [],
+      "models": [
+        {"name": "Levante", "aliases": []}
+      ]
+    },
+    {
+      "name": "Ram",
+      "aliases": [],
+      "models": [
+        {"name": "Rampage", "aliases": []}
+      ]
+    },
+    {
+      "name": "Smart",
+      "aliases": [],
+      "models": [
+        {"name": "Forfour", "aliases": []}
+      ]
+    },
+    {
+      "name": "Changan",
+      "aliases": [],
+      "models": [
+        {"name": "CS55 Plus", "aliases": []}
+      ]
+    },
+    {
+      "name": "GAC",
+      "aliases": [],
+      "models": [
+        {"name": "Aion", "aliases": []},
+        {"name": "Emkoo", "aliases": []},
+        {"name": "Empow", "aliases": []},
+        {"name": "GS3", "aliases": []},
+        {"name": "GS8", "aliases": []},
+        {"name": "S7", "aliases": []}
       ]
     }
   ]
