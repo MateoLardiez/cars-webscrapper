@@ -3,11 +3,11 @@ import {
   EMPTY_FORM,
   filtersToForm,
   formErrors,
-  formFromState,
   formToFilters,
   hasFormErrors,
   MIN_YEAR,
   maxYear,
+  openingForm,
   repeatSearchState,
   type SearchForm,
 } from "./searchForm";
@@ -36,13 +36,30 @@ describe("filtersToForm", () => {
   });
 });
 
-describe("formFromState", () => {
+describe("openingForm", () => {
+  const lastForm: SearchForm = { ...EMPTY_FORM, brand: "Fiat", maxPrice: "8000" };
+  const lastFilters = formToFilters(lastForm);
+  const repeat = repeatSearchState(formToFilters(FILLED_FORM));
+  const idle = { running: false, filters: null };
+
   it("fills the form with the filters of a repeated search", () => {
-    expect(formFromState(repeatSearchState(formToFilters(FILLED_FORM)))).toEqual(FILLED_FORM);
+    expect(openingForm(repeat, idle)).toEqual(FILLED_FORM);
+  });
+
+  it("prefers a repeated search over the last one, once it is over", () => {
+    expect(openingForm(repeat, { running: false, filters: lastFilters })).toEqual(FILLED_FORM);
+  });
+
+  it("shows the filters of the running search, even when asked to repeat another", () => {
+    expect(openingForm(repeat, { running: true, filters: lastFilters })).toEqual(lastForm);
+  });
+
+  it("shows the last used filters when there is nothing to repeat", () => {
+    expect(openingForm(null, { running: false, filters: lastFilters })).toEqual(lastForm);
   });
 
   it.each([null, undefined, "text", {}, { filters: null }])("starts empty with the state %j", (state) => {
-    expect(formFromState(state)).toEqual(EMPTY_FORM);
+    expect(openingForm(state, idle)).toEqual(EMPTY_FORM);
   });
 });
 
