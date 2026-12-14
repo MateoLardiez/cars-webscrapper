@@ -2,6 +2,8 @@
  * Dispatcher of the software factory.
  *
  * Each run (once, or every --interval seconds):
+ * 0. Agent tasks left in `in-progress` by a run that was cut (suspend, power loss, second Ctrl+C):
+ *    if the agent recorded in runs/ is gone, back to `in-review` (it has a PR) or `to-do`.
  * 1. Pull requests of agent tasks in `in-review` (with `agent-task`):
  *    - merged by hand: the task moves to `done`;
  *    - Crysk loop closed with no blocking finding: squash-merge, task to `done`;
@@ -26,6 +28,7 @@ import { factoryEnv } from "./lib/factoryEnv.ts";
 import { isArea, needsHumanMerge, profileFor } from "./lib/profiles.ts";
 import { formatLine, formatStatus, hhmm, type Mark } from "./lib/log.ts";
 import { isUsageLimit } from "./lib/usageLimit.ts";
+import { isAgentRunning, readRun, runFile } from "./lib/runs.ts";
 import { decideReview, parseCryskStatus, prNumberFromUrl, type ReviewAction } from "./lib/review.ts";
 import {
   AGENT_LABEL,
@@ -364,7 +367,7 @@ function onStopSignal(): void {
     return;
   }
   console.log("");
-  log(null, "fail", `corte inmediato: las tasks en curso quedan en ${IN_PROGRESS_STATUS}.`);
+  log(null, "fail", `corte inmediato: las tasks en curso quedan en ${IN_PROGRESS_STATUS}, la próxima corrida las recupera.`);
   for (const pid of childGroups) killGroup(pid);
   process.exit(130);
 }
@@ -596,13 +599,14 @@ function runAgent(agentRun: AgentRun, repoRoot: string, onStart: (pid: number) =
 
 // ---------- running-agents registry (read by the factory UI) ----------
 
-function runningAgentFile(runsDir: string, task: Task): string {
-  return join(runsDir, `CW-${task.number}.json`);
+function runsDirOf(repoRoot: string): string {
+  return join(repoRoot, "tools", "factory", "runs");
 }
 
 /**
- * One file per running agent, removed when the agent ends. If the dispatcher is killed the file
- * stays behind, so readers must check that `pid` is still alive.
+ * One file per running agent, removed once its task is settled. If the dispatcher is killed the file
+ * stays behind, so readers must check that `pid` is still alive. That leftover is also how the next
+ * run knows the factory left the task in in-progress (recoverOrphans).
  */
 function registerRunningAgent(runsDir: string, task: Task, agentRun: AgentRun, pid: number): void {
   const agent: RunningAgent = {
@@ -615,7 +619,7 @@ function registerRunningAgent(runsDir: string, task: Task, agentRun: AgentRun, p
     startedAt: new Date().toISOString(),
   };
   mkdirSync(runsDir, { recursive: true });
-  writeFileSync(runningAgentFile(runsDir, task), JSON.stringify(agent, null, 2));
+  writeFileSync(runFile(runsDir, task.number), JSON.stringify(agent, null, 2));
 }
 
 // ---------- outcomes: merge, close, escalate ----------
@@ -817,6 +821,75 @@ async function requeueAfterUsageLimit(apiKey: string, repoRoot: string, task: Ta
   log(task, "wait", `límite de uso: vuelve a ${status}${pr ? ` (PR #${pr})` : ""}`);
 }
 
+// ---------- recovery of tasks left in-progress ----------
+
+/** The last PR of a branch in any state. Throws if GitHub does not answer: "no PR" must be certain. */
+async function findBranchPr(repoRoot: string, branch: string): Promise<string | null> {
+  const result = await run("gh", ["pr", "list", "--head", branch, "--state", "all", "--json", "url,state", "--limit", "1"], repoRoot);
+  if (result.code !== 0) throw new Error(`gh pr list --head ${branch} failed: ${result.stderr.trim()}`);
+  const prs: unknown = JSON.parse(result.stdout);
+  const first: unknown = Array.isArray(prs) ? prs[0] : undefined;
+  return isRecord(first) && typeof first.url === "string" ? first.url : null;
+}
+
+/**
+ * A task only leaves in-progress when its agent or its dispatcher finishes. If both were cut, it
+ * would hold a slot forever. Returns the task with its new status.
+ */
+async function recoverTask(apiKey: string, repoRoot: string, task: Task, dryRun: boolean): Promise<Task> {
+  const runsDir = runsDirOf(repoRoot);
+  const stuck = isAgentTask(task) && task.status === IN_PROGRESS_STATUS;
+  const agent = readRun(runsDir, task.number);
+  if (agent?.taskId !== task.id) {
+    // Without a record the factory did not necessarily put it there: a human may be working on it.
+    if (stuck) logChanged(task, "info", `en ${IN_PROGRESS_STATUS} sin un agente registrado en runs/: si quedó colgada, movela a mano`);
+    return task;
+  }
+  if (isAgentRunning(agent)) {
+    if (stuck) logChanged(task, "wait", `el agente de una corrida anterior sigue vivo (pid ${agent.pid})`);
+    return task;
+  }
+  if (!stuck) {
+    // Leftover of a run that ended on its own terms: drop it, so it cannot move the task later.
+    if (!dryRun) rmSync(runFile(runsDir, task.number), { force: true });
+    return task;
+  }
+
+  const linkedUrl = await fetchPrUrl(apiKey, task.id);
+  const url = linkedUrl ?? (await findBranchPr(repoRoot, agent.branch));
+  const status = url ? IN_REVIEW_STATUS : READY_STATUS;
+  if (dryRun) {
+    log(task, "info", `[dry-run] su agente se cortó, pasaría a ${status}`);
+    return { ...task, status };
+  }
+  if (url && !linkedUrl) {
+    await send(apiKey, "POST", `/external-link/task/${task.id}`, { url, title: "Pull request", resourceType: "pull_request" });
+  }
+  await setStatus(apiKey, task, status);
+  await comment(apiKey, task, `La corrida del agente se cortó sin cerrar la task: el dispatcher la pasó a ${status}.`);
+  rmSync(runFile(runsDir, task.number), { force: true });
+  log(task, "wait", `su agente se cortó: pasa a ${status}`);
+  return { ...task, status };
+}
+
+/** Step 0. A task that cannot be recovered now stays as it is and is tried again on the next poll. */
+async function recoverOrphans(apiKey: string, repoRoot: string, tasks: Task[], dryRun: boolean): Promise<Task[]> {
+  const recovered: Task[] = [];
+  for (const task of tasks) {
+    if (inFlight.has(task.id)) {
+      recovered.push(task);
+      continue;
+    }
+    try {
+      recovered.push(await recoverTask(apiKey, repoRoot, task, dryRun));
+    } catch (error) {
+      logError(task, "no pude recuperarla", error);
+      recovered.push(task);
+    }
+  }
+  return recovered;
+}
+
 /** How the terminal names what a PR in review is waiting for. */
 const REVIEW_TEXT: Record<ReviewAction["kind"], string> = {
   wait: "esperando a Crysk",
@@ -894,11 +967,12 @@ async function settleOpenPrs(apiKey: string, repoRoot: string, tasks: Task[], dr
   return needsFix;
 }
 
-/** One poll: settle open PRs, then launch agents for the free slots. Launched agents run in the background. */
+/** One poll: recover cut runs, settle open PRs, then launch agents for the free slots. Launched agents run in the background. */
 async function poll(apiKey: string, options: Options): Promise<void> {
   const { dryRun, maxAgents, model } = options;
   const repoRoot = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
-  const [tasks, blocks] = await Promise.all([fetchAllTasks(apiKey), fetchBlocks(apiKey)]);
+  const [fetched, blocks] = await Promise.all([fetchAllTasks(apiKey), fetchBlocks(apiKey)]);
+  const tasks = await recoverOrphans(apiKey, repoRoot, fetched, dryRun);
 
   // Our own in-flight tasks are settled by their job (afterAgent), never here.
   const needsFix = await settleOpenPrs(apiKey, repoRoot, tasks.filter((task) => !inFlight.has(task.id)), dryRun);
@@ -950,12 +1024,16 @@ async function poll(apiKey: string, options: Options): Promise<void> {
   if (!dryRun) logStatus(current);
 }
 
-/** Runs one agent on one task, then settles its PR (merge, escalate or leave it for a retry). Never rejects. */
+/**
+ * Runs one agent on one task, then settles its PR (merge, escalate or leave it for a retry). Never rejects.
+ * The run file is removed only once the task is settled: if the dispatcher dies before that (waiting
+ * for Crysk takes long) or settling fails, the next poll still knows the task is ours.
+ */
 async function runJob(apiKey: string, repoRoot: string, task: Task, agentRun: AgentRun, existingPr: OpenPr | null): Promise<void> {
   mkdirSync(worktreesDirOf(repoRoot), { recursive: true });
   let prUrl: string | null = existingPr?.url ?? null;
   let failure: string | null = null;
-  const runsDir = join(repoRoot, "tools", "factory", "runs");
+  const runsDir = runsDirOf(repoRoot);
   try {
     const result = await runAgent(agentRun, repoRoot, (pid) => registerRunningAgent(runsDir, task, agentRun, pid));
     writeAgentLog(runsDir, task, result);
@@ -968,20 +1046,22 @@ async function runJob(apiKey: string, repoRoot: string, task: Task, agentRun: Ag
     prUrl = result.prUrl ?? prUrl;
     if (result.usageLimit) {
       pausedUntil = Date.now() + USAGE_LIMIT_PAUSE_MS;
-      await requeueAfterUsageLimit(apiKey, repoRoot, task, agentRun.branch, prUrl, existingPr === null).catch((error: unknown) =>
-        logError(task, "no pude devolverla a la cola", error),
-      );
+      try {
+        await requeueAfterUsageLimit(apiKey, repoRoot, task, agentRun.branch, prUrl, existingPr === null);
+        rmSync(runFile(runsDir, task.number), { force: true });
+      } catch (error) {
+        logError(task, "no pude devolverla a la cola", error);
+      }
       return;
     }
     if (result.isError) failure = "la ejecución del agente terminó con error";
   } catch (error) {
     failure = `el agente no terminó (${error instanceof Error ? error.message : String(error)})`;
     logError(task, failure);
-  } finally {
-    rmSync(runningAgentFile(runsDir, task), { force: true });
   }
   try {
     await afterAgent(apiKey, repoRoot, task, prUrl, existingPr === null, failure);
+    rmSync(runFile(runsDir, task.number), { force: true });
   } catch (error) {
     logError(task, "error al cerrar", error);
   }
