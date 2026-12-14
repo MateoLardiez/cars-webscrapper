@@ -33,9 +33,13 @@ if (command === "pr list") {
   const prs = state.prs.filter((pr) => pr.branch === value("--head"));
   const wanted = value("--state") === "open" ? prs.filter((pr) => pr.state === "OPEN") : prs;
   if (args.includes("--jq")) console.log(wanted[0] ? wanted[0].url : "");
-  else console.log(JSON.stringify(wanted.map((pr) => ({ url: pr.url, state: pr.state }))));
+  else console.log(JSON.stringify(wanted.map((pr) => ({ url: pr.url, state: pr.state, closedAt: pr.closedAt }))));
 } else if (command === "pr view") {
-  console.log(value("--json") === "state" ? state.prs[0].state : "MERGEABLE");
+  const pr = state.prs.find((candidate) => candidate.url === args[2] || candidate.url.endsWith("/" + args[2]));
+  const fields = value("--json");
+  if (fields === "state") console.log(pr.state);
+  else if (fields === "mergeable") console.log("MERGEABLE");
+  else console.log(JSON.stringify({ url: pr.url, state: pr.state, closedAt: pr.closedAt }));
 } else if (command === "pr diff") {
   console.log("tools/scrapling/pacing.py");
 } else if (command === "pr merge") {
@@ -132,7 +136,7 @@ function fakeKaneo(kaneo: Kaneo): Server {
 // ---------- harness ----------
 
 interface FakeState {
-  prs: { url: string; branch: string; state: string }[];
+  prs: { url: string; branch: string; state: string; closedAt?: string }[];
   ghFails?: boolean;
   agentHangs?: boolean;
   cryskHangs?: boolean;
@@ -252,6 +256,11 @@ function recordRun(pid: number, startedAt = new Date()): void {
 }
 
 const openPr = { url: PR_URL, branch: BRANCH, state: "OPEN" };
+const OLD_PR_URL = "https://github.com/owner/repo/pull/12";
+/** Merged long before the run that was cut: the work of an earlier round of the same task. */
+const oldPr = { url: OLD_PR_URL, branch: BRANCH, state: "MERGED", closedAt: "2020-01-01T00:00:00Z" };
+const inAnHour = (): string => new Date(Date.now() + 60 * 60 * 1000).toISOString();
+const linkTo = (url: string) => ({ url, resourceType: "pull_request" });
 
 async function waitFor(condition: () => boolean): Promise<void> {
   const deadline = Date.now() + 15_000;
@@ -294,12 +303,34 @@ describe("dispatcher: tasks left in-progress by a cut run", { timeout: 30_000 },
 
   it("with a PR merged by hand: closes it as done", async () => {
     recordRun(deadPid());
-    setState({ prs: [{ ...openPr, state: "MERGED" }] });
+    setState({ prs: [{ ...openPr, state: "MERGED", closedAt: inAnHour() }] });
 
     await dispatch();
 
     expect(statusWrites()).toEqual(["in-review", "done"]);
     expect(prompts()).toEqual([]);
+  });
+
+  it("ignores a PR closed before the cut run: the task goes back to to-do, not done", async () => {
+    recordRun(deadPid());
+    setState({ prs: [oldPr] });
+    kaneo.links["task-17"] = [linkTo(OLD_PR_URL)];
+
+    await dispatch();
+
+    expect(statusWrites()[0]).toBe("to-do");
+    expect(statusWrites()).not.toContain("done");
+  });
+
+  it("with an old PR still linked, settles the open one of the cut run", async () => {
+    recordRun(deadPid());
+    setState({ prs: [openPr, oldPr] });
+    kaneo.links["task-17"] = [linkTo(OLD_PR_URL)];
+
+    await dispatch();
+
+    expect(statusWrites()[0]).toBe("in-review");
+    expect(prompts()[0]).toContain(`PR existente: ${PR_URL}`);
   });
 
   it("recovers it when the pid now belongs to another process", async () => {

@@ -29,7 +29,15 @@ import { isArea, needsHumanMerge, profileFor } from "./lib/profiles.ts";
 import { formatLine, formatStatus, hhmm, type Mark } from "./lib/log.ts";
 import { isUsageLimit } from "./lib/usageLimit.ts";
 import { isAgentRunning, readRun, runFile } from "./lib/runs.ts";
-import { decideReview, parseCryskStatus, prNumberFromUrl, type ReviewAction } from "./lib/review.ts";
+import {
+  decideReview,
+  newestPrUrl,
+  parseCryskStatus,
+  prNumberFromUrl,
+  runPrUrl,
+  type PrSummary,
+  type ReviewAction,
+} from "./lib/review.ts";
 import {
   AGENT_LABEL,
   DONE_STATUS,
@@ -212,14 +220,13 @@ async function fetchTaskStatus(apiKey: string, taskId: string): Promise<string> 
   return body.status;
 }
 
-/** The task's pull request, from the links the dispatcher stores in Kaneo. */
-async function fetchPrUrl(apiKey: string, taskId: string): Promise<string | null> {
+/** The task's pull requests, from the links the dispatcher stores in Kaneo. */
+async function fetchPrLinks(apiKey: string, taskId: string): Promise<string[]> {
   const body = await getJson(apiKey, `/external-link/task/${taskId}`);
-  if (!Array.isArray(body)) return null;
-  const link = body.find(
-    (raw: unknown) => isRecord(raw) && raw.resourceType === "pull_request" && typeof raw.url === "string",
+  if (!Array.isArray(body)) return [];
+  return body.flatMap((raw: unknown) =>
+    isRecord(raw) && raw.resourceType === "pull_request" && typeof raw.url === "string" ? [raw.url] : [],
   );
-  return isRecord(link) && typeof link.url === "string" ? link.url : null;
 }
 
 async function fetchBlocks(apiKey: string): Promise<Block[]> {
@@ -823,13 +830,24 @@ async function requeueAfterUsageLimit(apiKey: string, repoRoot: string, task: Ta
 
 // ---------- recovery of tasks left in-progress ----------
 
-/** The last PR of a branch in any state. Throws if GitHub does not answer: "no PR" must be certain. */
-async function findBranchPr(repoRoot: string, branch: string): Promise<string | null> {
-  const result = await run("gh", ["pr", "list", "--head", branch, "--state", "all", "--json", "url,state", "--limit", "1"], repoRoot);
-  if (result.code !== 0) throw new Error(`gh pr list --head ${branch} failed: ${result.stderr.trim()}`);
-  const prs: unknown = JSON.parse(result.stdout);
-  const first: unknown = Array.isArray(prs) ? prs[0] : undefined;
-  return isRecord(first) && typeof first.url === "string" ? first.url : null;
+function parsePrSummary(raw: unknown): PrSummary[] {
+  if (!isRecord(raw) || typeof raw.url !== "string" || typeof raw.state !== "string") return [];
+  return [{ url: raw.url, state: raw.state, closedAt: typeof raw.closedAt === "string" ? raw.closedAt : null }];
+}
+
+/** Runs a `gh ... --json` command. Throws if GitHub does not answer: "there is no PR" must be certain. */
+async function ghJson(repoRoot: string, args: string[]): Promise<unknown> {
+  const result = await run("gh", args, repoRoot);
+  if (result.code !== 0) throw new Error(`gh ${args.join(" ")} failed: ${result.stderr.trim()}`);
+  return JSON.parse(result.stdout);
+}
+
+/** Every PR the cut run may be about: its branch's, and the linked one (the title may have changed). */
+async function fetchRunPrs(repoRoot: string, branch: string, linkedUrl: string | null): Promise<PrSummary[]> {
+  const fields = ["--json", "url,state,closedAt"];
+  const ofBranch = await ghJson(repoRoot, ["pr", "list", "--head", branch, "--state", "all", ...fields]);
+  const linked = linkedUrl ? await ghJson(repoRoot, ["pr", "view", linkedUrl, ...fields]) : null;
+  return [...(Array.isArray(ofBranch) ? ofBranch : []), linked].flatMap(parsePrSummary);
 }
 
 /**
@@ -855,14 +873,14 @@ async function recoverTask(apiKey: string, repoRoot: string, task: Task, dryRun:
     return task;
   }
 
-  const linkedUrl = await fetchPrUrl(apiKey, task.id);
-  const url = linkedUrl ?? (await findBranchPr(repoRoot, agent.branch));
+  const links = await fetchPrLinks(apiKey, task.id);
+  const url = runPrUrl(await fetchRunPrs(repoRoot, agent.branch, newestPrUrl(links)), agent.startedAt);
   const status = url ? IN_REVIEW_STATUS : READY_STATUS;
   if (dryRun) {
     log(task, "info", `[dry-run] su agente se cortó, pasaría a ${status}`);
     return { ...task, status };
   }
-  if (url && !linkedUrl) {
+  if (url && !links.includes(url)) {
     await send(apiKey, "POST", `/external-link/task/${task.id}`, { url, title: "Pull request", resourceType: "pull_request" });
   }
   await setStatus(apiKey, task, status);
@@ -930,7 +948,7 @@ interface OpenPr {
 async function settleOpenPrs(apiKey: string, repoRoot: string, tasks: Task[], dryRun: boolean): Promise<Map<string, OpenPr>> {
   const needsFix = new Map<string, OpenPr>();
   for (const task of tasks.filter((t) => isAgentTask(t) && t.status === IN_REVIEW_STATUS)) {
-    let url = await fetchPrUrl(apiKey, task.id);
+    let url = newestPrUrl(await fetchPrLinks(apiKey, task.id));
     if (!url) {
       // The agent may have opened the PR and died before reporting it: look it up by its branch.
       url = await findOpenPr(repoRoot, `agent/CW-${task.number}-${slugify(task.title)}`);
