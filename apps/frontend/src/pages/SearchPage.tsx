@@ -1,6 +1,6 @@
 import { useLocation } from "react-router-dom";
-import { formFromState } from "@/lib/searchForm";
-import { useSearchStream } from "../hooks/useSearchStream.js";
+import { openingForm } from "@/lib/searchForm";
+import { useSearchStreamContext } from "../context/SearchStreamContext.js";
 import { useCatalog } from "../hooks/useCatalog.js";
 import ResultsTable from "../components/ResultsTable.js";
 import ProgressFeed from "../components/ProgressFeed.js";
@@ -10,7 +10,7 @@ import StatusBanner from "../components/StatusBanner.js";
 
 export default function SearchPage() {
   const { catalog, error: catalogError } = useCatalog();
-  const { status, feed, cars, summary, failure, sites, run, cancel } = useSearchStream();
+  const { status, filters, feed, cars, summary, failure, sites, run, cancel } = useSearchStreamContext();
   const running = status === "running";
   // "Repetir búsqueda" in the history arrives here with the saved filters
   const { state } = useLocation();
@@ -33,7 +33,7 @@ export default function SearchPage() {
         <SearchForm
           catalog={catalog}
           running={running}
-          initialForm={formFromState(state)}
+          initialForm={openingForm(state, { running, filters })}
           onSubmit={run}
           onCancel={cancel}
         />

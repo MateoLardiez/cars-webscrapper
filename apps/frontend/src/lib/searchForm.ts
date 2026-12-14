@@ -83,10 +83,23 @@ export function repeatSearchState(filters: SearchFilters): RepeatSearchState {
   return { filters };
 }
 
-// The router state is untyped: anything without filters means a normal, empty form
-export function formFromState(state: unknown): SearchForm {
-  if (typeof state !== "object" || state === null) return EMPTY_FORM;
-  const { filters } = state as Partial<RepeatSearchState>;
+// The router state is untyped: anything without filters asks for nothing
+function filtersFromState(state: unknown): SearchFilters | null {
+  if (typeof state !== "object" || state === null) return null;
+  return (state as Partial<RepeatSearchState>).filters ?? null;
+}
+
+/** The latest search of this session. Filters are null until one is launched. */
+interface LatestSearch {
+  running: boolean;
+  filters: SearchFilters | null;
+}
+
+// What the form shows when the search page opens. A running search wins over a repeated one:
+// the form is locked and has to describe what is being searched.
+export function openingForm(state: unknown, latest: LatestSearch): SearchForm {
+  const repeated = latest.running ? null : filtersFromState(state);
+  const filters = repeated ?? latest.filters;
   return filters ? filtersToForm(filters) : EMPTY_FORM;
 }
 
