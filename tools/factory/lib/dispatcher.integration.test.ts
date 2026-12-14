@@ -88,6 +88,8 @@ interface Kaneo {
   /** Every write, e.g. "PUT /task/status/task-17 in-review". */
   writes: string[];
   comments: string[];
+  /** How many labels fit in one related page, counted over all tasks. Unset: all in one page. */
+  relatedPageSize?: number;
 }
 
 function fakeKaneo(kaneo: Kaneo): Server {
@@ -118,12 +120,20 @@ function fakeKaneo(kaneo: Kaneo): Server {
       }
 
       if (path.startsWith("/task/tasks/")) {
+        // Like the real Kaneo: every related page repeats all the tasks, each with its share of the labels.
+        const labels = kaneo.tasks.flatMap((task) =>
+          task.labels.map((name) => ({ taskId: task.id, id: `${task.id}-${name}`, name })),
+        );
+        const size = kaneo.relatedPageSize ?? Math.max(labels.length, 1);
+        const relatedPage = Number(new URL(request.url ?? "", "http://kaneo").searchParams.get("relatedPage") ?? 1);
+        const inPage = labels.slice((relatedPage - 1) * size, relatedPage * size);
         const tasks = kaneo.tasks.map((task) => ({
           ...task,
           priority: "low",
-          labels: task.labels.map((name) => ({ id: `${task.id}-${name}`, name })),
+          labels: inPage.filter((label) => label.taskId === task.id).map(({ id, name }) => ({ id, name })),
         }));
-        return reply({ data: { columns: [{ tasks }] }, pagination: { totalPages: 1, relatedTotalPages: 1 } });
+        const relatedTotalPages = Math.max(Math.ceil(labels.length / size), 1);
+        return reply({ data: { columns: [{ tasks }] }, pagination: { totalPages: 1, relatedTotalPages } });
       }
       if (path.startsWith("/task-relation/")) return reply([]);
       if (path.startsWith("/external-link/")) return reply(kaneo.links[id] ?? []);
@@ -426,5 +436,21 @@ describe("dispatcher: tasks left in-progress by a cut run", { timeout: 30_000 },
     await dispatch();
 
     expect(statusWrites()).toEqual(["in-review", "done"]);
+  });
+});
+
+describe("dispatcher: labels split over several related pages", { timeout: 30_000 }, () => {
+  it("joins the labels of every page before choosing a task", async () => {
+    kaneo.tasks[0]!.status = "to-do";
+    kaneo.tasks[0]!.labels = ["human-revision", "milestone-1", "agent-task"];
+    kaneo.relatedPageSize = 1;
+
+    const { code, output } = await dispatch();
+
+    expect(code, output).toBe(0);
+    // `agent-task` is only on page 3.
+    expect(prompts(), output).toHaveLength(1);
+    // `human-revision` is only on page 1: the later pages must not replace it.
+    expect(kaneo.writes).toContain("DELETE /label/task-17-human-revision/task");
   });
 });

@@ -233,20 +233,40 @@ async function fetchBlocks(apiKey: string): Promise<Block[]> {
   return parseBlocks(await getJson(apiKey, `/task-relation/project/${PROJECT_ID}`));
 }
 
-async function fetchTasksPage(apiKey: string, page: number): Promise<TasksPage> {
-  return parseTasksPage(await getJson(apiKey, `/task/tasks/${PROJECT_ID}?limit=100&page=${page}`));
+async function fetchTasksPage(apiKey: string, page: number, relatedPage: number): Promise<TasksPage> {
+  return parseTasksPage(
+    await getJson(apiKey, `/task/tasks/${PROJECT_ID}?limit=100&page=${page}&relatedPage=${relatedPage}`),
+  );
+}
+
+/** Joins two copies of a task that come from different related pages, each with some of its labels. */
+function mergeLabels(task: Task, other: Task): Task {
+  return {
+    ...task,
+    labels: [...task.labels, ...other.labels],
+    agentLabelId: task.agentLabelId ?? other.agentLabelId,
+    humanLabelId: task.humanLabelId ?? other.humanLabelId,
+  };
+}
+
+/** One page of tasks with all their labels: Kaneo splits them over related pages that repeat the tasks. */
+async function fetchTasksWithAllLabels(apiKey: string, page: number): Promise<TasksPage> {
+  const first = await fetchTasksPage(apiKey, page, 1);
+  const byId = new Map(first.tasks.map((task) => [task.id, task]));
+  for (let relatedPage = 2; relatedPage <= first.relatedTotalPages; relatedPage++) {
+    for (const task of (await fetchTasksPage(apiKey, page, relatedPage)).tasks) {
+      const known = byId.get(task.id);
+      byId.set(task.id, known ? mergeLabels(known, task) : task);
+    }
+  }
+  return { ...first, tasks: [...byId.values()] };
 }
 
 async function fetchAllTasks(apiKey: string): Promise<Task[]> {
-  const first = await fetchTasksPage(apiKey, 1);
-  if (first.relatedTotalPages > 1) {
-    // Labels come in a separate "related" page. Until we need it, fail loudly
-    // instead of silently missing an `agent-task` label.
-    throw new Error("Labels span more than one related page, which is not supported yet");
-  }
+  const first = await fetchTasksWithAllLabels(apiKey, 1);
   const tasks = [...first.tasks];
   for (let page = 2; page <= first.totalPages; page++) {
-    tasks.push(...(await fetchTasksPage(apiKey, page)).tasks);
+    tasks.push(...(await fetchTasksWithAllLabels(apiKey, page)).tasks);
   }
   return tasks;
 }
