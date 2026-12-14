@@ -12,7 +12,9 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable, Iterator, TextIO
 
-STATE_DIR = Path(__file__).resolve().parent.parent / ".pacing"
+# In the home of the user: the code directory may be read-only (the Docker image),
+# and a fixed path in the shared temp directory could be taken by another user
+STATE_DIR = Path.home() / ".cache" / "cars-webscrapper" / "pacing"
 
 
 def _open_record(path: Path) -> TextIO:

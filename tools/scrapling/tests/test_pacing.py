@@ -1,4 +1,6 @@
 import fcntl
+import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -84,6 +86,35 @@ def test_a_wrong_record_never_makes_it_wait_more_than_the_delay(pacing_state, re
     with turn(time):
         pass
     assert time.waits == [DELAY]
+
+
+_ONE_TURN = """
+from cars_extractors.pacing import request_turn
+
+with request_turn("example.com", 0):
+    pass
+"""
+
+
+def test_it_works_when_the_code_directory_is_read_only(tmp_path):
+    """As in the Docker image: the code belongs to root and another user runs it."""
+    install, home = tmp_path / "install", tmp_path / "home"
+    package = install / "cars_extractors"
+    shutil.copytree(TOOL_DIR / "cars_extractors", package, ignore=shutil.ignore_patterns("__pycache__"))
+    home.mkdir()
+    package.chmod(0o555)
+    install.chmod(0o555)
+    try:
+        run = subprocess.run(
+            [sys.executable, "-B", "-c", _ONE_TURN],
+            cwd=install, env={**os.environ, "HOME": str(home), "PYTHONPATH": str(install)},
+            capture_output=True, text=True, timeout=30,
+        )
+    finally:
+        install.chmod(0o755)
+        package.chmod(0o755)
+    assert run.returncode == 0, run.stderr
+    assert list(home.rglob("example.com"))
 
 
 # One search: its own process, asking the same Asofix site twice. The request is
