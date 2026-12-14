@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 
@@ -25,7 +26,7 @@ def test_results_and_product_urls_use_the_adapter():
 
 
 @pytest.mark.parametrize("url, request_made", [
-    (caballito.START_URL, f"{caballito.API_URL}?per_page=100&_fields=id%2Cname%2Cpermalink%2Cshort_description%2Cattributes"),
+    (caballito.START_URL, f"{caballito.API_URL}?per_page=100&page=1&_fields=id%2Cname%2Cpermalink%2Cshort_description%2Cattributes"),
     (FIT_URL, f"{caballito.API_URL}?slug=honda-fit-1-4-2&_fields=id%2Cname%2Cpermalink%2Cshort_description%2Cattributes"),
 ])
 def test_fetch_asks_the_store_api_for_the_page(url, request_made):
@@ -48,6 +49,27 @@ def test_fetch_asks_the_store_api_for_the_page(url, request_made):
 def test_fetch_rejects_other_pages_without_a_request(url):
     with pytest.raises(ValueError):
         caballito.fetch(url, send=lambda *_: pytest.fail("no request expected"))
+
+
+def test_the_stock_is_read_page_by_page_until_a_short_page():
+    pages = [[{"id": n} for n in range(100)], [{"id": 1}, {"id": 2}, {"id": 3}]]
+    sent = []
+
+    def send(api_url: str) -> tuple[int, bytes]:
+        sent.append(api_url)
+        return 200, json.dumps(pages.pop(0)).encode()
+
+    text = caballito.fetch(caballito.START_URL, send=send)
+
+    assert len(json.loads(text)) == 103
+    assert [parse_qs(urlparse(url).query)["page"] for url in sent] == [["1"], ["2"]]
+
+
+def test_a_store_that_keeps_answering_full_pages_is_an_error():
+    full_page = json.dumps([{"id": n} for n in range(caballito.STOCK_LIMIT)]).encode()
+
+    with pytest.raises(RuntimeError, match="More than"):
+        caballito.fetch(caballito.START_URL, send=lambda _url: (200, full_page))
 
 
 def test_a_failed_request_is_an_error():

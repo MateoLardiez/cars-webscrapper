@@ -34,6 +34,7 @@ API_URL = f"https://{HOSTNAME}/wp-json/wc/store/v1/products"
 # The fields the adapter reads: the rest of a product is not sent
 FIELDS = "id,name,permalink,short_description,attributes"
 STOCK_LIMIT = 100  # WooCommerce's maximum per_page
+MAX_PAGES = 20  # a guard against an API that keeps answering full pages
 
 # A motorcycle has this attribute; a car never does
 MOTORCYCLE_ATTRIBUTE = "Tipo de moto"
@@ -50,24 +51,37 @@ def _send(url: str) -> tuple[int, bytes]:
     return page.status, page.body
 
 
-def _request_url(url: str) -> str:
-    """The Store API URL that answers a results page or a product page URL."""
-    path = urlparse(url).path
-    if path in (PATH_PREFIX, f"{PATH_PREFIX}/"):
-        return f"{API_URL}?{urlencode({'per_page': STOCK_LIMIT, '_fields': FIELDS})}"
-    if path.startswith(f"{PRODUCT_PATH}/"):
-        slug = path[len(PRODUCT_PATH) + 1 :].strip("/")
-        if _SLUG.fullmatch(slug):
-            return f"{API_URL}?{urlencode({'slug': slug, '_fields': FIELDS})}"
-    raise ValueError("Not a Caballito Automotores results or product page")
+def _get(send: Send, api_url: str) -> bytes:
+    status, body = send(api_url)
+    if status != 200:
+        raise RuntimeError(f"HTTP {status}")
+    return body
+
+
+def _stock(send: Send) -> str:
+    """Every product of the store, read page by page. A page with fewer than
+    STOCK_LIMIT products is the last one: the answer is one JSON array of all."""
+    products: list[dict[str, Any]] = []
+    for page in range(1, MAX_PAGES + 1):
+        query = urlencode({"per_page": STOCK_LIMIT, "page": page, "_fields": FIELDS})
+        batch = _products(_get(send, f"{API_URL}?{query}").decode("utf-8"))
+        products.extend(batch)
+        if len(batch) < STOCK_LIMIT:
+            return json.dumps(products)
+    raise RuntimeError(f"More than {MAX_PAGES * STOCK_LIMIT} products in the store")
 
 
 def fetch(url: str, send: Send = _send) -> str:
-    """The Store API answer (JSON text) for a results page or a product page URL."""
-    status, body = send(_request_url(url))
-    if status != 200:
-        raise RuntimeError(f"HTTP {status}")
-    return body.decode("utf-8")
+    """The Store API answer (JSON text) for a results page (the whole stock) or a
+    product page URL."""
+    path = urlparse(url).path
+    if path in (PATH_PREFIX, f"{PATH_PREFIX}/"):
+        return _stock(send)
+    if path.startswith(f"{PRODUCT_PATH}/"):
+        slug = path[len(PRODUCT_PATH) + 1 :].strip("/")
+        if _SLUG.fullmatch(slug):
+            return _get(send, f"{API_URL}?{urlencode({'slug': slug, '_fields': FIELDS})}").decode("utf-8")
+    raise ValueError("Not a Caballito Automotores results or product page")
 
 
 def _products(text: str) -> list[dict[str, Any]]:
