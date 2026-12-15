@@ -1,21 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { canonicalColor, canonicalColors } from "../src/services/search/colors.js";
+import { PALETTE_COLORS } from "@cars-webscrapper/shared";
+import { PALETTE, canonicalColor, canonicalColors } from "../src/services/search/colors.js";
+
+describe("PALETTE", () => {
+  it("has the same colors as the shared list", () => {
+    expect(Object.keys(PALETTE).sort()).toEqual([...PALETTE_COLORS].sort());
+  });
+
+  it.each(PALETTE_COLORS)("has synonyms for %s", (color) => {
+    expect(PALETTE[color].length).toBeGreaterThan(0);
+  });
+});
 
 describe("canonicalColor", () => {
-  it.each([
-    "blanco",
-    "negro",
-    "gris",
-    "plata",
-    "rojo",
-    "azul",
-    "verde",
-    "amarillo",
-    "naranja",
-    "marrón",
-    "beige",
-    "bordó",
-  ])("keeps the palette color %s", (color) => {
+  it.each(PALETTE_COLORS)("keeps the palette color %s", (color) => {
     expect(canonicalColor(color)).toBe(color);
   });
 

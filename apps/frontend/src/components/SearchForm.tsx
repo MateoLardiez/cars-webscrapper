@@ -1,27 +1,12 @@
 import { useState } from "react";
 import { LoaderCircle, Search } from "lucide-react";
-import type { Catalog, SearchFilters } from "@cars-webscrapper/shared";
+import { PALETTE_COLORS, type Catalog, type SearchFilters } from "@cars-webscrapper/shared";
 import { formErrors,formToFilters, hasFormErrors, type SearchForm as FormState } from "../lib/searchForm.js";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import Combobox from "./Combobox.js";
-
-const COLORS = [
-  "blanco",
-  "negro",
-  "gris",
-  "plata",
-  "rojo",
-  "azul",
-  "verde",
-  "amarillo",
-  "naranja",
-  "marrón",
-  "beige",
-  "bordó",
-];
 
 const TRANSMISSION_LABELS: Record<FormState["transmission"], string> = {
   any: "",
@@ -253,7 +238,7 @@ function ColorGroup(props: {
     <fieldset className="space-y-2">
       <legend className="text-sm font-medium">{props.legend}</legend>
       <div className="flex flex-wrap gap-x-4 gap-y-2">
-        {COLORS.map((color) => {
+        {PALETTE_COLORS.map((color) => {
           const id = `${props.name}-${color}`;
           return (
             <div key={color} className="flex items-center gap-2">
