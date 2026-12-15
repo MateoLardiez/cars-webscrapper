@@ -1,0 +1,58 @@
+/** Calls to `gh` (pull requests) and `crysk status`. */
+import { isRecord } from "./json.ts";
+import { parseCryskStatus, type PrSummary } from "./review.ts";
+import { run } from "./shell.ts";
+
+/** MERGEABLE, CONFLICTING or UNKNOWN. GitHub computes it lazily after a push, so UNKNOWN is retried a few times. */
+export async function prMergeable(repoRoot: string, pr: number): Promise<string> {
+  for (let attempt = 0; ; attempt++) {
+    const result = await run("gh", ["pr", "view", String(pr), "--json", "mergeable", "--jq", ".mergeable"], repoRoot);
+    const value = result.stdout.trim();
+    if (value !== "UNKNOWN" || attempt >= 4) return value || "UNKNOWN";
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+  }
+}
+
+export async function prState(repoRoot: string, pr: number): Promise<string> {
+  const result = await run("gh", ["pr", "view", String(pr), "--json", "state", "--jq", ".state"], repoRoot);
+  if (result.code !== 0) throw new Error(`gh pr view ${pr} failed: ${result.stderr.trim()}`);
+  return result.stdout.trim(); // OPEN, MERGED or CLOSED
+}
+
+/** `crysk status --json` for a PR. With `wait`, blocks until the running review ends (Crysk caps it at 90 min). */
+export async function cryskStatus(repoRoot: string, pr: number, wait: boolean) {
+  const args = ["-y", "crysk", "status", "--pr", String(pr), "--json", ...(wait ? ["--wait"] : [])];
+  const result = await run("npx", args, repoRoot);
+  try {
+    return parseCryskStatus(JSON.parse(result.stdout));
+  } catch {
+    throw new Error(`crysk status --pr ${pr} gave no usable JSON (exit ${result.code}): ${result.stderr.trim().slice(-300)}`);
+  }
+}
+
+/** The open PR of a branch, if any: an agent cut short may have opened it without reporting it. */
+export async function findOpenPr(repoRoot: string, branch: string): Promise<string | null> {
+  const result = await run("gh", ["pr", "list", "--head", branch, "--state", "open", "--json", "url", "--jq", ".[0].url // empty"], repoRoot);
+  const url = result.stdout.trim();
+  return result.code === 0 && url !== "" ? url : null;
+}
+
+function parsePrSummary(raw: unknown): PrSummary[] {
+  if (!isRecord(raw) || typeof raw.url !== "string" || typeof raw.state !== "string") return [];
+  return [{ url: raw.url, state: raw.state, closedAt: typeof raw.closedAt === "string" ? raw.closedAt : null }];
+}
+
+/** Runs a `gh ... --json` command. Throws if GitHub does not answer: "there is no PR" must be certain. */
+async function ghJson(repoRoot: string, args: string[]): Promise<unknown> {
+  const result = await run("gh", args, repoRoot);
+  if (result.code !== 0) throw new Error(`gh ${args.join(" ")} failed: ${result.stderr.trim()}`);
+  return JSON.parse(result.stdout);
+}
+
+/** Every PR the cut run may be about: its branch's, and the linked one (the title may have changed). */
+export async function fetchRunPrs(repoRoot: string, branch: string, linkedUrl: string | null): Promise<PrSummary[]> {
+  const fields = ["--json", "url,state,closedAt"];
+  const ofBranch = await ghJson(repoRoot, ["pr", "list", "--head", branch, "--state", "all", ...fields]);
+  const linked = linkedUrl ? await ghJson(repoRoot, ["pr", "view", linkedUrl, ...fields]) : null;
+  return [...(Array.isArray(ofBranch) ? ofBranch : []), linked].flatMap(parsePrSummary);
+}
