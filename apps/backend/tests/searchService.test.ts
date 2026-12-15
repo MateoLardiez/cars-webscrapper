@@ -59,6 +59,7 @@ describe("runSearch", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     mocks.searches.create.mockResolvedValue({ id: 7 });
+    mocks.searches.markDone.mockResolvedValue({ id: 7, carsFound: 3 });
     mocks.extractor = {
       sites: async () => ({ sites: [{ id: "alpha", start_url: "start", currency: "USD" }] }),
       site: async () => ({ supported: true, currency: "USD" }),
@@ -167,6 +168,17 @@ describe("runSearch", () => {
 
     expect(mocks.searches.markDone).toHaveBeenCalledTimes(1);
     expect(mocks.searches.markCancelled).not.toHaveBeenCalled();
+  });
+
+  it("emits done with the count from markDone without rereading the search", async () => {
+    const res = new FakeResponse();
+    const write = vi.spyOn(res, "write");
+
+    await run(res);
+
+    expect(mocks.searches.findById).not.toHaveBeenCalled();
+    const events = write.mock.calls.map(([chunk]) => chunk);
+    expect(events.some((chunk) => chunk.includes('"type":"done"') && chunk.includes('"carsFound":3'))).toBe(true);
   });
 
   it("stores a search that runs to the end as done", async () => {

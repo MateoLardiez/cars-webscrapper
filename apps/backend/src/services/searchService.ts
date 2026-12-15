@@ -108,9 +108,8 @@ export async function runSearch(filters: SearchFilters, res: Response) {
       sendSseEvent(res, { type: "extraction_failed", reason });
       return;
     }
-    await searchRepository.markDone(search.id, durationMs, NO_USAGE, failureReason);
-    const updated = await searchRepository.findById(search.id);
-    sendSseEvent(res, { type: "done", carsFound: updated?.carsFound ?? 0, durationMs, usage: NO_USAGE });
+    const done = await searchRepository.markDone(search.id, durationMs, NO_USAGE, failureReason);
+    sendSseEvent(res, { type: "done", carsFound: done.carsFound, durationMs, usage: NO_USAGE });
   } catch (err) {
     const durationMs = Date.now() - startedAt;
     // Reading the list of sites throws when the abort kills it
