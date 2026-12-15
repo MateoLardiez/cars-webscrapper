@@ -220,7 +220,12 @@ export async function addHumanLabel(apiKey: string, task: Task): Promise<void> {
   });
 }
 
-/** An agent takes the task again: it no longer waits for a human. */
-export async function removeHumanLabel(apiKey: string, task: Task): Promise<void> {
-  if (task.humanLabelId) await send(apiKey, "DELETE", `/label/${task.humanLabelId}/task`);
+/**
+ * An agent takes the task again: it no longer waits for a human. Returns the task as it is now, without
+ * the label id, so a later `addHumanLabel` on it creates the label again instead of skipping it.
+ */
+export async function removeHumanLabel(apiKey: string, task: Task): Promise<Task> {
+  if (!task.humanLabelId) return task;
+  await send(apiKey, "DELETE", `/label/${task.humanLabelId}/task`);
+  return { ...task, humanLabelId: null };
 }

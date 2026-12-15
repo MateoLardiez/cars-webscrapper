@@ -254,9 +254,12 @@ async function poll(apiKey: string, options: Options): Promise<void> {
     }
     forgetMessage(task);
     log(task, "start", `${what}: ${describe(task)}`);
-    await removeHumanLabel(apiKey, task).catch((error: unknown) => logError(task, `no pude sacarle ${HUMAN_LABEL}`, error));
+    const released = await removeHumanLabel(apiKey, task).catch((error: unknown) => {
+      logError(task, `no pude sacarle ${HUMAN_LABEL}`, error);
+      return task;
+    });
     startedAt.set(task.id, { taskNumber: task.number, startedAt: new Date() });
-    const job = runJob(apiKey, repoRoot, task, agentRun, existingPr).finally(() => {
+    const job = runJob(apiKey, repoRoot, released, agentRun, existingPr).finally(() => {
       inFlight.delete(task.id);
       startedAt.delete(task.id);
       requestWake(); // a slot is free: look for the next task right away
