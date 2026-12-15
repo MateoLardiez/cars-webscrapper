@@ -79,13 +79,6 @@ export const searchRepository = {
     });
   },
 
-  async markTimeout(id: number, durationMs: number) {
-    return db.search.update({
-      where: { id },
-      data: { status: "timeout", durationMs },
-    });
-  },
-
   // Fails every search still marked as running and returns how many there were.
   // `carsFound` is only written when a search closes, so it is counted here too
   async markInterrupted(reason: string) {

@@ -26,7 +26,7 @@ Flow: `POST /searches` (SSE stream) -> `searchController` -> `searchService` -> 
 - Pages are fetched through Scrapling, installed into `tools/scrapling/.venv` and `.browsers` (gitignored, about 1 GB) by `npm run setup:scrapling`. Paths to the venv/binaries are centralized in `apps/backend/src/lib/scrapling.ts`.
 - `apps/shared` holds code shared by both sides: `types.ts` (SearchFilters, SseEvent, SiteStatus, shared between backend and frontend) and `catalog.json` (brands and models), which the backend, frontend form and Python adapters all read. Add a brand or model only after checking it on each site.
 - Frontend (React 19, Vite, Tailwind 4, shadcn/ui in `components/ui`): `useSearchStream` consumes the SSE stream; pages are Search, History and HistoryDetail. `lib/searchForm.ts` converts form state to filters.
-- `services/agent/` (Claude Agent SDK) is the original natural-language design and is no longer called by the search path. `PLANNING.md` and `PRODUCT.md` still describe that older agent design, so trust the code and README over them.
+- `PLANNING.md` and `PRODUCT.md` still describe the original natural-language agent design, which no longer exists in the code, so trust the code and README over them.
 
 ## Tooling notes
 
