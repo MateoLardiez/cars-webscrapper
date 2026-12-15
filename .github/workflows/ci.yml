@@ -42,15 +42,11 @@ jobs:
       - name: Typecheck factory UI
         run: npx tsc --noEmit -p tools/factory/ui
 
-  # Separate job so a known frontend type error does not hide the other results.
-  # `continue-on-error` keeps it from failing the PR while CW-52 (the type error in
-  # apps/frontend/src/lib/api.ts) is open. Once CW-52 is merged, delete that line so
-  # this check becomes blocking.
+  # Separate job so a frontend type error does not hide the other results.
   typecheck-frontend:
     name: Node (frontend types)
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    continue-on-error: true
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 

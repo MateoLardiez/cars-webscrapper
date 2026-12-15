@@ -18,7 +18,8 @@ vi.mock("../src/lib/db.js", async () => {
   const { PrismaClient } = await import("../src/generated/prisma/index.js");
   const { join } = await import("node:path");
   return {
-    db: new PrismaClient({ datasourceUrl: `file:${join(testDir, "test.db")}` }),
+    // One connection, so the migration statements always run in order on the same one
+    db: new PrismaClient({ datasourceUrl: `file:${join(testDir, "test.db")}?connection_limit=1` }),
   };
 });
 
