@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { createUsdConverter } from "../src/services/search/currency.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createRateCache, createUsdConverter } from "../src/services/search/currency.js";
 
 function fakeFetch(responses: Response[]) {
   const urls: string[] = [];
@@ -14,21 +14,27 @@ function fakeFetch(responses: Response[]) {
 
 const rates = (usd: number) => Response.json({ rates: { USD: usd } });
 
+function converter(fn: typeof fetch, extra: Parameters<typeof createUsdConverter>[0] = {}) {
+  return createUsdConverter({ fetchFn: fn, cache: createRateCache(), ...extra });
+}
+
+afterEach(() => vi.restoreAllMocks());
+
 describe("createUsdConverter", () => {
   it("returns USD amounts without a request", async () => {
     const { fn, urls } = fakeFetch([]);
-    expect(await createUsdConverter(fn).toUsd(500, "usd")).toBe(500);
+    expect(await converter(fn).toUsd(500, "usd")).toBe(500);
     expect(urls).toEqual([]);
   });
 
   it("converts and rounds to cents", async () => {
     const { fn } = fakeFetch([rates(0.000823)]);
-    expect(await createUsdConverter(fn).toUsd(12_140_000, "ARS")).toBe(9991.22);
+    expect(await converter(fn).toUsd(12_140_000, "ARS")).toBe(9991.22);
   });
 
   it("fetches each currency rate once, even for concurrent calls", async () => {
     const { fn, urls } = fakeFetch([rates(0.001)]);
-    const { toUsd } = createUsdConverter(fn);
+    const { toUsd } = converter(fn);
     const results = await Promise.all([toUsd(1000, "ARS"), toUsd(2000, "ars")]);
     expect(results).toEqual([1, 2]);
     expect(urls).toEqual(["https://api.exchangerate-api.com/v4/latest/ARS"]);
@@ -36,16 +42,70 @@ describe("createUsdConverter", () => {
 
   it("does not cache a failed request", async () => {
     const { fn, urls } = fakeFetch([new Response("", { status: 500 }), rates(0.001)]);
-    const { toUsd } = createUsdConverter(fn);
-    await expect(toUsd(1000, "ARS")).rejects.toThrow("HTTP 500");
+    const { toUsd } = converter(fn);
+    await expect(toUsd(1000, "ARS")).rejects.toThrow("Exchange rate for ARS failed: HTTP 500");
     expect(await toUsd(1000, "ARS")).toBe(1);
     expect(urls).toHaveLength(2);
   });
 
   it("exposes the raw rate", async () => {
     const { fn } = fakeFetch([rates(0.000646)]);
-    const { usdRate } = createUsdConverter(fn);
+    const { usdRate } = converter(fn);
     expect(await usdRate("ARS")).toBe(0.000646);
     expect(await usdRate("USD")).toBe(1);
+  });
+
+  it("fails when the request never answers", async () => {
+    const hanging: typeof fetch = (_input, init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+      });
+    const { usdRate } = converter(hanging, { timeoutMs: 20 });
+    await expect(usdRate("ARS")).rejects.toThrow("Exchange rate for ARS failed");
+  });
+
+  describe("cache", () => {
+    it("shares the rate between converters within the TTL", async () => {
+      const { fn, urls } = fakeFetch([rates(0.001)]);
+      const cache = createRateCache();
+      let time = 0;
+      const options = { cache, now: () => time, ttlMs: 1000 };
+      await converter(fn, options).usdRate("ARS");
+      time = 999;
+      expect(await converter(fn, options).usdRate("ARS")).toBe(0.001);
+      expect(urls).toHaveLength(1);
+    });
+
+    it("fetches again once the TTL has passed", async () => {
+      const { fn, urls } = fakeFetch([rates(0.001), rates(0.002)]);
+      let time = 0;
+      const options = { cache: createRateCache(), now: () => time, ttlMs: 1000 };
+      expect(await converter(fn, options).usdRate("ARS")).toBe(0.001);
+      time = 1000;
+      expect(await converter(fn, options).usdRate("ARS")).toBe(0.002);
+      expect(urls).toHaveLength(2);
+    });
+
+    it("keeps one rate for the whole life of a converter", async () => {
+      const { fn, urls } = fakeFetch([rates(0.001), rates(0.002)]);
+      let time = 0;
+      const { usdRate } = converter(fn, { now: () => time, ttlMs: 1000 });
+      expect(await usdRate("ARS")).toBe(0.001);
+      time = 5000;
+      expect(await usdRate("ARS")).toBe(0.001);
+      expect(urls).toHaveLength(1);
+    });
+
+    it("uses the expired rate when the refresh fails", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const { fn, urls } = fakeFetch([rates(0.001), new Response("", { status: 503 })]);
+      let time = 0;
+      const options = { cache: createRateCache(), now: () => time, ttlMs: 1000 };
+      await converter(fn, options).usdRate("ARS");
+      time = 5000;
+      expect(await converter(fn, options).usdRate("ARS")).toBe(0.001);
+      expect(urls).toHaveLength(2);
+      expect(warn).toHaveBeenCalledOnce();
+    });
   });
 });
