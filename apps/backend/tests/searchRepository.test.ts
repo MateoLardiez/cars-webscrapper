@@ -112,8 +112,8 @@ describe("searchRepository.markInterrupted", () => {
     await searchRepository.markDone(done.id, 10, null, "beta failed");
     const failed = await searchRepository.create("failed", "");
     await searchRepository.markFailed(failed.id, "boom", 20);
-    const timedOut = await searchRepository.create("timeout", "");
-    await searchRepository.markTimeout(timedOut.id, 30);
+    const cancelled = await searchRepository.create("cancelled", "");
+    await searchRepository.markCancelled(cancelled.id, "cancelled", 30);
     const before = await searchRepository.findAll();
 
     const count = await searchRepository.markInterrupted("restarted");
