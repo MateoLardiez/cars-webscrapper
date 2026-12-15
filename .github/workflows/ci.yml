@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# The jobs only read the repo. No secrets are used here.
+permissions:
+  contents: read
+
+# A new push to the same PR cancels the older run. On main every run finishes.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  node:
+    name: Node (tests and types)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      # The backend imports the generated Prisma client, so tests and tsc need it.
+      - name: Generate Prisma client
+        run: npx prisma generate
+        working-directory: apps/backend
+
+      - run: npm test
+
+      - name: Typecheck backend
+        run: npx tsc --noEmit -p apps/backend
+
+      - name: Typecheck factory UI
+        run: npx tsc --noEmit -p tools/factory/ui
+
+  # Separate job so a frontend type error does not hide the other results.
+  typecheck-frontend:
+    name: Node (frontend types)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Typecheck frontend
+        run: npx tsc --noEmit -p apps/frontend
+
+  python:
+    name: Python (scrapling tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: tools/scrapling/uv.lock
+
+      # No browser install: the tests run against saved fixtures.
+      - name: Install dependencies
+        run: uv sync --frozen
+        working-directory: tools/scrapling
+
+      - name: Run pytest
+        run: uv run pytest
+        working-directory: tools/scrapling

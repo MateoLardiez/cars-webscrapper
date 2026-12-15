@@ -30,7 +30,7 @@ export async function streamSearch(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(filters),
-    signal,
+    signal: signal ?? null,
   });
 
   if (!res.ok) {
