@@ -101,6 +101,24 @@ export interface SiteStatus {
  */
 export const CANCELLED_REASON = "Cancelada";
 
+/** The colors the search form offers and the API accepts, in the order the form shows them. */
+export const PALETTE_COLORS = [
+  "blanco",
+  "negro",
+  "gris",
+  "plata",
+  "rojo",
+  "azul",
+  "verde",
+  "amarillo",
+  "naranja",
+  "marrón",
+  "beige",
+  "bordó",
+] as const;
+
+export type PaletteColor = (typeof PALETTE_COLORS)[number];
+
 export type SseEvent =
   /** First event of a search, so the client can read it back if it closes the stream. */
   | { type: "search_started"; searchId: number }

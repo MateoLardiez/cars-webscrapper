@@ -1,8 +1,10 @@
+import type { PaletteColor } from "@cars-webscrapper/shared";
 import { normalizeName } from "./catalog.js";
 
 // The colors of the search form, each with the other names sites use for it.
 // Names are written normalized: lowercase and without accents.
-const PALETTE: Record<string, string[]> = {
+// Typed on the shared list, so a color missing here fails the type check.
+export const PALETTE: Record<PaletteColor, string[]> = {
   blanco: ["blanco", "blanca", "white"],
   negro: ["negro", "negra", "black"],
   gris: ["gris", "grafito", "plomo", "gray", "grey"],
