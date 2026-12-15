@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import { searchRepository } from "../repositories/searchRepository.js";
 import { getSearchDetail, runSearch } from "../services/searchService.js";
 import { parseSearchId, parseSearchRequest } from "../services/search/request.js";
+import { tryAcquireSearchSlot } from "../services/search/searchSlots.js";
 import { canonicalTransmission } from "../services/search/filters.js";
 
 export const searchController = {
@@ -11,7 +12,17 @@ export const searchController = {
       res.status(400).json({ error: parsed.error });
       return;
     }
-    await runSearch(parsed.filters, res);
+    // Before the SSE opens, so the client gets a plain JSON error it can show
+    const release = tryAcquireSearchSlot();
+    if (!release) {
+      res.status(429).json({ error: "Hay demasiadas búsquedas en curso, probá en unos minutos" });
+      return;
+    }
+    try {
+      await runSearch(parsed.filters, res);
+    } finally {
+      release();
+    }
   },
 
   async list(_req: Request, res: Response) {
