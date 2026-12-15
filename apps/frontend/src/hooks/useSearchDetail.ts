@@ -9,10 +9,17 @@ type SearchDetailState =
   | { status: "missing" }
   | { status: "error" };
 
-export function useSearchDetail(id: number): SearchDetailState {
-  const [state, setState] = useState<SearchDetailState>({ status: "loading" });
+// A null id is not a valid search id: nothing is requested and the search counts as missing
+export function useSearchDetail(id: number | null): SearchDetailState {
+  const [state, setState] = useState<SearchDetailState>(
+    id === null ? { status: "missing" } : { status: "loading" },
+  );
 
   useEffect(() => {
+    if (id === null) {
+      setState({ status: "missing" });
+      return;
+    }
     // The id may change before the answer arrives: a late one must not replace the current search
     let stale = false;
     setState({ status: "loading" });
