@@ -81,9 +81,35 @@ describe("searchRepository filters and site results", () => {
   it("leaves the filters out of the list", async () => {
     await searchRepository.create("with filters", "", "{}");
 
-    const [listed] = await searchRepository.findAll();
+    const { searches } = await searchRepository.findPage(50, null);
 
-    expect(listed).not.toHaveProperty("filters");
+    expect(searches[0]).not.toHaveProperty("filters");
+  });
+});
+
+describe("searchRepository.findPage", () => {
+  it("pages newest first and ends with a null cursor", async () => {
+    const ids: number[] = [];
+    for (let i = 0; i < 5; i++) ids.push((await searchRepository.create(`s${i}`, "")).id);
+
+    const first = await searchRepository.findPage(2, null);
+    expect(first.searches.map((s) => s.id)).toEqual([ids[4], ids[3]]);
+    expect(first.nextCursor).toBe(ids[3]);
+
+    const second = await searchRepository.findPage(2, first.nextCursor);
+    expect(second.searches.map((s) => s.id)).toEqual([ids[2], ids[1]]);
+    expect(second.nextCursor).toBe(ids[1]);
+
+    const last = await searchRepository.findPage(2, second.nextCursor);
+    expect(last.searches.map((s) => s.id)).toEqual([ids[0]]);
+    expect(last.nextCursor).toBeNull();
+  });
+
+  it("has no next cursor when the results fit exactly in one page", async () => {
+    await searchRepository.create("a", "");
+    await searchRepository.create("b", "");
+
+    expect((await searchRepository.findPage(2, null)).nextCursor).toBeNull();
   });
 });
 
@@ -114,11 +140,11 @@ describe("searchRepository.markInterrupted", () => {
     await searchRepository.markFailed(failed.id, "boom", 20);
     const cancelled = await searchRepository.create("cancelled", "");
     await searchRepository.markCancelled(cancelled.id, "cancelled", 30);
-    const before = await searchRepository.findAll();
+    const before = await searchRepository.findPage(50, null);
 
     const count = await searchRepository.markInterrupted("restarted");
 
     expect(count).toBe(0);
-    expect(await searchRepository.findAll()).toEqual(before);
+    expect(await searchRepository.findPage(50, null)).toEqual(before);
   });
 });

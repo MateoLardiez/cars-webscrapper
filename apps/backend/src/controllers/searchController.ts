@@ -1,7 +1,7 @@
 import type { Request, Response } from "express";
 import { searchRepository } from "../repositories/searchRepository.js";
 import { getSearchDetail, runSearch } from "../services/searchService.js";
-import { parseSearchId, parseSearchRequest } from "../services/search/request.js";
+import { parseListQuery, parseSearchId, parseSearchRequest } from "../services/search/request.js";
 import { tryAcquireSearchSlot } from "../services/search/searchSlots.js";
 import { canonicalTransmission } from "../services/search/filters.js";
 
@@ -25,9 +25,13 @@ export const searchController = {
     }
   },
 
-  async list(_req: Request, res: Response) {
-    const searches = await searchRepository.findAll();
-    res.json(searches);
+  async list(req: Request, res: Response) {
+    const query = parseListQuery(req.query);
+    if (!query.ok) {
+      res.status(400).json({ error: query.error });
+      return;
+    }
+    res.json(await searchRepository.findPage(query.limit, query.cursor));
   },
 
   async getById(req: Request, res: Response) {

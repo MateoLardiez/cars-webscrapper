@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseSearchId, parseSearchRequest } from "../src/services/search/request.js";
+import { parseListQuery, parseSearchId, parseSearchRequest } from "../src/services/search/request.js";
 
 describe("parseSearchId", () => {
   it("accepts a positive integer", () => {
@@ -15,6 +15,29 @@ describe("parseSearchId", () => {
     ["a number too big to be exact", "99999999999999999999"],
   ])("rejects %s", (_label, raw) => {
     expect(parseSearchId(raw)).toBeNull();
+  });
+});
+
+describe("parseListQuery", () => {
+  it("defaults to 50 results from the newest", () => {
+    expect(parseListQuery({})).toEqual({ ok: true, limit: 50, cursor: null });
+  });
+
+  it("accepts a limit up to 200 and a cursor", () => {
+    expect(parseListQuery({ limit: "200", cursor: "7" })).toEqual({ ok: true, limit: 200, cursor: 7 });
+  });
+
+  it.each([
+    ["a limit of zero", { limit: "0" }],
+    ["a limit above 200", { limit: "201" }],
+    ["a text limit", { limit: "abc" }],
+    ["a repeated limit", { limit: ["1", "2"] }],
+    ["a negative cursor", { cursor: "-1" }],
+    ["a decimal cursor", { cursor: "1.5" }],
+    ["an empty cursor", { cursor: "" }],
+    ["a repeated cursor", { cursor: ["1", "2"] }],
+  ])("rejects %s", (_label, query) => {
+    expect(parseListQuery(query).ok).toBe(false);
   });
 });
 
