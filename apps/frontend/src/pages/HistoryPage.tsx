@@ -57,11 +57,9 @@ export default function HistoryPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {searches.map((s, i) => (
+              {searches.map((s) => (
                 <TableRow key={s.id}>
-                  <TableCell className="font-mono text-xs text-muted-foreground">
-                    {String(searches.length - i).padStart(3, "0")}
-                  </TableCell>
+                  <TableCell className="font-mono text-xs text-muted-foreground">{s.id}</TableCell>
                   <TableCell className="w-full max-w-0">
                     <Link
                       to={`/history/${s.id}`}
