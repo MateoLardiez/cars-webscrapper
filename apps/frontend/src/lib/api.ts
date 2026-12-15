@@ -1,8 +1,9 @@
-import type { Catalog, Search, SearchDetail, SearchFilters, Car, SseEvent } from "@cars-webscrapper/shared";
+import type { Catalog, SearchPage, SearchDetail, SearchFilters, Car, SseEvent } from "@cars-webscrapper/shared";
 import { HttpError } from "./loadError.js";
 
-export async function listSearches(): Promise<Search[]> {
-  const res = await fetch("/searches");
+// `cursor` is the `nextCursor` of the previous page; without it the newest page is returned
+export async function listSearches(cursor?: number): Promise<SearchPage> {
+  const res = await fetch(cursor === undefined ? "/searches" : `/searches?cursor=${cursor}`);
   if (!res.ok) throw new HttpError(res.status);
   return res.json();
 }

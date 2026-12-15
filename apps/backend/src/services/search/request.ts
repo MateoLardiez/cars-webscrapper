@@ -86,6 +86,32 @@ export function parseSearchRequest(body: unknown): SearchRequestResult {
   return { ok: true, filters };
 }
 
+export const DEFAULT_PAGE_SIZE = 50;
+export const MAX_PAGE_SIZE = 200;
+
+export type ListQueryResult =
+  | { ok: true; limit: number; cursor: number | null }
+  | { ok: false; error: string };
+
+// Validates ?limit and ?cursor of GET /searches. A repeated parameter arrives as an array, so
+// anything that is not a plain string is rejected.
+export function parseListQuery(query: { limit?: unknown; cursor?: unknown }): ListQueryResult {
+  let limit = DEFAULT_PAGE_SIZE;
+  if (query.limit !== undefined) {
+    const parsed = typeof query.limit === "string" ? parseSearchId(query.limit) : null;
+    if (parsed === null || parsed > MAX_PAGE_SIZE) {
+      return { ok: false, error: `Invalid limit: must be an integer between 1 and ${MAX_PAGE_SIZE}` };
+    }
+    limit = parsed;
+  }
+  let cursor: number | null = null;
+  if (query.cursor !== undefined) {
+    cursor = typeof query.cursor === "string" ? parseSearchId(query.cursor) : null;
+    if (cursor === null) return { ok: false, error: "Invalid cursor" };
+  }
+  return { ok: true, limit, cursor };
+}
+
 // Turns the :id of GET /searches/:id into a positive integer, or null if it is not one.
 // The regex rejects "abc", "-1", "1.5" and "" before Number() runs, so NaN never reaches Prisma.
 export function parseSearchId(raw: string): number | null {

@@ -17,9 +17,20 @@ export const searchRepository = {
   },
 
   // The list leaves the filters out: they are only served, parsed, with the detail
-  async findAll() {
-    const searches = await db.search.findMany({ orderBy: { id: "desc" } });
-    return searches.map(({ filters: _filters, ...search }) => search);
+  // Newest first. `cursor` is the id of the last search of the previous page.
+  // It reads one extra row to know whether another page exists.
+  async findPage(limit: number, cursor: number | null) {
+    const rows = await db.search.findMany({
+      where: cursor === null ? {} : { id: { lt: cursor } },
+      orderBy: { id: "desc" },
+      take: limit + 1,
+    });
+    const page = rows.slice(0, limit);
+    const last = page[page.length - 1];
+    return {
+      searches: page.map(({ filters: _filters, ...search }) => search),
+      nextCursor: rows.length > limit && last ? last.id : null,
+    };
   },
 
   async findById(id: number) {

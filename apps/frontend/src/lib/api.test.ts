@@ -25,9 +25,25 @@ describe("listSearches", () => {
     await expect(listSearches()).rejects.toEqual(new HttpError(500));
   });
 
-  it("returns the searches of a successful response", async () => {
-    respondWith(200, []);
+  it("returns the page of a successful response", async () => {
+    respondWith(200, { searches: [], nextCursor: null });
 
-    await expect(listSearches()).resolves.toEqual([]);
+    await expect(listSearches()).resolves.toEqual({ searches: [], nextCursor: null });
+  });
+
+  it("asks for the first page without a cursor", async () => {
+    respondWith(200, { searches: [], nextCursor: null });
+
+    await listSearches();
+
+    expect(fetch).toHaveBeenCalledWith("/searches");
+  });
+
+  it("sends the cursor to get the next page", async () => {
+    respondWith(200, { searches: [], nextCursor: null });
+
+    await listSearches(42);
+
+    expect(fetch).toHaveBeenCalledWith("/searches?cursor=42");
   });
 });

@@ -4,6 +4,7 @@ import { useSearchHistory } from "../hooks/useSearchHistory.js";
 import LoadError from "../components/LoadError.js";
 import StatusBadge from "../components/StatusBadge.js";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
@@ -15,7 +16,7 @@ import {
 } from "@/components/ui/table";
 
 export default function HistoryPage() {
-  const state = useSearchHistory();
+  const { state, loadMore } = useSearchHistory();
   const searches = state.status === "loaded" ? state.searches : [];
 
   return (
@@ -79,6 +80,17 @@ export default function HistoryPage() {
               ))}
             </TableBody>
           </Table>
+        </div>
+      )}
+
+      {state.status === "loaded" && state.nextCursor !== null && (
+        <div className="flex flex-col items-center gap-2">
+          {state.moreFailed && (
+            <p className="text-sm text-destructive">No se pudieron cargar más búsquedas.</p>
+          )}
+          <Button variant="outline" onClick={loadMore} disabled={state.loadingMore}>
+            {state.loadingMore ? "Cargando..." : "Cargar más"}
+          </Button>
         </div>
       )}
     </div>

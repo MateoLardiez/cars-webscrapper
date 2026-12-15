@@ -74,6 +74,12 @@ export interface Search {
   costUsd: number | null;
 }
 
+/** One page of the history, newest first. `nextCursor` is the id to pass as `cursor` for the next page, or null on the last one. */
+export interface SearchPage {
+  searches: Search[];
+  nextCursor: number | null;
+}
+
 /** One search with what it asked for and what each site returned. */
 export interface SearchDetail extends Search {
   /** Null for searches saved before the filters were stored. */
