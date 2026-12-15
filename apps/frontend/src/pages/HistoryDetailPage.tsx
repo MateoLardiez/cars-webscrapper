@@ -2,6 +2,7 @@ import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, RotateCcw, SearchX } from "lucide-react";
 import { useSearchDetail } from "../hooks/useSearchDetail.js";
 import { repeatSearchState } from "@/lib/searchForm";
+import { parseSearchId } from "@/lib/searchId";
 import { showsFailureReason } from "@/lib/searchStatus";
 import LoadError from "../components/LoadError.js";
 import ResultsTable from "../components/ResultsTable.js";
@@ -13,7 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 export default function HistoryDetailPage() {
   const { id } = useParams<{ id: string }>();
-  const state = useSearchDetail(Number(id));
+  const state = useSearchDetail(parseSearchId(id));
 
   if (state.status === "loading") {
     return (
