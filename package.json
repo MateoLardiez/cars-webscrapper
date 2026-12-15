@@ -2,6 +2,7 @@
   "name": "cars-webscrapper",
   "version": "0.0.0",
   "private": true,
+  "type": "module",
   "workspaces": [
     "apps/backend",
     "apps/frontend",
@@ -13,11 +14,17 @@
     "dev": "concurrently \"npm --workspace @cars-webscrapper/backend run dev\" \"npm --workspace @cars-webscrapper/frontend run dev\"",
     "setup:scrapling": "bash tools/scrapling/setup.sh",
     "build": "npm --workspaces --if-present run build",
-    "lint": "npm --workspaces --if-present run lint",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
     "test": "npm --workspaces --if-present run test",
     "factory:ui": "npm --workspace @cars-webscrapper/factory-ui run dev"
   },
   "devDependencies": {
-    "concurrently": "^8.2.0"
+    "@eslint/js": "^9.39.5",
+    "concurrently": "^8.2.0",
+    "eslint": "^9.39.5",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
+    "typescript-eslint": "^8.76.0"
   }
 }
