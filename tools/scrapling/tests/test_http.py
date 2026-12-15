@@ -1,3 +1,4 @@
+import importlib
 import threading
 from types import SimpleNamespace
 
@@ -23,7 +24,7 @@ class FakeManager:
 
     def get(self, url, **options):
         self.requests.append(url)
-        return SimpleNamespace(status=self.status, body=b"ok")
+        return SimpleNamespace(status=self.status, body=b"ok", html_content="<html></html>")
 
 
 @pytest.fixture(autouse=True)
@@ -49,6 +50,36 @@ def test_each_thread_gets_its_own_session():
     worker.start()
     worker.join()
     assert len(FakeManager.created) == 2
+
+
+@pytest.mark.parametrize(
+    "module", ["asofix", "autocity", "caballito", "giroautomotor", "kansai", "tutecars"]
+)
+def test_adapter_send_goes_through_the_shared_session(module):
+    adapter = importlib.import_module(f"cars_extractors.{module}")
+    adapter._send("https://a.test/1")
+    assert FakeManager.created[0].requests == ["https://a.test/1"]
+
+
+def test_sanblas_get_goes_through_the_shared_session():
+    from cars_extractors import sanblas
+
+    sanblas._send("GET", "https://a.test/1")
+    assert FakeManager.created[0].requests == ["https://a.test/1"]
+
+
+def test_autopremium_get_goes_through_the_shared_session():
+    from cars_extractors import autopremium
+
+    autopremium._get("https://a.test/1")
+    assert FakeManager.created[0].requests == ["https://a.test/1"]
+
+
+def test_service_fetch_html_goes_through_the_shared_session():
+    from cars_extractors import service
+
+    service._fetch_html("https://a.test/1")
+    assert FakeManager.created[0].requests == ["https://a.test/1"]
 
 
 def test_fetch_returns_any_status():

@@ -20,7 +20,7 @@ from scrapling.fetchers import Fetcher
 
 from .catalog import canonical_brand, canonical_model, split_brand_model
 from .errors import ListingGone
-from .http import fetch
+from .http import fetch as http_fetch
 
 SITE_ID = "sanblas"
 # Every car is read from the one API endpoint: a 404 is the API failing
@@ -51,7 +51,7 @@ def _send(method: str, url: str) -> tuple[int, bytes]:
     if method == "POST":
         page = Fetcher.post(url, data="", headers={"Content-Type": "application/json"}, **options)
     else:
-        page = fetch(url, follow_redirects=False)
+        page = http_fetch(url, follow_redirects=False)
     return page.status, page.body
 
 

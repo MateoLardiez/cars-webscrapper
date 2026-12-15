@@ -30,7 +30,7 @@ from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
 from .catalog import canonical_brand, canonical_model, normalize, slugify
 from .errors import ListingGone
-from .http import fetch
+from .http import fetch as http_fetch
 from .pacing import request_turn
 
 PATH_PREFIX = "/usados"
@@ -55,7 +55,7 @@ Get = Callable[[str], str]
 
 
 def _send(url: str) -> tuple[int, bytes | str]:
-    page = fetch(url)
+    page = http_fetch(url)
     return page.status, page.body
 
 

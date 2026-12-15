@@ -19,7 +19,7 @@ from urllib.parse import urlparse
 
 from .catalog import canonical_brand, canonical_model, normalize
 from .errors import ListingGone
-from .http import fetch
+from .http import fetch as http_fetch
 from .numbers import parse_es_ar_number
 
 SITE_ID = "kansai"
@@ -49,7 +49,7 @@ Get = Callable[[str], str]
 
 
 def _send(url: str) -> tuple[int, bytes]:
-    page = fetch(url)
+    page = http_fetch(url)
     return page.status, page.body
 
 

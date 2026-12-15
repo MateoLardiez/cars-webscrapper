@@ -23,7 +23,7 @@ from scrapling.fetchers import StealthyFetcher
 
 from .catalog import canonical_brand, canonical_model, normalize
 from .errors import ListingGone
-from .http import fetch
+from .http import fetch as http_fetch
 
 SITE_ID = "tutecars"
 HOSTNAME = "tutecars.com.ar"
@@ -60,7 +60,7 @@ Get = Callable[[str], str]
 
 
 def _send(url: str) -> tuple[int, bytes | str]:
-    page = fetch(url)
+    page = http_fetch(url)
     return page.status, page.body
 
 

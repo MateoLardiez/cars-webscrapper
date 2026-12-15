@@ -17,7 +17,7 @@ from urllib.parse import urlencode, urlparse
 
 from .catalog import canonical_brand, canonical_model, split_brand_model
 from .errors import ListingGone
-from .http import fetch
+from .http import fetch as http_fetch
 
 SITE_ID = "caballito"
 # Every car is read from the one API endpoint: a 404 is the API failing
@@ -46,7 +46,7 @@ Send = Callable[[str], tuple[int, bytes]]
 
 
 def _send(url: str) -> tuple[int, bytes]:
-    page = fetch(url)
+    page = http_fetch(url)
     return page.status, page.body
 
 
