@@ -19,10 +19,10 @@ import time
 from typing import Any, Callable
 from urllib.parse import urljoin, urlparse
 
-from scrapling.fetchers import Fetcher
 from scrapling.parser import Selector
 
 from .catalog import canonical_brand, canonical_model, normalize, split_brand_model
+from .http import fetch as http_fetch
 from .errors import ListingGone
 from .numbers import parse_es_ar_number
 from .urls import is_https_on
@@ -52,7 +52,7 @@ Send = Callable[[str], tuple[int, bytes]]
 
 
 def _send(url: str) -> tuple[int, bytes]:
-    page = Fetcher.get(url, impersonate="chrome", stealthy_headers=True)
+    page = http_fetch(url)
     return page.status, page.body
 
 

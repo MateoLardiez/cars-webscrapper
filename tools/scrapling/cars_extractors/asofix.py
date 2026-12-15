@@ -28,10 +28,9 @@ from dataclasses import dataclass
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
-from scrapling.fetchers import Fetcher
-
 from .catalog import canonical_brand, canonical_model, normalize, slugify
 from .errors import ListingGone
+from .http import fetch as http_fetch
 from .pacing import request_turn
 
 PATH_PREFIX = "/usados"
@@ -56,7 +55,7 @@ Get = Callable[[str], str]
 
 
 def _send(url: str) -> tuple[int, bytes | str]:
-    page = Fetcher.get(url, impersonate="chrome", stealthy_headers=True)
+    page = http_fetch(url)
     return page.status, page.body
 
 
