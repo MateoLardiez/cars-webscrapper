@@ -48,6 +48,8 @@ export function createUsdConverter(options: UsdConverterOptions = {}): UsdConver
     ttlMs = RATE_TTL_MS,
   } = options;
 
+  const pinnedRates = new Map<string, Promise<number>>();
+
   const fetchRate = async (currency: string): Promise<number> => {
     try {
       const res = await fetchFn(`https://api.exchangerate-api.com/v4/latest/${currency}`, {
@@ -88,9 +90,19 @@ export function createUsdConverter(options: UsdConverterOptions = {}): UsdConver
   const usdRate: UsdRate = async (currency) => {
     const code = currency.toUpperCase();
     if (code === "USD") return 1;
+    // A converter belongs to one search: it keeps the first rate it got, so the
+    // price limits sent to a site and the listings converted later use the same rate
+    const pinned = pinnedRates.get(code);
+    if (pinned !== undefined) return pinned;
     const cached = cache.rates.get(code);
-    if (cached !== undefined && now() - cached.fetchedAt < ttlMs) return cached.rate;
-    return refreshRate(code);
+    const rate =
+      cached !== undefined && now() - cached.fetchedAt < ttlMs
+        ? Promise.resolve(cached.rate)
+        : refreshRate(code);
+    pinnedRates.set(code, rate);
+    // Do not pin a failure: the next listing can retry
+    rate.catch(() => pinnedRates.delete(code));
+    return rate;
   };
 
   const toUsd: ToUsd = async (amount, currency) =>

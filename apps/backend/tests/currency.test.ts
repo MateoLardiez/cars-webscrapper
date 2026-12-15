@@ -79,21 +79,31 @@ describe("createUsdConverter", () => {
     it("fetches again once the TTL has passed", async () => {
       const { fn, urls } = fakeFetch([rates(0.001), rates(0.002)]);
       let time = 0;
+      const options = { cache: createRateCache(), now: () => time, ttlMs: 1000 };
+      expect(await converter(fn, options).usdRate("ARS")).toBe(0.001);
+      time = 1000;
+      expect(await converter(fn, options).usdRate("ARS")).toBe(0.002);
+      expect(urls).toHaveLength(2);
+    });
+
+    it("keeps one rate for the whole life of a converter", async () => {
+      const { fn, urls } = fakeFetch([rates(0.001), rates(0.002)]);
+      let time = 0;
       const { usdRate } = converter(fn, { now: () => time, ttlMs: 1000 });
       expect(await usdRate("ARS")).toBe(0.001);
-      time = 1000;
-      expect(await usdRate("ARS")).toBe(0.002);
-      expect(urls).toHaveLength(2);
+      time = 5000;
+      expect(await usdRate("ARS")).toBe(0.001);
+      expect(urls).toHaveLength(1);
     });
 
     it("uses the expired rate when the refresh fails", async () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       const { fn, urls } = fakeFetch([rates(0.001), new Response("", { status: 503 })]);
       let time = 0;
-      const { usdRate } = converter(fn, { now: () => time, ttlMs: 1000 });
-      await usdRate("ARS");
+      const options = { cache: createRateCache(), now: () => time, ttlMs: 1000 };
+      await converter(fn, options).usdRate("ARS");
       time = 5000;
-      expect(await usdRate("ARS")).toBe(0.001);
+      expect(await converter(fn, options).usdRate("ARS")).toBe(0.001);
       expect(urls).toHaveLength(2);
       expect(warn).toHaveBeenCalledOnce();
     });
