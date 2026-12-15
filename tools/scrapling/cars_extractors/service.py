@@ -7,9 +7,10 @@ should fall back to the generic agent.
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
 
-from scrapling.fetchers import Fetcher, StealthyFetcher
+from scrapling.fetchers import StealthyFetcher
 
 from .errors import ListingGone
+from .http import fetch
 from .registry import get_adapter, get_link_adapter, list_sites as registered_sites
 
 MAX_BATCH = 10
@@ -19,7 +20,7 @@ _GONE_STATUSES = ("HTTP 404", "HTTP 410")
 
 def _fetch_html(url: str) -> str:
     """HTTP first (cheap). Stealth browser only if blocked."""
-    page = Fetcher.get(url, impersonate="chrome", stealthy_headers=True)
+    page = fetch(url)
     if page.status == 200:
         return page.html_content
     if page.status not in (403, 429) and page.status < 500:

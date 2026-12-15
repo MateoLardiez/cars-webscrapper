@@ -14,10 +14,10 @@ they resolve to the bare host, which is the one the adapter accepts.
 from typing import Any, Callable
 from urllib.parse import urljoin, urlparse
 
-from scrapling.fetchers import Fetcher
 from scrapling.parser import Selector
 
 from .catalog import canonical_brand, canonical_model, split_brand_model
+from .http import get as http_get
 from .numbers import parse_es_ar_number
 
 SITE_ID = "autopremium"
@@ -36,10 +36,7 @@ Get = Callable[[str], str]
 
 
 def _get(url: str) -> str:
-    page = Fetcher.get(url, impersonate="chrome", stealthy_headers=True)
-    if page.status != 200:
-        raise RuntimeError(f"HTTP {page.status}")
-    return page.body.decode("utf-8")
+    return http_get(url).body.decode("utf-8")
 
 
 def _page_url(number: int) -> str:

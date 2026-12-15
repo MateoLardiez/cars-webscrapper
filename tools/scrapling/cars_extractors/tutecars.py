@@ -19,10 +19,11 @@ import time
 from typing import Any, Callable
 from urllib.parse import quote, unquote, urlparse
 
-from scrapling.fetchers import Fetcher, StealthyFetcher
+from scrapling.fetchers import StealthyFetcher
 
 from .catalog import canonical_brand, canonical_model, normalize
 from .errors import ListingGone
+from .http import fetch
 
 SITE_ID = "tutecars"
 HOSTNAME = "tutecars.com.ar"
@@ -59,7 +60,7 @@ Get = Callable[[str], str]
 
 
 def _send(url: str) -> tuple[int, bytes | str]:
-    page = Fetcher.get(url, impersonate="chrome", stealthy_headers=True)
+    page = fetch(url)
     return page.status, page.body
 
 
