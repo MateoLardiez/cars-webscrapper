@@ -1,10 +1,16 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Request, Response } from "express";
 import { searchController } from "../src/controllers/searchController.js";
 import { searchRepository } from "../src/repositories/searchRepository.js";
+import { runSearch } from "../src/services/searchService.js";
 
 vi.mock("../src/repositories/searchRepository.js", () => ({
   searchRepository: { findById: vi.fn() },
+}));
+
+vi.mock("../src/services/searchService.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/services/searchService.js")>()),
+  runSearch: vi.fn(),
 }));
 
 function fakeResponse() {
@@ -63,5 +69,74 @@ describe("searchController.getById", () => {
     await searchController.getById(requestWithId("1"), res as unknown as Response);
     const body = res.json.mock.calls[0]?.[0] as { cars: { transmission: string | null }[] };
     expect(body.cars.map((car) => car.transmission)).toEqual(["automatic", "manual", null]);
+  });
+});
+
+describe("searchController.create concurrency limit", () => {
+  const createRequest = { body: {} } as unknown as Request;
+  let finishers: (() => void)[];
+
+  // Each search stays running until the test finishes it
+  function startSearch() {
+    const res = fakeResponse();
+    const done = searchController.create(createRequest, res as unknown as Response);
+    return { res, done };
+  }
+
+  beforeEach(() => {
+    vi.stubEnv("MAX_CONCURRENT_SEARCHES", "2");
+    finishers = [];
+    vi.mocked(runSearch).mockReset();
+    vi.mocked(runSearch).mockImplementation(() => new Promise<void>((resolve) => finishers.push(resolve)));
+  });
+
+  afterEach(async () => {
+    finishers.forEach((finish) => finish());
+    // Let the controllers run their `finally` so the next test starts with every slot free
+    await new Promise((resolve) => setImmediate(resolve));
+    vi.unstubAllEnvs();
+  });
+
+  it("answers 429 without running the search once the maximum is reached", async () => {
+    const first = startSearch();
+    const second = startSearch();
+    const third = startSearch();
+    await third.done;
+    expect(third.res.status).toHaveBeenCalledWith(429);
+    expect(third.res.json).toHaveBeenCalledWith({ error: "Hay demasiadas búsquedas en curso, probá en unos minutos" });
+    expect(runSearch).toHaveBeenCalledTimes(2);
+    finishers.forEach((finish) => finish());
+    await Promise.all([first.done, second.done]);
+  });
+
+  it("frees the slot when a search ends", async () => {
+    const first = startSearch();
+    startSearch();
+    finishers[0]?.();
+    await first.done;
+    const next = startSearch();
+    await Promise.resolve();
+    expect(next.res.status).not.toHaveBeenCalled();
+    expect(runSearch).toHaveBeenCalledTimes(3);
+  });
+
+  it("frees the slot when a search throws", async () => {
+    vi.stubEnv("MAX_CONCURRENT_SEARCHES", "1");
+    vi.mocked(runSearch).mockRejectedValueOnce(new Error("boom"));
+    const failing = startSearch();
+    await expect(failing.done).rejects.toThrow("boom");
+    const next = startSearch();
+    await Promise.resolve();
+    expect(next.res.status).not.toHaveBeenCalled();
+    expect(runSearch).toHaveBeenCalledTimes(2);
+  });
+
+  it("uses the default of 2 when the variable is invalid", async () => {
+    vi.stubEnv("MAX_CONCURRENT_SEARCHES", "abc");
+    startSearch();
+    startSearch();
+    const third = startSearch();
+    await third.done;
+    expect(third.res.status).toHaveBeenCalledWith(429);
   });
 });
