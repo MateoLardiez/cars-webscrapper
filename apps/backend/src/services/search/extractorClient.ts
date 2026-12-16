@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, type ExecFileException } from "node:child_process";
 import { promisify } from "node:util";
 import { z } from "zod";
 import { CARS_CLI_SCRIPT, SCRAPLING_DIR, SCRAPLING_ENV, SCRAPLING_PYTHON } from "../../lib/scrapling.js";
@@ -113,34 +113,64 @@ export interface Extractor {
 // Runs `python cars_cli.py <args>` and returns its stdout
 export type RunCli = (args: string[]) => Promise<string>;
 
+// The errors thrown here end up in the UI as the reason of a failure, so they never
+// carry local paths or the command line. The original goes to the server log.
+const LOG_CHARS = 4000;
+
+function processFailureReason({ code, killed }: ExecFileException): string {
+  if (code === "ENOENT") return "Scrapling no está instalado. Ejecutá: npm run setup:scrapling";
+  // Aborts aside, `execFile` marks the process as killed when it hits the timeout
+  if (killed) return "El sitio tardó demasiado en responder";
+  return "Falló el lector del sitio";
+}
+
 // Aborting the signal kills the Python process in progress and rejects its call
 export function carsCli(signal?: AbortSignal): RunCli {
   return async (args) => {
-    const { stdout } = await execFileAsync(SCRAPLING_PYTHON, [CARS_CLI_SCRIPT, ...args], {
-      cwd: SCRAPLING_DIR,
-      env: { ...process.env, ...SCRAPLING_ENV },
-      timeout: 180_000,
-      maxBuffer: 10 * 1024 * 1024,
-      signal,
-    });
-    return stdout;
+    try {
+      const { stdout } = await execFileAsync(SCRAPLING_PYTHON, [CARS_CLI_SCRIPT, ...args], {
+        cwd: SCRAPLING_DIR,
+        env: { ...process.env, ...SCRAPLING_ENV },
+        timeout: 180_000,
+        maxBuffer: 10 * 1024 * 1024,
+        signal,
+      });
+      return stdout;
+    } catch (err) {
+      // A cancellation, not a failure
+      if (signal?.aborted) throw err;
+      const error = err as ExecFileException & { stderr?: string };
+      // The first line has the command; the rest repeats stderr. A traceback ends with the cause.
+      const [summary] = error.message.split("\n");
+      console.error(`cars_cli failed: ${summary}`, error.stderr?.slice(-LOG_CHARS) ?? "");
+      throw new Error(processFailureReason(error), { cause: err });
+    }
   };
+}
+
+function parseOutput<S extends z.ZodType>(schema: S, stdout: string): z.infer<S> {
+  try {
+    return schema.parse(JSON.parse(stdout));
+  } catch (err) {
+    console.error("Unexpected output from cars_cli:", String(err).slice(0, LOG_CHARS));
+    throw new Error("Respuesta inesperada del lector del sitio", { cause: err });
+  }
 }
 
 export function createExtractor(runCli: RunCli = carsCli()): Extractor {
   return {
     async sites() {
-      return SiteListSchema.parse(JSON.parse(await runCli(["sites"])));
+      return parseOutput(SiteListSchema, await runCli(["sites"]));
     },
     async site(url) {
-      return SiteInfoSchema.parse(JSON.parse(await runCli(["site", url])));
+      return parseOutput(SiteInfoSchema, await runCli(["site", url]));
     },
     async list(url, filters) {
       const args = filters ? ["list", url, JSON.stringify(filters)] : ["list", url];
-      return ListResultSchema.parse(JSON.parse(await runCli(args)));
+      return parseOutput(ListResultSchema, await runCli(args));
     },
     async details(urls) {
-      return DetailsResultSchema.parse(JSON.parse(await runCli(["details", ...urls])));
+      return parseOutput(DetailsResultSchema, await runCli(["details", ...urls]));
     },
   };
 }
