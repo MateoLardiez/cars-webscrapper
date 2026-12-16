@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { memo, useState, useEffect, useRef } from "react";
 import type { FeedEvent } from "@cars-webscrapper/shared";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -58,25 +58,32 @@ export default function ProgressFeed({ feed }: { feed: Feed }) {
         {visible.length === 0 && (
           <li className="text-muted-foreground">Sin actividad todavía.</li>
         )}
-        {visible.map(({ id, event: e }) => (
-          // No entry animation: a transform on the rows stops the browser from keeping the
-          // reader's position when older rows are dropped
-          <li key={id} className="flex items-start gap-2">
-            <Tag type={e.type} />
-            <span
-              className={cn(
-                "min-w-0 flex-1 break-words",
-                e.type === "site_status" && isPartialSite(e) ? "text-warning" : "text-muted-foreground"
-              )}
-            >
-              {getText(e)}
-            </span>
-          </li>
+        {visible.map(({ id, event }) => (
+          <FeedRow key={id} event={event} />
         ))}
       </ul>
     </div>
   );
 }
+
+// Memoized: a new event leaves the rows already in the feed as they were
+const FeedRow = memo(function FeedRow({ event }: { event: FeedEvent }) {
+  return (
+    // No entry animation: a transform on the rows stops the browser from keeping the
+    // reader's position when older rows are dropped
+    <li className="flex items-start gap-2">
+      <Tag type={event.type} />
+      <span
+        className={cn(
+          "min-w-0 flex-1 break-words",
+          event.type === "site_status" && isPartialSite(event) ? "text-warning" : "text-muted-foreground"
+        )}
+      >
+        {getText(event)}
+      </span>
+    </li>
+  );
+});
 
 const TAGS: Record<FeedEvent["type"], { text: string; tone: string }> = {
   agent_thinking: { text: "razonamiento", tone: "text-muted-foreground" },
