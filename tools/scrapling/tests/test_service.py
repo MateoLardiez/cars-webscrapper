@@ -251,7 +251,7 @@ def test_cli_usage_error():
 
 
 def test_site_info():
-    assert site_info("https://www.kavak.com/ar") == {"supported": True, "currency": "ARS"}
+    assert site_info("https://carone.com.ar/comprar") == {"supported": True, "currency": "ARS"}
     assert site_info("https://www.example.com")["supported"] is False
 
 

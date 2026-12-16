@@ -23,6 +23,15 @@ PATH_PREFIX = "/ar"
 START_URL = f"https://{HOSTNAME}{PATH_PREFIX}/usados"  # where a search over the whole site starts
 CARD_CURRENCY = "ARS"  # result cards show the price without currency; Kavak AR lists in pesos
 
+# robots.txt asks for `Crawl-delay: 20`: the service spaces every request by it
+CRAWL_DELAY_SECONDS = 20.0
+# A results page has 30 cars and each one is a request: a page takes about 11
+# minutes to read, so a search is cut here and reported as partial
+MAX_PAGES = 2
+# Cars per CLI call. One call has a timeout, and each request may also wait for
+# the turns of the other searches running at once
+DETAILS_BATCH = 1
+
 
 def _car_node(page: Selector) -> dict[str, Any] | None:
     for script in page.css('script[type="application/ld+json"]'):
