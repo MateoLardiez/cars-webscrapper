@@ -30,7 +30,7 @@ def test_year_comes_from_the_page_not_the_slug(detail_html):
 def test_detail_fields(detail_html):
     details = parse_listing_details(detail_html, SLUG_URL)
     assert details["km"] == 147320
-    assert details["price_original"] == 11789699
+    assert details["price_original"] == 12209699
     assert details["currency_original"] == "ARS"
     assert details["model"] == "Ka"
     assert details["transmission"] == "Manual"
@@ -57,7 +57,34 @@ def test_cards(list_html):
     assert first["year"] == 2019
     assert first["km"] == 75368
     assert first["transmission"] == "Manual"
-    assert first["price"] == 23016838
+    assert first["price"] == 23434838
+
+
+def test_cards_keep_the_cash_price_not_the_financed_one(list_html):
+    cards = parse_listing_cards(list_html, "https://www.kavak.com/ar/usados/ford")
+    assert [c["price"] for c in cards] == [23434838, 19198317, 22118363]
+
+
+def test_card_with_a_single_price_keeps_it():
+    html = (
+        '<a href="/ar/venta/ford-ka-a-2019" data-testid="card-product-1"><h3>Ford • Ka</h3>'
+        '<span class="card-product_cardProduct__priceSection__2GKb8">Precio desde</span>'
+        '<span class="amount_uki-amount__large__price__2NvVx">20.030.000</span></a>'
+    )
+    assert parse_listing_cards(html, "https://www.kavak.com/ar/usados")[0]["price"] == 20030000
+
+
+def test_details_keep_the_cash_price_not_the_financed_one():
+    html = (FIXTURES / "kavak_detail_two_prices.html").read_text()
+    details = parse_listing_details(html, "https://www.kavak.com/ar/venta/fiat-cronos?id=573923")
+    assert details["price_original"] == 20652386
+    assert details["currency_original"] == "ARS"
+
+
+def test_details_without_the_cash_price_raise_instead_of_using_the_financed_one(detail_html):
+    html = detail_html.replace("up-front-payment_upFrontPayment__amount__", "gone__")
+    with pytest.raises(ValueError, match="cash price"):
+        parse_listing_details(html, SLUG_URL)
 
 
 def test_next_page(list_html):
