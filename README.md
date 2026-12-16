@@ -163,6 +163,8 @@ The agent can take a long time (the dispatcher kills it after 90 minutes). To ru
 0 9 * * * cd /path/to/cars-webscrapper && PATH=/usr/local/bin:/usr/bin:/bin:$HOME/.local/bin npx tsx tools/factory/dispatcher.ts >> $HOME/.local/state/factory.log 2>&1
 ```
 
+The factory runs `crysk` and the Playwright MCP server with `npx`, at the exact versions in `tools/factory/lib/versions.ts`. To update one, find the latest with `npm view crysk version` (or `npm view @playwright/mcp version`), change it there, then run the factory tests and `--dry-run`, which prints the versions in use. The reviews in CI are versioned apart, by the `cryskai/crysk` action in `.github/workflows/crysk.yml`.
+
 Optional environment variables: `KANEO_URL` (default `http://localhost:5173`) and `KANEO_PROJECT_ID` (default: the Cars Webscrapper project).
 
 ### Watching the running agents

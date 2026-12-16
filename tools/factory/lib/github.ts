@@ -2,6 +2,7 @@
 import { isRecord } from "./json.ts";
 import { parseCryskStatus, type PrSummary } from "./review.ts";
 import { run } from "./shell.ts";
+import { CRYSK } from "./versions.ts";
 
 /** MERGEABLE, CONFLICTING or UNKNOWN. GitHub computes it lazily after a push, so UNKNOWN is retried a few times. */
 export async function prMergeable(repoRoot: string, pr: number): Promise<string> {
@@ -21,7 +22,7 @@ export async function prState(repoRoot: string, pr: number): Promise<string> {
 
 /** `crysk status --json` for a PR. With `wait`, blocks until the running review ends (Crysk caps it at 90 min). */
 export async function cryskStatus(repoRoot: string, pr: number, wait: boolean) {
-  const args = ["-y", "crysk", "status", "--pr", String(pr), "--json", ...(wait ? ["--wait"] : [])];
+  const args = ["-y", CRYSK, "status", "--pr", String(pr), "--json", ...(wait ? ["--wait"] : [])];
   const result = await run("npx", args, repoRoot);
   try {
     return parseCryskStatus(JSON.parse(result.stdout));

@@ -76,8 +76,8 @@ Por último, saltá al paso 7.
    - `gh pr create --base main --head {{BRANCH}} --title "<título en inglés>" --body-file {{WORKTREE}}.pr-body.md`.
      Nunca uses `--body`: un texto multilínea con líneas que empiezan con `#` se deniega.
 7. **Cerrá la revisión de Crysk.** Crysk revisa el PR en GitHub Actions y comenta los hallazgos.
-   - Cargá el procedimiento con `npx -y crysk skills load crysk-loop` y seguilo desde `{{WORKTREE}}`.
-     Usa `npx -y crysk status --pr <n> --json --wait` para esperar cada revisión.
+   - Cargá el procedimiento con `npx -y {{CRYSK}} skills load crysk-loop` y seguilo desde `{{WORKTREE}}`.
+     Usa `npx -y {{CRYSK}} status --pr <n> --json --wait` para esperar cada revisión.
    - Respondé **todos** los hallazgos, también los `WARNING` y `SUGGESTION`: corregí los reales y
      descartá con argumento los que no lo son, como indica el procedimiento.
    - En cada respuesta `applied`, el archivo de `--body-file` empieza explicando **la solución**:
