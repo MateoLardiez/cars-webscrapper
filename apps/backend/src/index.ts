@@ -2,12 +2,13 @@ import express from "express";
 import dotenv from "dotenv";
 import { searchRouter } from "./routers/searchRouter.js";
 import { catalogRouter } from "./routers/catalogRouter.js";
+import { readServerConfig } from "./lib/serverConfig.js";
 import { failInterruptedSearches } from "./services/searchService.js";
 
 dotenv.config();
 
 const app = express();
-const PORT = process.env.PORT;
+const { port, host } = readServerConfig(process.env);
 
 app.use(express.json());
 
@@ -22,6 +23,8 @@ app.use("/catalog", catalogRouter);
 const interrupted = await failInterruptedSearches();
 if (interrupted > 0) console.log(`Marked ${interrupted} interrupted search(es) as failed`);
 
-app.listen(PORT, () => {
-  console.log(`Backend running on http://localhost:${PORT}`);
+app.listen(port, host, (error) => {
+  // Express also calls this when listening fails, e.g. the port is taken
+  if (error) throw error;
+  console.log(`Backend running on http://${host}:${port}`);
 });

@@ -79,7 +79,8 @@ RUN useradd --create-home app \
   && mkdir -p apps/backend/data \
   && chown app:app apps/backend/data
 
-ENV NODE_ENV=production PORT=3001 CHECKPOINT_DISABLE=1
+# The backend listens on loopback by default, but here nginx reaches it over the Docker network
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=3001 CHECKPOINT_DISABLE=1
 USER app
 WORKDIR /app/apps/backend
 EXPOSE 3001
