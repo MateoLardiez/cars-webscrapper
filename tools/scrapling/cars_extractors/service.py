@@ -6,13 +6,16 @@ should fall back to the generic agent.
 
 import time
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, Callable
+from contextlib import nullcontext
+from typing import Any, Callable, ContextManager
+from urllib.parse import urlparse
 
 from scrapling.fetchers import StealthyFetcher
 
 from .errors import ListingGone
 from .http import fetch as http_fetch
 from .http import send_with_retry
+from .pacing import request_turn
 from .registry import get_adapter, get_link_adapter, list_sites as registered_sites
 
 MAX_BATCH = 10
@@ -21,10 +24,16 @@ _GONE_STATUSES = ("HTTP 404", "HTTP 410")
 
 
 def _fetch_html(url: str, sleep: Callable[[float], None] = time.sleep) -> str:
-    """HTTP first (cheap). Stealth browser only if blocked."""
+    """HTTP first (cheap). Stealth browser only if blocked. On a site with a
+    `CRAWL_DELAY_SECONDS`, each of those requests waits its turn."""
+    delay = getattr(get_adapter(url), "CRAWL_DELAY_SECONDS", None)
+
+    def turn() -> ContextManager[None]:
+        return request_turn(urlparse(url).hostname or "", delay) if delay else nullcontext()
 
     def send() -> tuple[int, Any]:
-        page = http_fetch(url)
+        with turn():
+            page = http_fetch(url)
         return page.status, page
 
     status, page = send_with_retry(send, sleep)
@@ -32,7 +41,10 @@ def _fetch_html(url: str, sleep: Callable[[float], None] = time.sleep) -> str:
         return page.html_content
     if status not in (403, 429) and status < 500:
         raise RuntimeError(f"HTTP {status}")  # 404 and similar: a browser will not help
-    page = StealthyFetcher.fetch(url, headless=True, network_idle=True)
+    # The browser retries on its own after a second or so, which would skip the delay
+    options: dict[str, Any] = {"retries": 1} if delay else {}
+    with turn():
+        page = StealthyFetcher.fetch(url, headless=True, network_idle=True, **options)
     if page.status != 200:
         raise RuntimeError(f"HTTP {page.status}")
     return page.html_content
@@ -50,11 +62,17 @@ def _fetcher(adapter: Any, fetch_html: FetchHtml | None) -> FetchHtml:
 
 
 def site_info(url: str) -> dict[str, Any]:
-    """Whether the site has an adapter, and the currency its result cards use."""
+    """Whether the site has an adapter, the currency its result cards use and the
+    limits of a slow one: `max_pages` of a search, `details_batch` per call."""
     adapter = get_adapter(url)
     if adapter is None:
         return dict(UNSUPPORTED)
-    return {"supported": True, "currency": getattr(adapter, "CARD_CURRENCY", None)}
+    limits = {"max_pages": "MAX_PAGES", "details_batch": "DETAILS_BATCH"}
+    return {
+        "supported": True,
+        "currency": getattr(adapter, "CARD_CURRENCY", None),
+        **{key: getattr(adapter, name) for key, name in limits.items() if hasattr(adapter, name)},
+    }
 
 
 def list_sites() -> dict[str, Any]:

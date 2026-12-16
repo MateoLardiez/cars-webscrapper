@@ -185,7 +185,7 @@ def parse_listing_details(text: str, url: str) -> dict[str, Any]:
         raise ListingGone("Listing not available (not found)")
     product = products[0]
     if MOTORCYCLE_ATTRIBUTE in _attributes(product):
-        raise ValueError("Not a car: a motorcycle")
+        raise ListingGone("Not a car: a motorcycle")
     car = _car(product)
     if not car["link"]:
         raise ValueError("No car data in the API answer")

@@ -18,6 +18,7 @@ from urllib.parse import urljoin, urlparse
 from scrapling.parser import Selector
 
 from .catalog import canonical_brand, canonical_model, split_brand_model
+from .errors import ListingGone
 from .http import fetch as http_fetch
 from .http import read_body
 from .numbers import parse_es_ar_number
@@ -31,7 +32,8 @@ START_URL = f"https://{HOSTNAME}{PATH_PREFIX}"
 CARD_CURRENCY = "USD"
 MAX_PAGES = 20  # a guard against a site that never answers an empty page
 
-# The site lists motorcycles too: a car page says so, and only these are cars
+# The site lists motorcycles too: their page has "Tipo de moto" instead of a
+# vehicle type, and only this vehicle type is a car
 CAR_VEHICLE_TYPE = "Autos y camionetas"
 _CURRENCIES = {"USD": "USD", "$": "ARS"}
 Get = Callable[[str], str]
@@ -165,8 +167,12 @@ def parse_listing_details(html: str, url: str) -> dict[str, Any]:
     page = Selector(html)
     fields = _fields(page)
     vehicle_type = fields.get("Tipo de vehículo")
+    if "Tipo de moto" in fields:
+        raise ListingGone("Not a car: a motorcycle")
+    if vehicle_type is None:
+        raise ValueError("No vehicle type on the car page")
     if vehicle_type != CAR_VEHICLE_TYPE:
-        raise ValueError(f"Not a car: {vehicle_type or 'no vehicle type'}")
+        raise ListingGone(f"Not a car: {vehicle_type}")
     name = _text(page.css("title")).removeprefix("Autopremium - ") or None
     title_brand, title_model = split_brand_model(name or "")
     brand = canonical_brand(fields.get("Marca")) or title_brand

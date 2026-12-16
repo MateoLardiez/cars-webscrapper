@@ -64,7 +64,13 @@ const DetailsResultSchema = z.union([
 
 const SiteInfoSchema = z.union([
   UnsupportedSchema,
-  z.object({ supported: z.literal(true), currency: z.string().nullable() }),
+  z.object({
+    supported: z.literal(true),
+    currency: z.string().nullable(),
+    // Limits of a site that is slow to read: pages of a search, cars per details call
+    max_pages: z.number().int().positive().optional(),
+    details_batch: z.number().int().positive().optional(),
+  }),
 ]);
 
 const SiteEntrySchema = z.object({
