@@ -67,6 +67,7 @@ import {
   type Task,
 } from "./lib/select.ts";
 import { childGroups, killGroup, setChildEnv } from "./lib/shell.ts";
+import { CRYSK, PLAYWRIGHT_MCP } from "./lib/versions.ts";
 
 const ENV_FILE = join(homedir(), ".config", "factory", "kaneo.env");
 const GITHUB_ENV_FILE = join(homedir(), ".config", "factory", "github.env");
@@ -227,6 +228,8 @@ async function settleOpenPrs(
 async function poll(apiKey: string, options: Options): Promise<void> {
   const { dryRun, maxAgents, model } = options;
   const repoRoot = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
+  // Here and not only in the agent command, which is printed only when there is a task to take.
+  if (dryRun) log(null, "info", `[dry-run] paquetes npx: ${CRYSK}, ${PLAYWRIGHT_MCP}`);
   const [fetched, blocks] = await Promise.all([fetchAllTasks(apiKey), fetchBlocks(apiKey)]);
   const tasks = await recoverOrphans(apiKey, repoRoot, fetched, dryRun, inFlight);
 

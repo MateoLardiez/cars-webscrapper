@@ -9,6 +9,7 @@ import { runFile } from "./runs.ts";
 import type { Task } from "./select.ts";
 import { childGroups, getChildEnv, killGroup, run } from "./shell.ts";
 import { isUsageLimit } from "./usageLimit.ts";
+import { CRYSK, PLAYWRIGHT_MCP } from "./versions.ts";
 // Shared with the factory UI, which reads these files (tools/factory/ui).
 import type { RunningAgent } from "../ui/src/lib/runningAgent.ts";
 
@@ -20,7 +21,7 @@ const AGENT_TIMEOUT_MS = 180 * 60 * 1000;
  * so agents running in parallel do not fight over the shared one of the user's `playwright` server.
  */
 const BROWSER_MCP_CONFIG = JSON.stringify({
-  mcpServers: { browser: { command: "npx", args: ["-y", "@playwright/mcp@latest", "--isolated"] } },
+  mcpServers: { browser: { command: "npx", args: ["-y", PLAYWRIGHT_MCP, "--isolated"] } },
 });
 
 // Prefix-based deny rules are a seatbelt, not a guarantee: the real protection for main
@@ -88,6 +89,7 @@ export function planAgentRun(task: Task, repoRoot: string, prUrl: string | null,
     BACKEND_PORT: String(4000 + task.number),
     FRONTEND_PORT: String(6000 + task.number),
     PR: prUrl ?? "ninguno",
+    CRYSK,
   };
   const template = readFileSync(join(repoRoot, "tools", "factory", "agent-prompt.md"), "utf8");
   const prompt = template.replace(/\{\{(\w+)\}\}/g, (match, key: string) => {
