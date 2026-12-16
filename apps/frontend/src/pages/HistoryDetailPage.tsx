@@ -53,6 +53,8 @@ export default function HistoryDetailPage() {
   }
 
   const { data } = state;
+  // `carsFound` is only written when the search closes
+  const running = data.status === "running";
 
   return (
     <div className="space-y-8">
@@ -77,7 +79,7 @@ export default function HistoryDetailPage() {
           <Meta label="Estado">
             <StatusBadge search={data} />
           </Meta>
-          <Meta label="Autos">{data.carsFound}</Meta>
+          <Meta label="Autos">{running ? data.cars.length : data.carsFound}</Meta>
         </dl>
       </section>
 
@@ -92,7 +94,7 @@ export default function HistoryDetailPage() {
       <section>
         <h2 className="text-sm font-semibold">Resultados</h2>
         <div className="mt-3">
-          <ResultsTable cars={data.cars} />
+          <ResultsTable cars={data.cars} loading={running} />
         </div>
       </section>
     </div>

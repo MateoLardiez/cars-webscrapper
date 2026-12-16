@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { SearchDetail, Car } from "@cars-webscrapper/shared";
 import { getSearch } from "../lib/api.js";
 import { isMissingSearch } from "../lib/loadError.js";
+import { startPolling } from "../lib/polling.js";
 
 type SearchDetailState =
   | { status: "loading" }
@@ -22,16 +23,25 @@ export function useSearchDetail(id: number | null): SearchDetailState {
     }
     // The id may change before the answer arrives: a late one must not replace the current search
     let stale = false;
+    let stopPolling: (() => void) | undefined;
+    // True while the search is running, so it has to be read again
+    const load = async (searchId: number) => {
+      const data = await getSearch(searchId);
+      if (stale) return false;
+      setState({ status: "loaded", data });
+      return data.status === "running";
+    };
     setState({ status: "loading" });
-    getSearch(id)
-      .then((data) => {
-        if (!stale) setState({ status: "loaded", data });
+    load(id)
+      .then((running) => {
+        if (running && !stale) stopPolling = startPolling(() => load(id));
       })
       .catch((error: unknown) => {
         if (!stale) setState({ status: isMissingSearch(error) ? "missing" : "error" });
       });
     return () => {
       stale = true;
+      stopPolling?.();
     };
   }, [id]);
 
