@@ -95,6 +95,8 @@ export interface SiteStatus {
   carsFound: number;
   /** Listings whose page could not be read, even on a second try: they may be missing */
   unreadable: number;
+  /** Listings skipped only because a field the search filters on is unknown */
+  missingData: number;
   /** Why the site failed. Null otherwise. */
   reason: string | null;
   /** Present on a done site that stopped before reading every results page: its cars are partial. */

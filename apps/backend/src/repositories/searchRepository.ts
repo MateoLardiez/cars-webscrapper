@@ -49,6 +49,7 @@ export const searchRepository = {
         status: site.status,
         carsFound: site.carsFound,
         unreadable: site.unreadable,
+        missingData: site.missingData,
         reason: site.reason,
         truncated: site.truncated ?? false,
       })),

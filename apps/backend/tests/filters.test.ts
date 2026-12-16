@@ -3,6 +3,7 @@ import {
   canonicalTransmission,
   isCandidate,
   matchesFilters,
+  onlyLacksData,
   type ListingFacts,
   type SearchFilters,
 } from "../src/services/search/filters.js";
@@ -39,6 +40,21 @@ const goodCar: ListingFacts = {
   transmission: "Manual",
   color: "plata",
 };
+
+describe("onlyLacksData", () => {
+  it("is true when a filtered field is unknown and the rest pass", () => {
+    expect(onlyLacksData({ ...goodCar, transmission: null }, exampleFilters)).toBe(true);
+  });
+
+  it("is false when another filter fails", () => {
+    expect(onlyLacksData({ ...goodCar, transmission: null, km: 100001 }, exampleFilters)).toBe(false);
+  });
+
+  it("is false for a match and for an unknown field nobody filters on", () => {
+    expect(onlyLacksData(goodCar, exampleFilters)).toBe(false);
+    expect(onlyLacksData({ ...goodCar, year: null }, exampleFilters)).toBe(false);
+  });
+});
 
 describe("matchesFilters", () => {
   it("accepts a listing that meets every filter", () => {

@@ -3,7 +3,7 @@ import type { CreateCarInput } from "../../repositories/carRepository.js";
 import { canonicalColor } from "./colors.js";
 import type { ToUsd, UsdRate } from "./currency.js";
 import type { DetailsResult, Extractor, ListingDetails, SiteFilters } from "./extractorClient.js";
-import { canonicalTransmission, isCandidate, matchesFilters, type SearchFilters } from "./filters.js";
+import { canonicalTransmission, isCandidate, matchesFilters, onlyLacksData, type SearchFilters } from "./filters.js";
 
 // Pages read per site. A broad search (see `isBroadSearch`) may be cut; any other
 // one must bring every car, so its limit only guards against endless pagination.
@@ -30,11 +30,12 @@ export interface PipelineDeps {
 }
 
 // `unreadable`: listings whose page could not be read, so they may be missing
+// `missingData`: listings skipped only because a filtered field is unknown
 export type PipelineResult =
   | { kind: "unsupported" }
   // `truncated`: reading stopped while the site still offered a next page
-  | { kind: "done"; saved: number; unreadable: number; truncated?: true }
-  | { kind: "failed"; reason: string; saved: number; unreadable: number };
+  | { kind: "done"; saved: number; unreadable: number; missingData: number; truncated?: true }
+  | { kind: "failed"; reason: string; saved: number; unreadable: number; missingData: number };
 
 // No brand and no price, km or year range: transmission and colors do not count
 function isBroadSearch(filters: SearchFilters): boolean {
@@ -55,16 +56,16 @@ async function saveIfMatches(
   listing: ListingDetails,
   filters: SearchFilters,
   deps: PipelineDeps
-): Promise<boolean> {
+): Promise<"saved" | "skipped" | "missing-data"> {
   const priceUsd = await priceInUsd(listing.price_original, listing.currency_original, deps.toUsd);
   const facts = { ...listing, priceUsd };
-  if (!matchesFilters(facts, filters)) return false;
+  if (!matchesFilters(facts, filters)) return onlyLacksData(facts, filters) ? "missing-data" : "skipped";
 
   const key = listing.dedupe_key;
   const claims = deps.dedupeClaims;
   if (key === undefined || claims === undefined) {
     await deps.saveCar(toNewCar(listing, priceUsd));
-    return true;
+    return "saved";
   }
 
   // Sites run in parallel. A site that finds the key claimed waits for that save:
@@ -72,7 +73,7 @@ async function saveIfMatches(
   for (let pending = claims.get(key); pending !== undefined; pending = claims.get(key)) {
     try {
       await pending;
-      return false;
+      return "skipped";
     } catch {
       if (claims.get(key) === pending) claims.delete(key);
     }
@@ -86,7 +87,7 @@ async function saveIfMatches(
     if (claims.get(key) === save) claims.delete(key);
     throw err;
   }
-  return true;
+  return "saved";
 }
 
 function toNewCar(listing: ListingDetails, priceUsd: number | null): NewCar {
@@ -145,6 +146,7 @@ export async function runPipeline(
   const seen = new Set<string>(); // card links already considered
   const savedLinks = new Set<string>();
   const unreadable = new Set<string>(); // links whose page could not be read
+  const missingData = new Set<string>(); // links skipped only for unknown data
   let saved = 0;
   let pageUrl: string | null = url;
   const readPages = new Set<string>();
@@ -156,9 +158,16 @@ export async function runPipeline(
     kind: "done",
     saved,
     unreadable: unreadable.size,
+    missingData: missingData.size,
     ...(truncated ? { truncated: true as const } : {}),
   });
-  const failed = (reason: string): PipelineResult => ({ kind: "failed", reason, saved, unreadable: unreadable.size });
+  const failed = (reason: string): PipelineResult => ({
+    kind: "failed",
+    reason,
+    saved,
+    unreadable: unreadable.size,
+    missingData: missingData.size,
+  });
   const cancelled = (): PipelineResult => failed(CANCELLED_REASON);
 
   const requestDetails = (links: string[]) => {
@@ -182,9 +191,12 @@ export async function runPipeline(
       unreadable.delete(result.url);
       // Two cards can point to the same canonical listing: save it once
       if (savedLinks.has(result.listing.link)) continue;
-      if (await saveIfMatches(result.listing, filters, deps)) {
+      const outcome = await saveIfMatches(result.listing, filters, deps);
+      if (outcome === "saved") {
         savedLinks.add(result.listing.link);
         saved += 1;
+      } else if (outcome === "missing-data") {
+        missingData.add(result.listing.link);
       }
     }
   };

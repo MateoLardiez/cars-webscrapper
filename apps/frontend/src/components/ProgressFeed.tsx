@@ -115,8 +115,8 @@ function getText(e: FeedEvent): string {
       if (e.status === "pending") return `${e.site} · en espera`;
       if (e.status === "running") return `${e.site} · buscando`;
       if (e.status === "done") return `${e.site} · ${describeDoneSite(e)}`;
-      // The feed only mentions the saved cars next to unreadable ones
-      return `${e.site} · falló: ${e.reason ?? "error desconocido"}${e.unreadable > 0 ? describeFailureDetail(e) : ""}`;
+      // The feed only mentions the saved cars next to unreadable or skipped ones
+      return `${e.site} · falló: ${e.reason ?? "error desconocido"}${e.unreadable > 0 || e.missingData > 0 ? describeFailureDetail(e) : ""}`;
     case "extraction_failed":
       return e.reason;
     case "done":

@@ -84,6 +84,12 @@ export function isCandidate(facts: ListingFacts, filters: SearchFilters): boolea
   return !verdicts(facts, filters).includes("fail");
 }
 
+// No field fails, but some filtered one is unknown: the only reason to skip it is missing data
+export function onlyLacksData(facts: ListingFacts, filters: SearchFilters): boolean {
+  const results = verdicts(facts, filters);
+  return results.includes("unknown") && !results.includes("fail");
+}
+
 // Full listing: every filtered field must be known and pass. Better to skip than guess.
 export function matchesFilters(facts: ListingFacts, filters: SearchFilters): boolean {
   return verdicts(facts, filters).every((verdict) => verdict === "pass");

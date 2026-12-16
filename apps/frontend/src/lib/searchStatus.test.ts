@@ -12,8 +12,8 @@ import {
 } from "./searchStatus";
 
 describe("showsFailureReason", () => {
-  const done: SiteStatus = { site: "kavak", status: "done", carsFound: 5, unreadable: 0, reason: null };
-  const failed: SiteStatus = { site: "carone", status: "failed", carsFound: 0, unreadable: 0, reason: "timeout" };
+  const done: SiteStatus = { site: "kavak", status: "done", carsFound: 5, unreadable: 0, missingData: 0, reason: null };
+  const failed: SiteStatus = { site: "carone", status: "failed", carsFound: 0, unreadable: 0, missingData: 0, reason: "timeout" };
 
   it("shows the reason of a search without per-site results", () => {
     expect(showsFailureReason({ status: "failed", failureReason: "kavak: timeout", sites: [] })).toBe(true);
@@ -67,62 +67,79 @@ describe("isPartialSite", () => {
 
 describe("describeDoneSite", () => {
   it("says only the car count of a complete site", () => {
-    expect(describeDoneSite({ status: "done", carsFound: 5, unreadable: 0 })).toBe("5 autos");
+    expect(describeDoneSite({ status: "done", carsFound: 5, unreadable: 0, missingData: 0 })).toBe("5 autos");
   });
 
   it("warns that the cars of a truncated site are partial", () => {
-    expect(describeDoneSite({ status: "done", carsFound: 5, unreadable: 0, truncated: true })).toBe(
+    expect(describeDoneSite({ status: "done", carsFound: 5, unreadable: 0, missingData: 0, truncated: true })).toBe(
       "5 autos · resultados parciales"
     );
   });
 
   it("says how many cars could not be read", () => {
-    expect(describeDoneSite({ status: "done", carsFound: 120, unreadable: 3 })).toBe("120 autos, 3 no se pudieron leer");
+    expect(describeDoneSite({ status: "done", carsFound: 120, unreadable: 3, missingData: 0 })).toBe("120 autos, 3 no se pudieron leer");
   });
 
   it("uses the singular for a single unreadable car", () => {
-    expect(describeDoneSite({ status: "done", carsFound: 120, unreadable: 1 })).toBe("120 autos, 1 no se pudo leer");
+    expect(describeDoneSite({ status: "done", carsFound: 120, unreadable: 1, missingData: 0 })).toBe("120 autos, 1 no se pudo leer");
   });
 
   it("keeps the unreadable count of a truncated site", () => {
-    expect(describeDoneSite({ status: "done", carsFound: 5, unreadable: 2, truncated: true })).toBe(
+    expect(describeDoneSite({ status: "done", carsFound: 5, unreadable: 2, missingData: 0, truncated: true })).toBe(
       "5 autos, 2 no se pudieron leer · resultados parciales"
+    );
+  });
+});
+
+describe("cars skipped for missing data", () => {
+  const site = { status: "done" as const, carsFound: 7, unreadable: 0, missingData: 9 };
+
+  it("adds their count to a done site", () => {
+    expect(describeDoneSite(site)).toBe("7 autos · 9 descartados por falta de datos");
+    expect(describeDoneSite({ ...site, missingData: 1, truncated: true })).toBe(
+      "7 autos · 1 descartado por falta de datos · resultados parciales"
+    );
+  });
+
+  it("adds their count to a failed site", () => {
+    expect(describeFailureDetail({ ...site, status: "failed", reason: "timeout" })).toBe(
+      " (7 autos guardados antes del error) · 9 descartados por falta de datos"
     );
   });
 });
 
 describe("describeFailureDetail", () => {
   it("adds nothing to a failure without saved or unreadable cars", () => {
-    expect(describeFailureDetail({ status: "failed", reason: "timeout", carsFound: 0, unreadable: 0 })).toBe("");
+    expect(describeFailureDetail({ status: "failed", reason: "timeout", carsFound: 0, unreadable: 0, missingData: 0 })).toBe("");
   });
 
   it("says how many cars were saved before the error", () => {
-    expect(describeFailureDetail({ status: "failed", reason: "timeout", carsFound: 5, unreadable: 0 })).toBe(
+    expect(describeFailureDetail({ status: "failed", reason: "timeout", carsFound: 5, unreadable: 0, missingData: 0 })).toBe(
       " (5 autos guardados antes del error)"
     );
   });
 
   it("adds the unreadable cars to the saved ones", () => {
-    expect(describeFailureDetail({ status: "failed", reason: "timeout", carsFound: 120, unreadable: 3 })).toBe(
+    expect(describeFailureDetail({ status: "failed", reason: "timeout", carsFound: 120, unreadable: 3, missingData: 0 })).toBe(
       " (120 autos guardados antes del error, 3 no se pudieron leer)"
     );
   });
 
   it("names the unreadable cars when none was saved", () => {
-    expect(describeFailureDetail({ status: "failed", reason: "timeout", carsFound: 0, unreadable: 3 })).toBe(
+    expect(describeFailureDetail({ status: "failed", reason: "timeout", carsFound: 0, unreadable: 3, missingData: 0 })).toBe(
       " (3 autos no se pudieron leer)"
     );
-    expect(describeFailureDetail({ status: "failed", reason: "timeout", carsFound: 0, unreadable: 1 })).toBe(
+    expect(describeFailureDetail({ status: "failed", reason: "timeout", carsFound: 0, unreadable: 1, missingData: 0 })).toBe(
       " (1 auto no se pudo leer)"
     );
   });
 
   it("adds nothing to a cancelled site that read everything", () => {
-    expect(describeFailureDetail({ status: "failed", reason: CANCELLED_REASON, carsFound: 5, unreadable: 0 })).toBe("");
+    expect(describeFailureDetail({ status: "failed", reason: CANCELLED_REASON, carsFound: 5, unreadable: 0, missingData: 0 })).toBe("");
   });
 
   it("does not call a cancellation an error", () => {
-    expect(describeFailureDetail({ status: "failed", reason: CANCELLED_REASON, carsFound: 5, unreadable: 2 })).toBe(
+    expect(describeFailureDetail({ status: "failed", reason: CANCELLED_REASON, carsFound: 5, unreadable: 2, missingData: 0 })).toBe(
       " (5 autos, 2 no se pudieron leer)"
     );
   });
@@ -146,26 +163,26 @@ describe("isCancelledSearch", () => {
 describe("cancelSites", () => {
   it("marks the sites still running as failed with the cancel reason", () => {
     const sites: SiteStatus[] = [
-      { site: "kavak", status: "running", carsFound: 2, unreadable: 0, reason: null },
+      { site: "kavak", status: "running", carsFound: 2, unreadable: 0, missingData: 0, reason: null },
     ];
 
     expect(cancelSites(sites)).toEqual([
-      { site: "kavak", status: "failed", carsFound: 2, unreadable: 0, reason: CANCELLED_REASON },
+      { site: "kavak", status: "failed", carsFound: 2, unreadable: 0, missingData: 0, reason: CANCELLED_REASON },
     ]);
   });
 
   it("marks the sites still pending as cancelled too", () => {
     const sites: SiteStatus[] = [
-      { site: "kavak", status: "pending", carsFound: 0, unreadable: 0, reason: null },
+      { site: "kavak", status: "pending", carsFound: 0, unreadable: 0, missingData: 0, reason: null },
     ];
 
     expect(cancelSites(sites)).toEqual([
-      { site: "kavak", status: "failed", carsFound: 0, unreadable: 0, reason: CANCELLED_REASON },
+      { site: "kavak", status: "failed", carsFound: 0, unreadable: 0, missingData: 0, reason: CANCELLED_REASON },
     ]);
   });
 
   it("keeps the sites that already finished as they were", () => {
-    const finished: SiteStatus = { site: "kavak", status: "done", carsFound: 5, unreadable: 1, reason: null };
+    const finished: SiteStatus = { site: "kavak", status: "done", carsFound: 5, unreadable: 1, missingData: 0, reason: null };
 
     expect(cancelSites([finished])).toEqual([finished]);
   });
@@ -173,8 +190,8 @@ describe("cancelSites", () => {
 
 describe("failUnfinishedSites", () => {
   it("fails the unfinished sites with the given reason and keeps the rest", () => {
-    const finished: SiteStatus = { site: "kavak", status: "done", carsFound: 5, unreadable: 0, reason: null };
-    const running: SiteStatus = { site: "carone", status: "running", carsFound: 1, unreadable: 0, reason: null };
+    const finished: SiteStatus = { site: "kavak", status: "done", carsFound: 5, unreadable: 0, missingData: 0, reason: null };
+    const running: SiteStatus = { site: "carone", status: "running", carsFound: 1, unreadable: 0, missingData: 0, reason: null };
 
     expect(failUnfinishedSites([finished, running], "connection lost")).toEqual([
       finished,
