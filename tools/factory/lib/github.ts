@@ -1,6 +1,6 @@
 /** Calls to `gh` (pull requests) and `crysk status`. */
 import { isRecord } from "./json.ts";
-import { parseCryskStatus, type PrSummary } from "./review.ts";
+import { parseCryskStatus, parsePrChecks, type PrCheck, type PrSummary } from "./review.ts";
 import { run } from "./shell.ts";
 
 /** MERGEABLE, CONFLICTING or UNKNOWN. GitHub computes it lazily after a push, so UNKNOWN is retried a few times. */
@@ -17,6 +17,16 @@ export async function prState(repoRoot: string, pr: number): Promise<string> {
   const result = await run("gh", ["pr", "view", String(pr), "--json", "state", "--jq", ".state"], repoRoot);
   if (result.code !== 0) throw new Error(`gh pr view ${pr} failed: ${result.stderr.trim()}`);
   return result.stdout.trim(); // OPEN, MERGED or CLOSED
+}
+
+/**
+ * The checks of the PR's last commit, and that commit's sha. Uses `statusCheckRollup` because the
+ * factory's fine-grained token can read it. Throws if they cannot be read.
+ */
+export async function prChecks(repoRoot: string, pr: number): Promise<{ head: string; checks: PrCheck[] }> {
+  const body = await ghJson(repoRoot, ["pr", "view", String(pr), "--json", "statusCheckRollup,headRefOid"]);
+  if (!isRecord(body) || typeof body.headRefOid !== "string") throw new Error(`gh pr view ${pr} gave no head commit`);
+  return { head: body.headRefOid, checks: parsePrChecks(body.statusCheckRollup) };
 }
 
 /** `crysk status --json` for a PR. With `wait`, blocks until the running review ends (Crysk caps it at 90 min). */
