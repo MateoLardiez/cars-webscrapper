@@ -140,8 +140,8 @@ def test_a_motorcycle_is_not_a_car():
         fetch_html=lambda _url: text,
     )
 
-    assert result["results"][0]["error"].startswith("ValueError: Not a car")
-    assert "gone" not in result["results"][0]
+    assert result["results"][0]["error"].startswith("ListingGone: Not a car")
+    assert result["results"][0]["gone"] is True
 
 
 def test_a_product_the_store_does_not_list_is_gone():
