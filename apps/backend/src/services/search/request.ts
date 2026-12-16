@@ -41,7 +41,7 @@ function paletteColors(names: string[]): { ok: true; colors: string[] } | { ok: 
   const colors: string[] = [];
   for (const name of names) {
     const color = canonicalColor(name);
-    if (color === null) return { ok: false, error: `Unknown color: ${name}` };
+    if (color === null) return { ok: false, error: `Color desconocido: ${name}` };
     colors.push(color);
   }
   return { ok: true, colors };
@@ -49,10 +49,11 @@ function paletteColors(names: string[]): { ok: true; colors: string[] } | { ok: 
 
 // Validates the body of POST /searches and turns brand, model and colors into catalog names
 export function parseSearchRequest(body: unknown): SearchRequestResult {
-  const parsed = RequestSchema.safeParse(body);
+  // The locale is passed per parse: it leaves the messages of other schemas as they are
+  const parsed = RequestSchema.safeParse(body, { error: z.locales.es().localeError });
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
-    return { ok: false, error: `Invalid filters: ${issue?.path.join(".") ?? ""} ${issue?.message ?? ""}`.trim() };
+    return { ok: false, error: `Filtros inválidos: ${issue?.path.join(".") ?? ""} ${issue?.message ?? ""}`.trim() };
   }
   const filters: SearchFilters = parsed.data;
 
@@ -71,15 +72,15 @@ export function parseSearchRequest(body: unknown): SearchRequestResult {
   filters.excludeColors = exclude.colors;
 
   if (filters.model !== null && filters.brand === null) {
-    return { ok: false, error: "A model needs a brand" };
+    return { ok: false, error: "Para filtrar por modelo hay que elegir una marca" };
   }
   if (filters.brand !== null) {
     const brand = canonicalBrand(filters.brand);
-    if (brand === null) return { ok: false, error: `Unknown brand: ${filters.brand}` };
+    if (brand === null) return { ok: false, error: `Marca desconocida: ${filters.brand}` };
     filters.brand = brand;
     if (filters.model !== null) {
       const model = canonicalModel(brand, filters.model);
-      if (model === null) return { ok: false, error: `Unknown model for ${brand}: ${filters.model}` };
+      if (model === null) return { ok: false, error: `Modelo desconocido de ${brand}: ${filters.model}` };
       filters.model = model;
     }
   }
@@ -100,14 +101,14 @@ export function parseListQuery(query: { limit?: unknown; cursor?: unknown }): Li
   if (query.limit !== undefined) {
     const parsed = typeof query.limit === "string" ? parseSearchId(query.limit) : null;
     if (parsed === null || parsed > MAX_PAGE_SIZE) {
-      return { ok: false, error: `Invalid limit: must be an integer between 1 and ${MAX_PAGE_SIZE}` };
+      return { ok: false, error: `Límite inválido: debe ser un entero entre 1 y ${MAX_PAGE_SIZE}` };
     }
     limit = parsed;
   }
   let cursor: number | null = null;
   if (query.cursor !== undefined) {
     cursor = typeof query.cursor === "string" ? parseSearchId(query.cursor) : null;
-    if (cursor === null) return { ok: false, error: "Invalid cursor" };
+    if (cursor === null) return { ok: false, error: "Cursor inválido" };
   }
   return { ok: true, limit, cursor };
 }

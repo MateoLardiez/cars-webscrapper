@@ -38,7 +38,7 @@ export async function streamSearch(
     throw new Error(body?.error ?? `La búsqueda falló (HTTP ${res.status})`);
   }
 
-  if (!res.body) throw new Error("No response body");
+  if (!res.body) throw new Error("El servidor no envió resultados");
 
   const reader = res.body.getReader();
   const decoder = new TextDecoder();

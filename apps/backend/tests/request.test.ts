@@ -99,7 +99,14 @@ describe("parseSearchRequest", () => {
   it("names the color that is outside the palette", () => {
     expect(parseSearchRequest({ excludeColors: ["dorado"] })).toEqual({
       ok: false,
-      error: "Unknown color: dorado",
+      error: "Color desconocido: dorado",
+    });
+  });
+
+  it("describes an invalid field in Spanish", () => {
+    expect(parseSearchRequest({ maxKm: "100000" })).toEqual({
+      ok: false,
+      error: expect.stringMatching(/^Filtros inválidos: maxKm Entrada inválida/),
     });
   });
 

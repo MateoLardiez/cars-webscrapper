@@ -23,8 +23,7 @@ export type SiteOutcome = SiteStatus & { status: "done" | "failed" };
 // Activity events say which site they come from
 function tagged(site: string, emit: (event: SseEvent) => void): (event: SseEvent) => void {
   return (event) => {
-    if (event.type === "agent_thinking") emit({ ...event, text: `[${site}] ${event.text}` });
-    else if (event.type === "tool_call") emit({ ...event, summary: `[${site}] ${event.summary}` });
+    if (event.type === "detail" || event.type === "request") emit({ ...event, text: `[${site}] ${event.text}` });
     else emit(event);
   };
 }
@@ -52,7 +51,7 @@ async function searchSite(
       outcome = { site: site.id, status: "done", carsFound: result.saved, unreadable: result.unreadable, reason: null };
       if (result.truncated) outcome.truncated = true;
     } else if (result.kind === "unsupported") {
-      outcome = { site: site.id, status: "failed", carsFound: 0, unreadable: 0, reason: "No adapter for this site" };
+      outcome = { site: site.id, status: "failed", carsFound: 0, unreadable: 0, reason: "No hay un lector para este sitio" };
     } else {
       // The cars saved before a failure stay saved
       outcome = {
@@ -64,15 +63,17 @@ async function searchSite(
       };
     }
   } catch (err) {
-    const reason = err instanceof Error ? err.message : "Unknown error";
+    const reason = err instanceof Error ? err.message : "Error desconocido";
     outcome = { site: site.id, status: "failed", carsFound: 0, unreadable: 0, reason };
   }
   if (outcome.unreadable > 0) {
     // In the activity feed too, so the number reaches the user next to the car count
-    tagged(site.id, deps.emit)({
-      type: "agent_thinking",
-      text: `${outcome.carsFound} cars saved, ${outcome.unreadable} listings could not be read.`,
-    });
+    const cars = outcome.carsFound === 1 ? "1 auto guardado" : `${outcome.carsFound} autos guardados`;
+    const unread =
+      outcome.unreadable === 1
+        ? "1 publicación no se pudo leer"
+        : `${outcome.unreadable} publicaciones no se pudieron leer`;
+    tagged(site.id, deps.emit)({ type: "detail", text: `${cars}, ${unread}.` });
   }
   emitStatus(outcome);
   return outcome;
@@ -108,7 +109,7 @@ export async function searchSites(filters: SearchFilters, deps: SearchSitesDeps)
 
 // A search is failed only when no site gave anything. Failed sites are listed either way.
 export function summarizeOutcomes(outcomes: SiteOutcome[]): { status: "done" | "failed"; failureReason: string | null } {
-  if (outcomes.length === 0) return { status: "failed", failureReason: "No sites available" };
+  if (outcomes.length === 0) return { status: "failed", failureReason: "No hay sitios disponibles" };
   const failures = outcomes.filter((outcome) => outcome.status === "failed");
   const failureReason = failures.length === 0 ? null : failures.map((o) => `${o.site}: ${o.reason}`).join("; ");
   const worked = outcomes.some((outcome) => outcome.status === "done" || outcome.carsFound > 0);

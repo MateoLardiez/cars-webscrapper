@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { FeedEvent } from "@cars-webscrapper/shared";
 import { EMPTY_FEED, appendCapped, isAtBottom, type Feed } from "./activityFeed.js";
 
-const thought = (text: string): FeedEvent => ({ type: "agent_thinking", text });
+const thought = (text: string): FeedEvent => ({ type: "detail", text });
 
 function feedOf(count: number, max: number): Feed {
   let feed = EMPTY_FEED;
@@ -10,7 +10,7 @@ function feedOf(count: number, max: number): Feed {
   return feed;
 }
 
-const texts = (feed: Feed) => feed.entries.map((e) => (e.event.type === "agent_thinking" ? e.event.text : null));
+const texts = (feed: Feed) => feed.entries.map((e) => (e.event.type === "detail" ? e.event.text : null));
 
 describe("appendCapped", () => {
   it("keeps every event while under the limit", () => {
