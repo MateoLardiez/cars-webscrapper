@@ -6,13 +6,14 @@
  *    if the agent recorded in runs/ is gone, back to `in-review` (it has a PR) or `to-do`.
  * 1. Pull requests of agent tasks in `in-review` (with `agent-task`):
  *    - merged by hand: the task moves to `done`;
- *    - Crysk loop closed with no blocking finding: squash-merge, task to `done`;
- *    - findings to fix: the agent runs its review loop on it (step 2).
+ *    - Crysk loop closed with no blocking finding and CI checks passed: squash-merge, task to `done`
+ *      (running checks get 15 minutes; no checks, or unreadable ones, escalate);
+ *    - findings, conflicts or failed checks to fix: an agent takes the PR (step 2).
  * 2. One agent at a time (`claude -p`, prompt in agent-prompt.md). Open PRs with findings come
  *    first; otherwise the next `to-do` task with `agent-task` not blocked by an unfinished task.
  *    The agent implements the task, opens the PR and answers Crysk's review until it closes.
  * 3. After the agent, deterministic code decides: merge, or escalate to a human (Kaneo comment,
- *    desktop notification and a GitHub mention) when blocking findings remain.
+ *    desktop notification and a GitHub mention) when blocking findings or failed checks remain.
  *
  * The pieces live in lib/: kaneo.ts (REST client), github.ts (gh and crysk), agentProcess.ts
  * (launching the agent), outcomes.ts (merge, escalate, requeue), recovery.ts (step 0).
@@ -169,7 +170,14 @@ interface OpenPr {
  * Step 1: settle the PRs of agent tasks in in-review. Merges and closes happen here; PRs whose
  * findings need the agent are returned so the selection can give them priority.
  */
-async function settleOpenPrs(apiKey: string, repoRoot: string, tasks: Task[], dryRun: boolean): Promise<Map<string, OpenPr>> {
+async function settleOpenPrs(
+  apiKey: string,
+  repoRoot: string,
+  tasks: Task[],
+  { dryRun, intervalSeconds }: Options,
+): Promise<Map<string, OpenPr>> {
+  // A single run has no later poll to come back to a PR whose checks are still running.
+  const waitForChecks = intervalSeconds === null;
   const needsFix = new Map<string, OpenPr>();
   for (const task of tasks.filter((t) => isAgentTask(t) && t.status === IN_REVIEW_STATUS)) {
     let url = newestPrUrl(await fetchPrLinks(apiKey, task.id));
@@ -202,9 +210,15 @@ async function settleOpenPrs(apiKey: string, repoRoot: string, tasks: Task[], dr
       continue;
     }
     const action = decideReview(await cryskStatus(repoRoot, pr, false), false);
-    logChanged(task, action.kind === "wait" ? "wait" : "info", `PR #${pr}: ${REVIEW_TEXT[action.kind]}`);
+    // Before a merge, mergePr says what happens: a second message would make both repeat on every poll.
+    if (action.kind !== "merge" || dryRun) {
+      logChanged(task, action.kind === "wait" ? "wait" : "info", `PR #${pr}: ${REVIEW_TEXT[action.kind]}`);
+    }
     if (action.kind === "fix") needsFix.set(task.id, { url, number: pr });
-    else if (action.kind !== "wait" && !dryRun) await applyReviewAction(apiKey, repoRoot, task, pr, action, false);
+    else if (action.kind !== "wait" && !dryRun) {
+      const result = await applyReviewAction(apiKey, repoRoot, task, pr, action, { canSendAgent: true, waitForChecks });
+      if (result === "needs-agent") needsFix.set(task.id, { url, number: pr });
+    }
   }
   return needsFix;
 }
@@ -217,7 +231,7 @@ async function poll(apiKey: string, options: Options): Promise<void> {
   const tasks = await recoverOrphans(apiKey, repoRoot, fetched, dryRun, inFlight);
 
   // Our own in-flight tasks are settled by their job (afterAgent), never here.
-  const needsFix = await settleOpenPrs(apiKey, repoRoot, tasks.filter((task) => !inFlight.has(task.id)), dryRun);
+  const needsFix = await settleOpenPrs(apiKey, repoRoot, tasks.filter((task) => !inFlight.has(task.id)), options);
   // Merges and closes above may have changed statuses (and unblocked tasks), so read them again.
   const current = dryRun ? tasks : await fetchAllTasks(apiKey);
   const plan = decide(current, blocks, new Set(needsFix.keys()), new Set(inFlight.keys()), maxAgents);

@@ -36,6 +36,8 @@ const BASE_TOOLS = [
   "Bash(gh pr create *)",
   "Bash(gh pr view *)",
   "Bash(gh pr list *)",
+  // Why a CI check of the PR failed.
+  "Bash(gh run view *)",
   // Crysk review loop: read the diff and review threads, post /crysk commands.
   "Bash(gh pr diff *)",
   "Bash(gh pr comment *)",
@@ -85,8 +87,8 @@ const AREA_TOOLS: Record<Area, string[]> = {
     "Bash(docker compose config*)",
     "Bash(docker version*)",
     "Bash(docker compose version*)",
-    "Bash(docker buildx version*)",     "Bash(gh run list *)",
-    "Bash(gh run view *)",
+    "Bash(docker buildx version*)",
+    "Bash(gh run list *)",
   ],
 };
 

@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { decideReview, parseCryskStatus, prNumberFromUrl, type CryskStatus, newestPrUrl, runPrUrl } from "./review.ts";
+import {
+  decideReview,
+  newestPrUrl,
+  parseCryskStatus,
+  parsePrChecks,
+  prNumberFromUrl,
+  runPrUrl,
+  summarizeChecks,
+  type CryskStatus,
+  type PrCheck,
+} from "./review.ts";
 
 const status = (overrides: Partial<CryskStatus> = {}): CryskStatus => ({
   nextAction: "done",
@@ -68,6 +78,58 @@ describe("parseCryskStatus", () => {
 
   it("rejects output without next_action", () => {
     expect(() => parseCryskStatus({ findings: [] })).toThrow(/next_action/);
+  });
+});
+
+describe("summarizeChecks", () => {
+  const check = (name: string, state: PrCheck["state"], workflow = "CI"): PrCheck => ({ name, state, workflow });
+  const cryskChecks = [
+    check("review", "failed", "Crysk Review"),
+    check("crysk/ci-admission", "running"),
+    check("crysk", "failed", ""),
+  ];
+
+  it("passes when every CI check passed, whatever Crysk's say", () => {
+    expect(summarizeChecks([check("Node", "passed"), check("Python", "passed"), ...cryskChecks])).toEqual({ kind: "passed" });
+  });
+
+  it("fails on one failed check, even with others still running", () => {
+    expect(summarizeChecks([check("Node", "running"), check("Python", "failed")])).toEqual({ kind: "failed", names: ["Python"] });
+  });
+
+  it("is running while a check has not ended", () => {
+    expect(summarizeChecks([check("Node", "passed"), check("Python", "running")])).toEqual({ kind: "running", names: ["Python"] });
+  });
+
+  it("finds none when there are only Crysk or skipped checks", () => {
+    expect(summarizeChecks([])).toEqual({ kind: "none" });
+    expect(summarizeChecks([...cryskChecks, check("Deploy", "skipped")])).toEqual({ kind: "none" });
+  });
+});
+
+describe("parsePrChecks", () => {
+  it.each([
+    [{ status: "COMPLETED", conclusion: "SUCCESS" }, "passed"],
+    [{ status: "COMPLETED", conclusion: "NEUTRAL" }, "passed"],
+    [{ status: "COMPLETED", conclusion: "SKIPPED" }, "skipped"],
+    [{ status: "COMPLETED", conclusion: "FAILURE" }, "failed"],
+    [{ status: "COMPLETED", conclusion: "CANCELLED" }, "failed"],
+    [{ status: "IN_PROGRESS", conclusion: "" }, "running"],
+    [{ status: "QUEUED", conclusion: "" }, "running"],
+    [{ state: "SUCCESS" }, "passed"],
+    [{ state: "PENDING" }, "running"],
+    [{ state: "ERROR" }, "failed"],
+  ])("%o is %s", (fields, state) => {
+    expect(parsePrChecks([{ name: "Node", workflowName: "CI", ...fields }])).toEqual([{ name: "Node", workflow: "CI", state }]);
+  });
+
+  it("names a commit status by its context", () => {
+    expect(parsePrChecks([{ context: "crysk", state: "SUCCESS" }])).toEqual([{ name: "crysk", workflow: "", state: "passed" }]);
+  });
+
+  it("rejects what it cannot read", () => {
+    expect(() => parsePrChecks(null)).toThrow(/statusCheckRollup/);
+    expect(() => parsePrChecks([{}])).toThrow(/name/);
   });
 });
 

@@ -1,5 +1,6 @@
 /** What happens to a task once its agent ran: merge, close, escalate to a human or requeue. */
 import { removeWorktree } from "./agentProcess.ts";
+import { ciChecks, type ChecksOutcome } from "./checks.ts";
 import { cryskStatus, findOpenPr, prMergeable } from "./github.ts";
 import {
   addHumanLabel,
@@ -9,7 +10,7 @@ import {
   removeAgentLabel,
   setStatus,
 } from "./kaneo.ts";
-import { log, logError } from "./output.ts";
+import { log, logChanged, logError } from "./output.ts";
 import { needsHumanMerge } from "./profiles.ts";
 import { decideReview, prNumberFromUrl, type ReviewAction } from "./review.ts";
 import { AGENT_LABEL, DONE_STATUS, IN_REVIEW_STATUS, READY_STATUS, type Task } from "./select.ts";
@@ -56,10 +57,23 @@ async function escalate(apiKey: string, repoRoot: string, task: Task, pr: number
   }
 }
 
+export interface MergeOptions {
+  /** An agent may still be sent to fix a conflict or a failed check. If not, a human is called. */
+  canSendAgent: boolean;
+  /** Wait here for running checks, instead of leaving the PR for a later poll. */
+  waitForChecks: boolean;
+}
+
 /**
- * Squash-merges the PR, deletes its branch and closes the task. A failed merge escalates, except a
- * conflict with main on a first attempt: then the task stays in review and the next poll sends an
- * agent to merge main into the branch (another agent's PR got merged first).
+ * `needs-agent`: the PR has a conflict or a failed check an agent can fix. `settled`: nothing for the
+ * caller to do (merged, escalated, or left in review for a later poll).
+ */
+export type MergeResult = "needs-agent" | "settled";
+
+/**
+ * Squash-merges the PR, deletes its branch and closes the task, only if its CI checks passed. A
+ * conflict with main (another agent's PR got merged first) or a failed check asks for an agent once;
+ * everything else that stops the merge escalates.
  */
 async function mergePr(
   apiKey: string,
@@ -67,30 +81,66 @@ async function mergePr(
   task: Task,
   pr: number,
   openSuggestions: string[],
-  conflictRetry: boolean,
-): Promise<void> {
+  { canSendAgent, waitForChecks }: MergeOptions,
+): Promise<MergeResult> {
+  const giveUp = async (reason: string): Promise<MergeResult> => {
+    await escalate(apiKey, repoRoot, task, pr, reason);
+    return "settled";
+  };
+
   const files = await run("gh", ["pr", "diff", String(pr), "--name-only"], repoRoot);
   if (files.code !== 0 || needsHumanMerge(files.stdout.split("\n").filter(Boolean))) {
     const why = files.code !== 0 ? "no pude leer qué archivos cambia" : "cambia `.github/` o `tools/factory/`";
-    await escalate(apiKey, repoRoot, task, pr, `el PR ${why}: lo mergea un humano`);
-    return;
+    return giveUp(`el PR ${why}: lo mergea un humano`);
   }
-  if (conflictRetry && (await prMergeable(repoRoot, pr)) === "CONFLICTING") {
+  if (canSendAgent && (await prMergeable(repoRoot, pr)) === "CONFLICTING") {
     log(task, "wait", `el PR #${pr} tiene conflictos con main: un agente lo va a actualizar`);
-    return;
+    return "needs-agent";
   }
+
+  if (waitForChecks) log(task, "wait", `revisando los checks de CI del PR #${pr}`);
+  let checks: ChecksOutcome;
+  try {
+    checks = await ciChecks(repoRoot, pr, waitForChecks);
+  } catch (error) {
+    logError(task, `no pude leer los checks del PR #${pr}`, error);
+    return giveUp("no pude leer los checks de CI del PR");
+  }
+  const { head, verdict } = checks;
+  switch (verdict.kind) {
+    case "none":
+      return giveUp("el PR no tiene checks de CI");
+    case "running":
+      logChanged(task, "wait", `PR #${pr}: esperando los checks de CI (${verdict.names.join(", ")})`);
+      return "settled";
+    case "timeout":
+      return giveUp(`los checks de CI no terminaron a tiempo (${verdict.names.join(", ")})`);
+    case "failed":
+      if (!canSendAgent) return giveUp(`fallan checks de CI (${verdict.names.join(", ")})`);
+      // logChanged: with every slot taken, this is reached again on each poll.
+      logChanged(task, "wait", `PR #${pr}: fallan checks de CI (${verdict.names.join(", ")}), un agente los va a corregir`);
+      return "needs-agent";
+    case "passed":
+      break;
+  }
+
   // The branch is checked out in the worktree, and git refuses to delete a branch in use.
   await removeWorktree(repoRoot, task);
-  const merged = await run("gh", ["pr", "merge", String(pr), "--squash", "--delete-branch"], repoRoot);
-  if (merged.code !== 0) {
-    await escalate(apiKey, repoRoot, task, pr, `el merge falló (${merged.stderr.trim().slice(-200)})`);
-    return;
-  }
+  // Only the commit whose checks were read: a later push makes the merge fail.
+  const merged = await run("gh", ["pr", "merge", String(pr), "--squash", "--delete-branch", "--match-head-commit", head], repoRoot);
+  if (merged.code !== 0) return giveUp(`el merge falló (${merged.stderr.trim().slice(-200)})`);
   const pending =
     openSuggestions.length > 0
       ? ` Quedaron sin responder hallazgos menores que no bloquean: ${openSuggestions.join(", ")}.`
       : "";
-  await closeDone(apiKey, repoRoot, task, pr, `Mergeado por el dispatcher: la revisión de Crysk no dejó hallazgos bloqueantes (PR #${pr}).${pending}`);
+  await closeDone(
+    apiKey,
+    repoRoot,
+    task,
+    pr,
+    `Mergeado por el dispatcher: los checks de CI pasaron y la revisión de Crysk no dejó hallazgos bloqueantes (PR #${pr}).${pending}`,
+  );
+  return "settled";
 }
 
 export async function applyReviewAction(
@@ -99,18 +149,17 @@ export async function applyReviewAction(
   task: Task,
   pr: number,
   action: ReviewAction,
-  conflictRetry: boolean,
-): Promise<void> {
+  options: MergeOptions,
+): Promise<MergeResult> {
   switch (action.kind) {
     case "merge":
-      await mergePr(apiKey, repoRoot, task, pr, action.openSuggestions, conflictRetry);
-      break;
+      return mergePr(apiKey, repoRoot, task, pr, action.openSuggestions, options);
     case "escalate":
       await escalate(apiKey, repoRoot, task, pr, action.reason);
-      break;
+      return "settled";
     case "wait":
     case "fix":
-      break; // handled by the caller
+      return "settled"; // handled by the caller
   }
 }
 
@@ -164,8 +213,10 @@ export async function afterAgent(
   }
   log(task, "wait", `esperando a Crysk en el PR #${pr}`);
   const action = decideReview(await cryskStatus(repoRoot, pr, true), true);
-  // A conflict right after implementing gets one agent run to fix it; after that run, it escalates.
-  await applyReviewAction(apiKey, repoRoot, task, pr, action, isNewPr);
+  // A conflict or a failed check right after implementing gets one agent run; after that, it escalates.
+  const result = await applyReviewAction(apiKey, repoRoot, task, pr, action, { canSendAgent: isNewPr, waitForChecks: true });
+  // The next poll only looks at tasks in review, and the agent may not have moved it there.
+  if (result === "needs-agent") await setStatus(apiKey, task, IN_REVIEW_STATUS);
 }
 
 /**
