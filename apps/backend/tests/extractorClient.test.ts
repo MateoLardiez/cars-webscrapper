@@ -1,5 +1,9 @@
-import { describe, expect, it } from "vitest";
-import { createExtractor } from "../src/services/search/extractorClient.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { carsCli, createExtractor } from "../src/services/search/extractorClient.js";
+
+const execFile = vi.hoisted(() => vi.fn());
+
+vi.mock("node:child_process", () => ({ execFile }));
 
 function cliReturning(output: unknown) {
   const calls: string[][] = [];
@@ -79,8 +83,85 @@ describe("createExtractor", () => {
     expect(calls).toEqual([["sites"]]);
   });
 
-  it("rejects output with an unexpected shape", async () => {
-    const { extractor } = cliReturning({ supported: true, listings: "not a list" });
-    await expect(extractor.list("https://a.com")).rejects.toThrow();
+});
+
+describe("failure reasons", () => {
+  const COMMAND = "/home/me/.venv/bin/python /home/me/cars_cli.py details https://a.com/1";
+  let log: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    log = vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    log.mockRestore();
+  });
+
+  function processFailingWith(message: string, props: Record<string, unknown>) {
+    const error = Object.assign(new Error(message), props);
+    execFile.mockImplementation((_file, _args, _options, callback) => callback(error));
+    return error;
+  }
+
+  const logged = () => log.mock.calls.flat().join("\n");
+
+  it.each([
+    [
+      "Scrapling is not installed",
+      "spawn /home/me/.venv/bin/python ENOENT",
+      { code: "ENOENT" },
+      "Scrapling no está instalado. Ejecutá: npm run setup:scrapling",
+    ],
+    [
+      "the process timed out",
+      `Command failed: ${COMMAND}`,
+      { killed: true, code: null, signal: "SIGTERM" },
+      "El sitio tardó demasiado en responder",
+    ],
+    [
+      "the process exits with an error",
+      `Command failed: ${COMMAND}`,
+      { killed: false, code: 1, signal: null },
+      "Falló el lector del sitio",
+    ],
+  ])("gives a short reason when %s, and logs the original", async (_case, message, props, reason) => {
+    processFailingWith(message, props);
+
+    await expect(carsCli()(["details", "https://a.com/1"])).rejects.toThrow(new Error(reason));
+
+    expect(logged()).toContain(message);
+  });
+
+  it("logs only the end of a long stderr", async () => {
+    const stderr = `${"x".repeat(10_000)}ValueError: boom`;
+    processFailingWith(`Command failed: ${COMMAND}\n${stderr}`, { code: 1, stderr });
+
+    await expect(carsCli()(["sites"])).rejects.toThrow();
+
+    expect(logged()).toContain("ValueError: boom");
+    expect(logged().length).toBeLessThan(5_000);
+  });
+
+  it("leaves the error of an aborted call as it is", async () => {
+    const abort = new AbortController();
+    abort.abort();
+    const error = processFailingWith("The operation was aborted", { name: "AbortError", code: "ABORT_ERR" });
+
+    await expect(carsCli(abort.signal)(["sites"])).rejects.toBe(error);
+
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["is not JSON", "Traceback: /home/me/cars_cli.py"],
+    ["has an unexpected shape", JSON.stringify({ supported: true, listings: "not a list" })],
+  ])("gives a short reason when the output %s", async (_case, output) => {
+    const extractor = createExtractor(async () => output);
+
+    await expect(extractor.list("https://a.com")).rejects.toThrow(
+      new Error("Respuesta inesperada del lector del sitio")
+    );
+
+    expect(log).toHaveBeenCalled();
   });
 });
