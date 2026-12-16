@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useLocation } from "react-router-dom";
 import { openingForm } from "@/lib/searchForm";
 import { useSearchStreamContext } from "../context/SearchStreamContext.js";
@@ -14,6 +15,8 @@ export default function SearchPage() {
   const running = status === "running";
   // "Repetir búsqueda" in the history arrives here with the saved filters
   const { state } = useLocation();
+  // The form reads it only on mount. A new object on each render would defeat its memo.
+  const [initialForm] = useState(() => openingForm(state, { running, filters }));
 
   return (
     <div className="space-y-10">
@@ -33,7 +36,7 @@ export default function SearchPage() {
         <SearchForm
           catalog={catalog}
           running={running}
-          initialForm={openingForm(state, { running, filters })}
+          initialForm={initialForm}
           onSubmit={run}
           onCancel={cancel}
         />

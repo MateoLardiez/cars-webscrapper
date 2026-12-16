@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, CarFront, ChevronsUpDown } from "lucide-react";
 import type { Car } from "@cars-webscrapper/shared";
 import { Button } from "@/components/ui/button";
@@ -51,8 +51,12 @@ interface Props {
   loading?: boolean;
 }
 
-export default function ResultsTable({ cars, loading = false }: Props) {
+// Memoized: most events of a running search do not touch the cars
+export default memo(function ResultsTable({ cars, loading = false }: Props) {
   const [sort, setSort] = useState<Sort | null>(null);
+  const rows = useMemo(() => sortCars(cars, sort), [cars, sort]);
+  // Si ningún auto trae color, la columna solo ocuparía espacio con guiones.
+  const showColor = useMemo(() => cars.some((c) => c.color), [cars]);
 
   if (cars.length === 0 && loading) return <ResultsSkeleton />;
 
@@ -79,10 +83,6 @@ export default function ResultsTable({ cars, loading = false }: Props) {
     });
   }
 
-  const rows = sortCars(cars, sort);
-  // Si ningún auto trae color, la columna solo ocuparía espacio con guiones.
-  const showColor = cars.some((c) => c.color);
-
   return (
     <div className="rounded-lg border bg-card">
       <Table className="min-w-[640px]">
@@ -105,7 +105,7 @@ export default function ResultsTable({ cars, loading = false }: Props) {
       </Table>
     </div>
   );
-}
+});
 
 function SortHead({
   label,
@@ -131,7 +131,8 @@ function SortHead({
   );
 }
 
-function CarRow({ car, showColor }: { car: Car; showColor: boolean }) {
+// Memoized so a new car does not repaint the rows already on screen
+const CarRow = memo(function CarRow({ car, showColor }: { car: Car; showColor: boolean }) {
   const foreign =
     car.priceOriginal != null && car.currencyOriginal && car.currencyOriginal !== "USD";
 
@@ -169,7 +170,7 @@ function CarRow({ car, showColor }: { car: Car; showColor: boolean }) {
       {showColor && <TableCell className="text-muted-foreground">{car.color ?? "—"}</TableCell>}
     </TableRow>
   );
-}
+});
 
 function NumCell({ value }: { value: string | undefined }) {
   return (

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { LoaderCircle, Search } from "lucide-react";
 import { PALETTE_COLORS, type Catalog, type SearchFilters } from "@cars-webscrapper/shared";
 import { formErrors,formToFilters, hasFormErrors, type SearchForm as FormState } from "../lib/searchForm.js";
@@ -23,7 +23,7 @@ interface Props {
   onCancel: () => void;
 }
 
-export default function SearchForm({ catalog, running, initialForm, onSubmit, onCancel }: Props) {
+export default memo(function SearchForm({ catalog, running, initialForm, onSubmit, onCancel }: Props) {
   const [form, setForm] = useState<FormState>(initialForm);
   const errors = formErrors(form);
   const invalid = hasFormErrors(errors);
@@ -163,7 +163,7 @@ export default function SearchForm({ catalog, running, initialForm, onSubmit, on
       </div>
     </form>
   );
-}
+});
 
 function Field({ label, htmlFor, children }: { label: string; htmlFor: string; children: React.ReactNode }) {
   return (
