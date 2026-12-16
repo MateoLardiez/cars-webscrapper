@@ -6,6 +6,7 @@ export interface StoredSiteResult {
   status: string;
   carsFound: number;
   unreadable: number;
+  missingData: number;
   reason: string | null;
   truncated: boolean;
 }
@@ -17,6 +18,7 @@ function toSiteStatus(row: StoredSiteResult): SiteStatus {
     status: row.status as SiteStatus["status"],
     carsFound: row.carsFound,
     unreadable: row.unreadable,
+    missingData: row.missingData,
     reason: row.reason,
   };
   if (row.truncated) status.truncated = true;

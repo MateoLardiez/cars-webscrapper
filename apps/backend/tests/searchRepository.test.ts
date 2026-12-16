@@ -60,16 +60,16 @@ describe("searchRepository filters and site results", () => {
   it("returns the stored filters and one row per site with the detail", async () => {
     const search = await searchRepository.create("with filters", "", '{"brand":"Ford"}');
     await searchRepository.saveSiteResults(search.id, [
-      { site: "alpha", status: "done", carsFound: 2, unreadable: 1, reason: null, truncated: true },
-      { site: "beta", status: "failed", carsFound: 0, unreadable: 0, reason: "boom" },
+      { site: "alpha", status: "done", carsFound: 2, unreadable: 1, missingData: 3, reason: null, truncated: true },
+      { site: "beta", status: "failed", carsFound: 0, unreadable: 0, missingData: 0, reason: "boom" },
     ]);
 
     const detail = await searchRepository.findById(search.id);
 
     expect(detail?.filters).toBe('{"brand":"Ford"}');
     expect(detail?.sites).toMatchObject([
-      { site: "alpha", status: "done", carsFound: 2, unreadable: 1, reason: null, truncated: true },
-      { site: "beta", status: "failed", carsFound: 0, unreadable: 0, reason: "boom", truncated: false },
+      { site: "alpha", status: "done", carsFound: 2, unreadable: 1, missingData: 3, reason: null, truncated: true },
+      { site: "beta", status: "failed", carsFound: 0, unreadable: 0, missingData: 0, reason: "boom", truncated: false },
     ]);
   });
 

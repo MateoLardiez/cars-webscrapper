@@ -131,7 +131,7 @@ describe("runPipeline", () => {
 
   it("finishes a site with no results as done, without opening any listing", async () => {
     const { deps, detailCalls, saved } = setup({ pages: { p1: page([]) }, listings: {} });
-    expect(await runPipeline("p1", filters, deps)).toEqual({ kind: "done", saved: 0, unreadable: 0 });
+    expect(await runPipeline("p1", filters, deps)).toEqual({ kind: "done", saved: 0, unreadable: 0, missingData: 0 });
     expect(detailCalls).toEqual([]);
     expect(saved).toEqual([]);
   });
@@ -178,10 +178,25 @@ describe("runPipeline", () => {
 
     const result = await runPipeline("start", filters, deps);
 
-    expect(result).toEqual({ kind: "done", saved: 2, unreadable: 0 });
+    expect(result).toEqual({ kind: "done", saved: 2, unreadable: 0, missingData: 0 });
     expect(detailCalls).toEqual([[`${BASE}/1`, `${BASE}/4`, `${BASE}/5`]]);
     expect(saved.map((car) => car.link)).toEqual([`${BASE}/1`, `${BASE}/5`]);
     expect(saved[0]).toMatchObject({ priceOriginal: 9_000_000, currencyOriginal: "ARS", priceUsd: 9000 });
+  });
+
+  it("counts once a listing skipped only for a missing field", async () => {
+    const unknown = listing(1, { transmission: null });
+    const { deps, saved } = setup({
+      pages: { start: page([card(1), card(2), card(3)]) },
+      listings: {
+        [`${BASE}/1`]: unknown,
+        [`${BASE}/2`]: unknown, // another card of the same listing
+        [`${BASE}/3`]: listing(3, { transmission: null, color: "Verde" }), // also fails a filter
+      },
+    });
+
+    expect(await runPipeline("start", filters, deps)).toEqual({ kind: "done", saved: 0, unreadable: 0, missingData: 1 });
+    expect(saved).toEqual([]);
   });
 
   it("filters and saves the palette color, not the one the site shows", async () => {
@@ -241,7 +256,7 @@ describe("runPipeline", () => {
 
     const result = await runPipeline("start", { ...filters, brand: "Ford", model: "Ka" }, deps);
 
-    expect(result).toEqual({ kind: "done", saved: 1, unreadable: 0 });
+    expect(result).toEqual({ kind: "done", saved: 1, unreadable: 0, missingData: 0 });
     expect(detailCalls).toEqual([[`${BASE}/1`, `${BASE}/4`]]);
     expect(saved.map((car) => car.link)).toEqual([`${BASE}/1`]);
     expect(saved[0]).toMatchObject({ model: "Ka" });
@@ -272,7 +287,7 @@ describe("runPipeline", () => {
       },
     });
 
-    expect(await runPipeline("p1", filters, deps)).toEqual({ kind: "done", saved: 3, unreadable: 0 });
+    expect(await runPipeline("p1", filters, deps)).toEqual({ kind: "done", saved: 3, unreadable: 0, missingData: 0 });
     expect(saved.map((car) => car.link)).toEqual([`${BASE}/1`, `${BASE}/2`, `${BASE}/3`]);
   });
 
@@ -295,7 +310,7 @@ describe("runPipeline", () => {
   ])("reads every page of a search with a %s", async (_name, narrowing) => {
     const { deps, listCalls } = setup({ pages: chain(BROAD_MAX_PAGES + 5), listings: {} });
 
-    expect(await runPipeline("p0", { ...broad, ...narrowing }, deps)).toEqual({ kind: "done", saved: 0, unreadable: 0 });
+    expect(await runPipeline("p0", { ...broad, ...narrowing }, deps)).toEqual({ kind: "done", saved: 0, unreadable: 0, missingData: 0 });
     expect(listCalls).toHaveLength(BROAD_MAX_PAGES + 5);
   });
 
@@ -303,7 +318,7 @@ describe("runPipeline", () => {
     // Transmission and colors do not make a search narrow
     const { deps, listCalls, events } = setup({ pages: chain(BROAD_MAX_PAGES + 5), listings: {} });
 
-    expect(await runPipeline("p0", broad, deps)).toEqual({ kind: "done", saved: 0, unreadable: 0, truncated: true });
+    expect(await runPipeline("p0", broad, deps)).toEqual({ kind: "done", saved: 0, unreadable: 0, missingData: 0, truncated: true });
     expect(listCalls).toHaveLength(BROAD_MAX_PAGES);
     expect(events).toContainEqual({
       type: "detail",
@@ -313,13 +328,13 @@ describe("runPipeline", () => {
 
   it("is not partial when the last page is exactly at the limit", async () => {
     const { deps } = setup({ pages: chain(BROAD_MAX_PAGES), listings: {} });
-    expect(await runPipeline("p0", broad, deps)).toEqual({ kind: "done", saved: 0, unreadable: 0 });
+    expect(await runPipeline("p0", broad, deps)).toEqual({ kind: "done", saved: 0, unreadable: 0, missingData: 0 });
   });
 
   it("cuts a narrow search at the safety limit", async () => {
     const { deps, listCalls } = setup({ pages: chain(SAFETY_MAX_PAGES + 5), listings: {} });
 
-    expect(await runPipeline("p0", filters, deps)).toEqual({ kind: "done", saved: 0, unreadable: 0, truncated: true });
+    expect(await runPipeline("p0", filters, deps)).toEqual({ kind: "done", saved: 0, unreadable: 0, missingData: 0, truncated: true });
     expect(listCalls).toHaveLength(SAFETY_MAX_PAGES);
   });
 
@@ -327,7 +342,7 @@ describe("runPipeline", () => {
     const info: SiteInfo = { supported: true, currency: "ARS", max_pages: 2 };
     const { deps, listCalls, events } = setup({ pages: chain(3), listings: {}, info });
 
-    expect(await runPipeline("p0", filters, deps)).toEqual({ kind: "done", saved: 0, unreadable: 0, truncated: true });
+    expect(await runPipeline("p0", filters, deps)).toEqual({ kind: "done", saved: 0, unreadable: 0, missingData: 0, truncated: true });
     expect(listCalls).toHaveLength(2);
     expect(events).toContainEqual({
       type: "detail",
@@ -352,7 +367,7 @@ describe("runPipeline", () => {
       listings: { [`${BASE}/1`]: listing(1) },
     });
 
-    expect(await runPipeline("p1", filters, deps)).toEqual({ kind: "done", saved: 1, unreadable: 0, truncated: true });
+    expect(await runPipeline("p1", filters, deps)).toEqual({ kind: "done", saved: 1, unreadable: 0, missingData: 0, truncated: true });
     expect(listCalls.map((call) => call.url)).toEqual(["p1", "p2"]);
     expect(saved).toHaveLength(1);
     expect(events).toContainEqual({
@@ -368,7 +383,7 @@ describe("runPipeline", () => {
       listings: { [`${BASE}/1`]: canonical, [`${BASE}/2`]: canonical },
     });
 
-    expect(await runPipeline("start", filters, deps)).toEqual({ kind: "done", saved: 1, unreadable: 0 });
+    expect(await runPipeline("start", filters, deps)).toEqual({ kind: "done", saved: 1, unreadable: 0, missingData: 0 });
     expect(saved).toHaveLength(1);
   });
 
@@ -377,7 +392,7 @@ describe("runPipeline", () => {
       pages: { start: page([card(1), card(2)]) },
       listings: { [`${BASE}/1`]: listing(1) },
     });
-    expect(await runPipeline("start", filters, deps)).toEqual({ kind: "done", saved: 1, unreadable: 0 });
+    expect(await runPipeline("start", filters, deps)).toEqual({ kind: "done", saved: 1, unreadable: 0, missingData: 0 });
     expect(saved).toHaveLength(1);
     expect(detailCalls).toHaveLength(1);
   });
@@ -410,7 +425,7 @@ describe("runPipeline", () => {
     const { deps, saved } = setup({ pages: { start: page(cards, "p2"), p2: page([]) }, listings });
     const calls = flaky(deps, { [`${BASE}/0`]: 1 });
 
-    expect(await runPipeline("start", filters, deps)).toEqual({ kind: "done", saved: 12, unreadable: 0 });
+    expect(await runPipeline("start", filters, deps)).toEqual({ kind: "done", saved: 12, unreadable: 0, missingData: 0 });
     expect(calls.map((batch) => batch.length)).toEqual([10, 2, 1]);
     expect(calls[2]).toEqual([`${BASE}/0`]);
     expect(saved).toHaveLength(12);
@@ -423,7 +438,7 @@ describe("runPipeline", () => {
     });
     const calls = flaky(deps, { [`${BASE}/2`]: 5 });
 
-    expect(await runPipeline("start", filters, deps)).toEqual({ kind: "done", saved: 1, unreadable: 1 });
+    expect(await runPipeline("start", filters, deps)).toEqual({ kind: "done", saved: 1, unreadable: 1, missingData: 0 });
     expect(calls).toHaveLength(2);
   });
 
@@ -440,7 +455,7 @@ describe("runPipeline", () => {
       return details(urls);
     };
 
-    expect(await runPipeline("p1", filters, deps)).toEqual({ kind: "done", saved: 1, unreadable: 1 });
+    expect(await runPipeline("p1", filters, deps)).toEqual({ kind: "done", saved: 1, unreadable: 1, missingData: 0 });
   });
 
   it("fails the search when a car read on the retry cannot be saved", async () => {
@@ -455,6 +470,7 @@ describe("runPipeline", () => {
       reason: "database is locked",
       saved: 0,
       unreadable: 0,
+      missingData: 0,
     });
   });
 
@@ -467,6 +483,7 @@ describe("runPipeline", () => {
       reason: "no page broken",
       saved: 0,
       unreadable: 1,
+      missingData: 0,
     });
   });
 
@@ -477,6 +494,7 @@ describe("runPipeline", () => {
       reason: "no page broken",
       saved: 1,
       unreadable: 0,
+      missingData: 0,
     });
   });
 
@@ -490,12 +508,13 @@ describe("runPipeline", () => {
       reason: "Exchange rate request failed: HTTP 500",
       saved: 0,
       unreadable: 0,
+      missingData: 0,
     });
   });
 });
 
 describe("runPipeline with an abort signal", () => {
-  const cancelled = (saved: number) => ({ kind: "failed", reason: CANCELLED_REASON, saved, unreadable: 0 });
+  const cancelled = (saved: number) => ({ kind: "failed", reason: CANCELLED_REASON, saved, unreadable: 0, missingData: 0 });
 
   it("reads nothing when the signal is already aborted", async () => {
     const { deps, listCalls } = setup({ pages: { start: page([card(1)]) }, listings: {} });

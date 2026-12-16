@@ -119,7 +119,7 @@ describe("runSearch", () => {
     await run(new FakeResponse());
 
     expect(mocks.searches.saveSiteResults).toHaveBeenCalledWith(7, [
-      { site: "alpha", status: "done", carsFound: 0, unreadable: 0, reason: null },
+      { site: "alpha", status: "done", carsFound: 0, unreadable: 0, missingData: 0, reason: null },
     ]);
   });
 

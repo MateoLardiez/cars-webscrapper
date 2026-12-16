@@ -36,8 +36,8 @@ async function searchSite(
 ): Promise<SiteOutcome> {
   const emitStatus = (status: SiteStatus) => deps.emit({ type: "site_status", ...status });
   // A site still waiting for its turn when the search is cancelled never starts
-  if (deps.signal?.aborted) return { site: site.id, status: "failed", carsFound: 0, unreadable: 0, reason: CANCELLED_REASON };
-  emitStatus({ site: site.id, status: "running", carsFound: 0, unreadable: 0, reason: null });
+  if (deps.signal?.aborted) return { site: site.id, status: "failed", carsFound: 0, unreadable: 0, missingData: 0, reason: CANCELLED_REASON };
+  emitStatus({ site: site.id, status: "running", carsFound: 0, unreadable: 0, missingData: 0, reason: null });
 
   let outcome: SiteOutcome;
   try {
@@ -48,10 +48,12 @@ async function searchSite(
       dedupeClaims,
     });
     if (result.kind === "done") {
-      outcome = { site: site.id, status: "done", carsFound: result.saved, unreadable: result.unreadable, reason: null };
+      const { saved, unreadable, missingData } = result;
+      outcome = { site: site.id, status: "done", carsFound: saved, unreadable, missingData, reason: null };
       if (result.truncated) outcome.truncated = true;
     } else if (result.kind === "unsupported") {
-      outcome = { site: site.id, status: "failed", carsFound: 0, unreadable: 0, reason: "No hay un lector para este sitio" };
+      const reason = "No hay un lector para este sitio";
+      outcome = { site: site.id, status: "failed", carsFound: 0, unreadable: 0, missingData: 0, reason };
     } else {
       // The cars saved before a failure stay saved
       outcome = {
@@ -59,12 +61,13 @@ async function searchSite(
         status: result.kind,
         carsFound: result.saved,
         unreadable: result.unreadable,
+        missingData: result.missingData,
         reason: result.kind === "failed" ? result.reason : null,
       };
     }
   } catch (err) {
     const reason = err instanceof Error ? err.message : "Error desconocido";
-    outcome = { site: site.id, status: "failed", carsFound: 0, unreadable: 0, reason };
+    outcome = { site: site.id, status: "failed", carsFound: 0, unreadable: 0, missingData: 0, reason };
   }
   if (outcome.unreadable > 0) {
     // In the activity feed too, so the number reaches the user next to the car count
@@ -91,7 +94,7 @@ export async function searchSites(filters: SearchFilters, deps: SearchSitesDeps)
   // Not on an already cancelled search: no site is going to start.
   if (!deps.signal?.aborted) {
     for (const site of sites) {
-      deps.emit({ type: "site_status", site: site.id, status: "pending", carsFound: 0, unreadable: 0, reason: null });
+      deps.emit({ type: "site_status", site: site.id, status: "pending", carsFound: 0, unreadable: 0, missingData: 0, reason: null });
     }
   }
 

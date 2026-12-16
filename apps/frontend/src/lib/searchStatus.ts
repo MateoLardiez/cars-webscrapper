@@ -35,16 +35,29 @@ function couldNotBeRead(count: number): string {
   return count === 1 ? "no se pudo leer" : "no se pudieron leer";
 }
 
+// Cars skipped for unknown data, to append to the text of a site. Empty if none.
+function describeMissingData(count: number): string {
+  if (count === 0) return "";
+  return ` · ${count} ${count === 1 ? "descartado" : "descartados"} por falta de datos`;
+}
+
 export function describeDoneSite(
-  site: Pick<SiteStatus, "status" | "carsFound" | "unreadable" | "truncated">
+  site: Pick<SiteStatus, "status" | "carsFound" | "unreadable" | "missingData" | "truncated">
 ): string {
   const found = `${site.carsFound} autos`;
-  const count = site.unreadable > 0 ? `${found}, ${site.unreadable} ${couldNotBeRead(site.unreadable)}` : found;
+  const read = site.unreadable > 0 ? `${found}, ${site.unreadable} ${couldNotBeRead(site.unreadable)}` : found;
+  const count = `${read}${describeMissingData(site.missingData)}`;
   return isPartialSite(site) ? `${count} · resultados parciales` : count;
 }
 
 // What a failed or cancelled site left behind, to append after its reason. Empty if nothing.
 export function describeFailureDetail(
+  site: Pick<SiteStatus, "status" | "reason" | "carsFound" | "unreadable" | "missingData">
+): string {
+  return `${describeSavedAndUnreadable(site)}${describeMissingData(site.missingData)}`;
+}
+
+function describeSavedAndUnreadable(
   site: Pick<SiteStatus, "status" | "reason" | "carsFound" | "unreadable">
 ): string {
   const cancelled = isCancelledSite(site);
