@@ -72,9 +72,23 @@ def test_details():
     }
 
 
-def test_a_motorcycle_is_not_a_car():
-    with pytest.raises(ValueError, match="Not a car"):
-        autopremium.parse_listing_details(MOTO_HTML, MOTO_URL)
+@pytest.mark.parametrize("html", [
+    MOTO_HTML,
+    DETAIL_HTML.replace("Autos y camionetas", "Camiones"),
+], ids=["motorcycle", "other vehicle type"])
+def test_a_vehicle_that_is_not_a_car_is_gone(html):
+    result = get_listing_details([MOTO_URL], fetch_html=lambda _url: html)
+
+    assert result["results"][0]["error"].startswith("ListingGone: Not a car")
+    assert result["results"][0]["gone"] is True
+
+
+def test_a_page_without_a_vehicle_type_could_not_be_read():
+    html = DETAIL_HTML.replace("Tipo de vehículo", "Otro dato")
+    result = get_listing_details([CAR_URL], fetch_html=lambda _url: html)
+
+    assert result["results"][0]["error"].startswith("ValueError")
+    assert "gone" not in result["results"][0]
 
 
 def test_fetch_reads_every_results_page_until_an_empty_one():
