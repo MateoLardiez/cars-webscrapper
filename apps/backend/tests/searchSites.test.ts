@@ -195,8 +195,8 @@ describe("searchSites", () => {
     expect(outcomes[1]).toEqual(expected);
     expect(statusEvents(events)).toContainEqual({ type: "site_status", ...expected });
     expect(events).toContainEqual({
-      type: "agent_thinking",
-      text: "[beta] 1 cars saved, 1 listings could not be read.",
+      type: "detail",
+      text: "[beta] 1 auto guardado, 1 publicación no se pudo leer.",
     });
   });
 
@@ -218,11 +218,14 @@ describe("searchSites", () => {
   it("starts each site from its own URL and tags the activity with the site", async () => {
     const { deps, events } = setup();
     await searchSites(filters, deps);
-    const calls = events.filter((e) => e.type === "tool_call" && e.name === "list_listings");
-    expect(calls.map((e) => (e.type === "tool_call" ? e.summary : ""))).toEqual(
-      expect.arrayContaining([expect.stringContaining("alpha.test/start"), expect.stringContaining("beta.test/start")])
+    const requests = events.flatMap((e) => (e.type === "request" ? [e.text] : []));
+    expect(requests).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/^\[alpha\] Leyendo la página .*alpha\.test\/start/),
+        expect.stringMatching(/^\[beta\] Leyendo la página .*beta\.test\/start/),
+      ])
     );
-    expect(events.some((e) => e.type === "agent_thinking" && e.text.startsWith("[alpha]"))).toBe(true);
+    expect(events.some((e) => e.type === "detail" && e.text.startsWith("[alpha]"))).toBe(true);
   });
 
   it("runs the sites in parallel, but no more than the limit at once", async () => {
@@ -405,6 +408,6 @@ describe("summarizeOutcomes", () => {
   });
 
   it("is failed when there are no sites to search", () => {
-    expect(summarizeOutcomes([])).toEqual({ status: "failed", failureReason: "No sites available" });
+    expect(summarizeOutcomes([])).toEqual({ status: "failed", failureReason: "No hay sitios disponibles" });
   });
 });

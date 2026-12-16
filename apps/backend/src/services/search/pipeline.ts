@@ -92,7 +92,7 @@ async function saveIfMatches(
 
 function toNewCar(listing: ListingDetails, priceUsd: number | null): NewCar {
   return {
-    name: listing.name ?? listing.model ?? "Unknown",
+    name: listing.name ?? listing.model ?? "Sin nombre",
     model: listing.model,
     year: listing.year,
     km: listing.km,
@@ -133,7 +133,11 @@ function inBatches(links: string[], size: number): string[][] {
 }
 
 function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : "Unknown error";
+  return err instanceof Error ? err.message : "Error desconocido";
+}
+
+function counted(count: number, singular: string, plural: string): string {
+  return `${count} ${count === 1 ? singular : plural}`;
 }
 
 // Deterministic search: list results, pre-filter the cards, open the
@@ -171,7 +175,7 @@ export async function runPipeline(
   const cancelled = (): PipelineResult => failed(CANCELLED_REASON);
 
   const requestDetails = (links: string[]) => {
-    deps.emit({ type: "tool_call", name: "get_listing_details", summary: `${links.length} listings` });
+    deps.emit({ type: "request", text: `Leyendo ${counted(links.length, "publicación", "publicaciones")}` });
     return deps.extractor.details(links);
   };
 
@@ -184,7 +188,7 @@ export async function runPipeline(
         if (result.gone) unreadable.delete(result.url);
         else {
           unreadable.add(result.url);
-          deps.emit({ type: "agent_thinking", text: `Could not read ${result.url}: ${result.error}` });
+          deps.emit({ type: "detail", text: `No se pudo leer ${result.url}: ${result.error}` });
         }
         continue;
       }
@@ -210,11 +214,11 @@ export async function runPipeline(
       try {
         details = await requestDetails(batch);
       } catch (err) {
-        deps.emit({ type: "agent_thinking", text: `Retry failed: ${errorMessage(err)}` });
+        deps.emit({ type: "detail", text: `Falló el reintento: ${errorMessage(err)}` });
         continue;
       }
       if ("results" in details) await saveResults(details.results);
-      else deps.emit({ type: "agent_thinking", text: `Retry failed: ${details.error}` });
+      else deps.emit({ type: "detail", text: `Falló el reintento: ${details.error}` });
     }
   };
 
@@ -229,14 +233,16 @@ export async function runPipeline(
     for (let page = 1; pageUrl !== null; page++) {
       const repeated = readPages.has(pageUrl);
       if (repeated || page > maxPages) {
-        const cause = repeated ? "because the next page was already read" : `at the limit of ${maxPages} pages`;
-        deps.emit({ type: "agent_thinking", text: `Stopped ${cause}: results are partial.` });
+        const cause = repeated
+          ? "porque la página siguiente ya se había leído"
+          : `en el límite de ${counted(maxPages, "página", "páginas")}`;
+        deps.emit({ type: "detail", text: `Se cortó ${cause}: los resultados son parciales.` });
         truncated = true;
         break;
       }
       if (deps.signal?.aborted) return cancelled();
       readPages.add(pageUrl);
-      deps.emit({ type: "tool_call", name: "list_listings", summary: pageUrl });
+      deps.emit({ type: "request", text: `Leyendo la página ${pageUrl}` });
       const list = await deps.extractor.list(pageUrl, siteFilters);
       if (!list.supported) return { kind: "unsupported" };
       if ("error" in list) return failed(list.error);
@@ -249,8 +255,8 @@ export async function runPipeline(
         if (isCandidate({ ...card, priceUsd, color: null }, filters)) candidates.push(card.link);
       }
       deps.emit({
-        type: "agent_thinking",
-        text: `Page ${page}: ${list.listings.length} listings, ${candidates.length} candidates.`,
+        type: "detail",
+        text: `Página ${page}: ${counted(list.listings.length, "publicación", "publicaciones")}, ${counted(candidates.length, "candidata", "candidatas")}.`,
       });
 
       for (const batch of inBatches(candidates, batchSize)) {

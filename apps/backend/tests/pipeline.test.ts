@@ -321,8 +321,8 @@ describe("runPipeline", () => {
     expect(await runPipeline("p0", broad, deps)).toEqual({ kind: "done", saved: 0, unreadable: 0, missingData: 0, truncated: true });
     expect(listCalls).toHaveLength(BROAD_MAX_PAGES);
     expect(events).toContainEqual({
-      type: "agent_thinking",
-      text: `Stopped at the limit of ${BROAD_MAX_PAGES} pages: results are partial.`,
+      type: "detail",
+      text: `Se cortó en el límite de ${BROAD_MAX_PAGES} páginas: los resultados son parciales.`,
     });
   });
 
@@ -344,7 +344,10 @@ describe("runPipeline", () => {
 
     expect(await runPipeline("p0", filters, deps)).toEqual({ kind: "done", saved: 0, unreadable: 0, missingData: 0, truncated: true });
     expect(listCalls).toHaveLength(2);
-    expect(events).toContainEqual({ type: "agent_thinking", text: "Stopped at the limit of 2 pages: results are partial." });
+    expect(events).toContainEqual({
+      type: "detail",
+      text: "Se cortó en el límite de 2 páginas: los resultados son parciales.",
+    });
   });
 
   it("requests details in the batch size of the site", async () => {
@@ -368,8 +371,8 @@ describe("runPipeline", () => {
     expect(listCalls.map((call) => call.url)).toEqual(["p1", "p2"]);
     expect(saved).toHaveLength(1);
     expect(events).toContainEqual({
-      type: "agent_thinking",
-      text: "Stopped because the next page was already read: results are partial.",
+      type: "detail",
+      text: "Se cortó porque la página siguiente ya se había leído: los resultados son parciales.",
     });
   });
 

@@ -37,7 +37,12 @@ if (command === "pr list") {
 } else if (command === "pr view") {
   const pr = state.prs.find((candidate) => candidate.url === args[2] || candidate.url.endsWith("/" + args[2]));
   const fields = value("--json");
-  if (fields === "state") console.log(pr.state);
+  if (fields === "statusCheckRollup,headRefOid") {
+    const conclusion = state.ci || "SUCCESS";
+    const check = conclusion === "RUNNING" ? { status: "IN_PROGRESS" } : { status: "COMPLETED", conclusion };
+    const rollup = conclusion === "NONE" ? [] : [{ name: "Node", workflowName: "CI", ...check }];
+    console.log(JSON.stringify({ headRefOid: "abc123", statusCheckRollup: rollup }));
+  } else if (fields === "state") console.log(pr.state);
   else if (fields === "mergeable") console.log("MERGEABLE");
   else console.log(JSON.stringify({ url: pr.url, state: pr.state, closedAt: pr.closedAt }));
 } else if (command === "pr diff") {
@@ -151,6 +156,8 @@ interface FakeState {
   agentHangs?: boolean;
   cryskHangs?: boolean;
   cryskFixed?: boolean;
+  /** Conclusion of the CI check, or RUNNING or NONE. Unset: SUCCESS. */
+  ci?: string;
 }
 
 let root: string;
@@ -224,6 +231,7 @@ function startDispatcher(...args: string[]) {
       KANEO_URL: kaneoUrl,
       FAKE_STATE: stateFile(),
       FAKE_PROMPTS: join(root, "prompts"),
+      FACTORY_CHECKS_TIMEOUT_MS: "200",
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -436,6 +444,42 @@ describe("dispatcher: tasks left in-progress by a cut run", { timeout: 30_000 },
     await dispatch();
 
     expect(statusWrites()).toEqual(["in-review", "done"]);
+  });
+});
+
+describe("dispatcher: CI checks before merging", { timeout: 30_000 }, () => {
+  beforeEach(() => {
+    kaneo.tasks[0]!.status = "to-do";
+  });
+
+  const escalation = (): string => kaneo.comments.find((comment) => comment.startsWith("Necesita revisión humana")) ?? "";
+
+  it("with a failed check: sends one more agent, then escalates without merging", async () => {
+    setState({ prs: [openPr], cryskFixed: true, ci: "FAILURE" });
+
+    // First run implements; the next one finds the failed check and retakes the PR.
+    await dispatch();
+    expect(kaneo.tasks[0]!.status).toBe("in-review");
+    expect(kaneo.tasks[0]!.labels).toContain("agent-task");
+    await dispatch();
+
+    expect(prompts()).toHaveLength(2);
+    expect(prompts()[1]).toContain(`PR existente: ${PR_URL}`);
+    expect(escalation()).toContain("fallan checks de CI (Node)");
+    expect(statusWrites()).not.toContain("done");
+    expect(kaneo.tasks[0]!.labels).not.toContain("agent-task");
+  });
+
+  it.each([
+    ["RUNNING", "no terminaron a tiempo"],
+    ["NONE", "no tiene checks de CI"],
+  ])("with checks %s: escalates without merging", async (ci, reason) => {
+    setState({ prs: [openPr], cryskFixed: true, ci });
+
+    const { output } = await dispatch();
+
+    expect(escalation(), output).toContain(reason);
+    expect(statusWrites()).not.toContain("done");
   });
 });
 

@@ -9,13 +9,13 @@ import { cn } from "@/lib/utils";
 import { describeDoneSite, describeFailureDetail, isPartialSite } from "@/lib/searchStatus";
 
 export default function ProgressFeed({ feed }: { feed: Feed }) {
-  const [showThoughts, setShowThoughts] = useState(false);
+  const [showDetail, setShowDetail] = useState(false);
   const scrollRef = useRef<HTMLUListElement>(null);
   // Whether to follow new events: false while the user is reading older ones
   const followRef = useRef(true);
 
   const visible = feed.entries.filter(({ event }) =>
-    showThoughts ? true : event.type !== "agent_thinking"
+    showDetail ? true : event.type !== "detail"
   );
 
   // Depends on the entries, not on their number: it stops growing once the feed is full
@@ -25,7 +25,7 @@ export default function ProgressFeed({ feed }: { feed: Feed }) {
     // An emptied feed is a new search: follow it from the start
     if (feed.entries.length === 0) followRef.current = true;
     if (followRef.current) list.scrollTop = list.scrollHeight;
-  }, [feed.entries, showThoughts]);
+  }, [feed.entries, showDetail]);
 
   return (
     <div className="overflow-hidden rounded-lg border bg-card">
@@ -33,12 +33,12 @@ export default function ProgressFeed({ feed }: { feed: Feed }) {
         <span className="text-xs text-muted-foreground">Registro de la búsqueda</span>
         <div className="flex items-center gap-2">
           <Checkbox
-            id="show-thoughts"
-            checked={showThoughts}
-            onCheckedChange={(checked) => setShowThoughts(checked === true)}
+            id="show-detail"
+            checked={showDetail}
+            onCheckedChange={(checked) => setShowDetail(checked === true)}
           />
-          <Label htmlFor="show-thoughts" className="text-xs font-normal text-muted-foreground">
-            Mostrar razonamiento
+          <Label htmlFor="show-detail" className="text-xs font-normal text-muted-foreground">
+            Mostrar detalle
           </Label>
         </div>
       </div>
@@ -86,8 +86,8 @@ const FeedRow = memo(function FeedRow({ event }: { event: FeedEvent }) {
 });
 
 const TAGS: Record<FeedEvent["type"], { text: string; tone: string }> = {
-  agent_thinking: { text: "razonamiento", tone: "text-muted-foreground" },
-  tool_call: { text: "herramienta", tone: "text-primary" },
+  detail: { text: "detalle", tone: "text-muted-foreground" },
+  request: { text: "consulta", tone: "text-primary" },
   car_saved: { text: "guardado", tone: "text-success" },
   site_status: { text: "sitio", tone: "text-primary" },
   extraction_failed: { text: "error", tone: "text-destructive" },
@@ -105,10 +105,9 @@ function Tag({ type }: { type: FeedEvent["type"] }) {
 
 function getText(e: FeedEvent): string {
   switch (e.type) {
-    case "agent_thinking":
+    case "detail":
+    case "request":
       return e.text;
-    case "tool_call":
-      return `${e.name} · ${e.summary}`;
     case "car_saved":
       return e.car.name;
     case "site_status":

@@ -1,5 +1,5 @@
 /**
- * Pure decisions about an agent's pull request, from `crysk status --pr <n> --json`.
+ * Pure decisions about an agent's pull request, from `crysk status --pr <n> --json` and its CI checks.
  * No I/O here, so the rules are easy to test.
  */
 
@@ -78,6 +78,57 @@ export function decideReview(status: CryskStatus, agentAlreadyRan: boolean): Rev
       `Crysk sigue con ${status.unresolvedBlocking} hallazgo(s) bloqueante(s) sin resolver ` +
       `después del loop del agente (next_action: ${status.nextAction})`,
   };
+}
+
+export interface PrCheck {
+  name: string;
+  /** The Actions workflow it belongs to; empty for a commit status. */
+  workflow: string;
+  state: "passed" | "failed" | "running" | "skipped";
+}
+
+function checkState(raw: Record<string, unknown>): PrCheck["state"] {
+  // A commit status has `state`; a check run has `status` and, once completed, `conclusion`.
+  if (typeof raw.state === "string") {
+    if (raw.state === "SUCCESS") return "passed";
+    return raw.state === "PENDING" || raw.state === "EXPECTED" ? "running" : "failed";
+  }
+  if (raw.status !== "COMPLETED") return "running";
+  if (raw.conclusion === "SKIPPED") return "skipped";
+  // Anything else (cancelled, timed out, action required...) is not a pass.
+  return raw.conclusion === "SUCCESS" || raw.conclusion === "NEUTRAL" ? "passed" : "failed";
+}
+
+/** The `statusCheckRollup` of `gh pr view --json`. Throws on a shape it does not know. */
+export function parsePrChecks(raw: unknown): PrCheck[] {
+  if (!Array.isArray(raw)) throw new Error("Unexpected PR checks: statusCheckRollup is not a list");
+  return raw.map((check: unknown) => {
+    const name = isRecord(check) ? (check.name ?? check.context) : undefined;
+    if (!isRecord(check) || typeof name !== "string") throw new Error("Unexpected PR checks: a check has no name");
+    return { name, workflow: typeof check.workflowName === "string" ? check.workflowName : "", state: checkState(check) };
+  });
+}
+
+export type ChecksVerdict =
+  | { kind: "passed" }
+  | { kind: "failed"; names: string[] }
+  | { kind: "running"; names: string[] }
+  | { kind: "none" };
+
+/** Crysk's own checks are not CI: `decideReview` already judges its review. */
+function isCryskCheck(check: PrCheck): boolean {
+  return check.workflow === "Crysk Review" || check.name === "crysk" || check.name.startsWith("crysk/");
+}
+
+/** One failure is enough, even with others still running. Skipped checks verified nothing. */
+export function summarizeChecks(checks: PrCheck[]): ChecksVerdict {
+  const ci = checks.filter((check) => !isCryskCheck(check) && check.state !== "skipped");
+  const namesIn = (state: PrCheck["state"]): string[] => ci.filter((check) => check.state === state).map((check) => check.name);
+  const failed = namesIn("failed");
+  if (failed.length > 0) return { kind: "failed", names: failed };
+  const running = namesIn("running");
+  if (running.length > 0) return { kind: "running", names: running };
+  return ci.length > 0 ? { kind: "passed" } : { kind: "none" };
 }
 
 /** "https://github.com/owner/repo/pull/3" -> 3. */

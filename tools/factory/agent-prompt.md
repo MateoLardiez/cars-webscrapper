@@ -41,6 +41,14 @@ conservando lo que ya está en `main` y lo que agrega tu task, corré la verific
 commiteá el merge y hacé `git push` (sin `--force`: el PR se mergea con squash). Si no podés
 resolverlo con certeza, frená como dice "Cuándo frenar".
 
+Después mirá si falló algún check de CI (el dispatcher no mergea con uno fallido):
+`gh pr view <n> --json statusCheckRollup`. Los de Crysk (`crysk`, `crysk/*` y el workflow
+`Crysk Review`) se tratan en el paso 7. Si falló otro, mirá por qué con
+`gh run view <run-id> --log-failed` (el `<run-id>` es el número después de `/runs/` en su
+`detailsUrl`), corregí la causa, corré la verificación del paso 5, commiteá y hacé `git push`. No
+desactives ni saltees tests o checks para que pase. Si la causa está fuera de tus carpetas o no la
+podés corregir, frená como dice "Cuándo frenar".
+
 Por último, saltá al paso 7.
 
 ## Flujo
