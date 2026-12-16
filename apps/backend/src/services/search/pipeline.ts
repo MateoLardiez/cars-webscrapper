@@ -7,6 +7,7 @@ import { canonicalTransmission, isCandidate, matchesFilters, type SearchFilters 
 
 // Pages read per site. A broad search (see `isBroadSearch`) may be cut; any other
 // one must bring every car, so its limit only guards against endless pagination.
+// A site can set a lower page limit and smaller batches of details (see `SiteInfo`).
 export const BROAD_MAX_PAGES = 50;
 export const SAFETY_MAX_PAGES = 500;
 export const DETAILS_BATCH = 10;
@@ -126,10 +127,8 @@ export async function toSiteFilters(
   };
 }
 
-function inBatches(links: string[]): string[][] {
-  return Array.from({ length: Math.ceil(links.length / DETAILS_BATCH) }, (_, i) =>
-    links.slice(i * DETAILS_BATCH, (i + 1) * DETAILS_BATCH)
-  );
+function inBatches(links: string[], size: number): string[][] {
+  return Array.from({ length: Math.ceil(links.length / size) }, (_, i) => links.slice(i * size, (i + 1) * size));
 }
 
 function errorMessage(err: unknown): string {
@@ -149,7 +148,8 @@ export async function runPipeline(
   let saved = 0;
   let pageUrl: string | null = url;
   const readPages = new Set<string>();
-  const maxPages = isBroadSearch(filters) ? BROAD_MAX_PAGES : SAFETY_MAX_PAGES;
+  let maxPages = isBroadSearch(filters) ? BROAD_MAX_PAGES : SAFETY_MAX_PAGES;
+  let batchSize = DETAILS_BATCH;
   let truncated = false;
 
   const done = (): PipelineResult => ({
@@ -192,7 +192,7 @@ export async function runPipeline(
   // A second read of the links that failed. Best effort: if the whole request
   // fails they stay unreadable and the search goes on.
   const retry = async (links: string[]): Promise<void> => {
-    for (const batch of inBatches(links)) {
+    for (const batch of inBatches(links, batchSize)) {
       if (deps.signal?.aborted) return;
       let details: DetailsResult;
       try {
@@ -210,6 +210,8 @@ export async function runPipeline(
     if (deps.signal?.aborted) return cancelled();
     const site = await deps.extractor.site(url);
     if (!site.supported) return { kind: "unsupported" };
+    maxPages = Math.min(maxPages, site.max_pages ?? maxPages);
+    batchSize = Math.min(batchSize, site.details_batch ?? batchSize);
     const siteFilters = await toSiteFilters(filters, site.currency, deps.usdRate);
 
     for (let page = 1; pageUrl !== null; page++) {
@@ -239,7 +241,7 @@ export async function runPipeline(
         text: `Page ${page}: ${list.listings.length} listings, ${candidates.length} candidates.`,
       });
 
-      for (const batch of inBatches(candidates)) {
+      for (const batch of inBatches(candidates, batchSize)) {
         if (deps.signal?.aborted) return cancelled();
         const details = await requestDetails(batch);
         if (!details.supported) return { kind: "unsupported" };

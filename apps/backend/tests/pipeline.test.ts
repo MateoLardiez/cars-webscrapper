@@ -323,6 +323,26 @@ describe("runPipeline", () => {
     expect(listCalls).toHaveLength(SAFETY_MAX_PAGES);
   });
 
+  it("cuts even a narrow search at the site's own page limit", async () => {
+    const info: SiteInfo = { supported: true, currency: "ARS", max_pages: 2 };
+    const { deps, listCalls, events } = setup({ pages: chain(3), listings: {}, info });
+
+    expect(await runPipeline("p0", filters, deps)).toEqual({ kind: "done", saved: 0, unreadable: 0, truncated: true });
+    expect(listCalls).toHaveLength(2);
+    expect(events).toContainEqual({ type: "agent_thinking", text: "Stopped at the limit of 2 pages: results are partial." });
+  });
+
+  it("requests details in the batch size of the site", async () => {
+    const cards = [card(1), card(2), card(3)];
+    const listings = Object.fromEntries(cards.map((c, i) => [c.link, listing(i + 1)]));
+    const info: SiteInfo = { supported: true, currency: "ARS", details_batch: 1 };
+    const { deps, detailCalls } = setup({ pages: { start: page(cards) }, listings, info });
+
+    await runPipeline("start", filters, deps);
+
+    expect(detailCalls.map((batch) => batch.length)).toEqual([1, 1, 1]);
+  });
+
   it("stops when the pagination goes back to a page already read", async () => {
     const { deps, listCalls, saved, events } = setup({
       pages: { p1: page([card(1)], "p2"), p2: page([], "p1") },
