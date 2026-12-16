@@ -103,7 +103,7 @@ export async function runSearch(filters: SearchFilters, res: Response) {
     }
     const { status, failureReason } = summarizeOutcomes(outcomes);
     if (status === "failed") {
-      const reason = failureReason ?? "Unknown error";
+      const reason = failureReason ?? "Error desconocido";
       await closeSearch(search.id, () => searchRepository.markFailed(search.id, reason, durationMs, NO_USAGE));
       sendSseEvent(res, { type: "extraction_failed", reason });
       return;
@@ -119,7 +119,7 @@ export async function runSearch(filters: SearchFilters, res: Response) {
       );
       return;
     }
-    const reason = err instanceof Error ? err.message : "Unknown error";
+    const reason = err instanceof Error ? err.message : "Error desconocido";
     await closeSearch(search.id, () => searchRepository.markFailed(search.id, reason, durationMs, NO_USAGE));
     sendSseEvent(res, { type: "extraction_failed", reason });
   } finally {

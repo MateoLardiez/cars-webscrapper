@@ -57,11 +57,11 @@ export function createUsdConverter(options: UsdConverterOptions = {}): UsdConver
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const rate = RatesSchema.parse(await res.json()).rates["USD"];
-      if (rate === undefined) throw new Error(`no USD rate in the response`);
+      if (rate === undefined) throw new Error("la respuesta no trae la cotización en USD");
       return rate;
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
-      throw new Error(`Exchange rate for ${currency} failed: ${reason}`);
+      throw new Error(`No se pudo obtener la cotización de ${currency}: ${reason}`);
     }
   };
 

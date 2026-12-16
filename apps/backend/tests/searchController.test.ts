@@ -32,7 +32,7 @@ describe("searchController.getById", () => {
     const res = fakeResponse();
     await searchController.getById(requestWithId(id), res as unknown as Response);
     expect(res.status).toHaveBeenCalledWith(400);
-    expect(res.json).toHaveBeenCalledWith({ error: "Invalid id" });
+    expect(res.json).toHaveBeenCalledWith({ error: "Id inválido" });
     expect(searchRepository.findById).not.toHaveBeenCalled();
   });
 
@@ -42,7 +42,7 @@ describe("searchController.getById", () => {
     await searchController.getById(requestWithId("999"), res as unknown as Response);
     expect(searchRepository.findById).toHaveBeenCalledWith(999);
     expect(res.status).toHaveBeenCalledWith(404);
-    expect(res.json).toHaveBeenCalledWith({ error: "Not found" });
+    expect(res.json).toHaveBeenCalledWith({ error: "No existe la búsqueda" });
   });
 
   it("answers 200 with the search for an existing id", async () => {

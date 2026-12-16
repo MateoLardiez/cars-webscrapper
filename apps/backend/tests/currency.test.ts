@@ -43,7 +43,7 @@ describe("createUsdConverter", () => {
   it("does not cache a failed request", async () => {
     const { fn, urls } = fakeFetch([new Response("", { status: 500 }), rates(0.001)]);
     const { toUsd } = converter(fn);
-    await expect(toUsd(1000, "ARS")).rejects.toThrow("Exchange rate for ARS failed: HTTP 500");
+    await expect(toUsd(1000, "ARS")).rejects.toThrow("No se pudo obtener la cotización de ARS: HTTP 500");
     expect(await toUsd(1000, "ARS")).toBe(1);
     expect(urls).toHaveLength(2);
   });
@@ -61,7 +61,7 @@ describe("createUsdConverter", () => {
         init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
       });
     const { usdRate } = converter(hanging, { timeoutMs: 20 });
-    await expect(usdRate("ARS")).rejects.toThrow("Exchange rate for ARS failed");
+    await expect(usdRate("ARS")).rejects.toThrow("No se pudo obtener la cotización de ARS");
   });
 
   describe("cache", () => {

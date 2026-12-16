@@ -38,12 +38,12 @@ export const searchController = {
     const raw = req.params["id"];
     const id = typeof raw === "string" ? parseSearchId(raw) : null;
     if (id === null) {
-      res.status(400).json({ error: "Invalid id" });
+      res.status(400).json({ error: "Id inválido" });
       return;
     }
     const search = await getSearchDetail(id);
     if (!search) {
-      res.status(404).json({ error: "Not found" });
+      res.status(404).json({ error: "No existe la búsqueda" });
       return;
     }
     // Searches saved before transmission was normalized still hold the raw site text
