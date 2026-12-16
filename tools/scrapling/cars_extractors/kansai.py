@@ -20,6 +20,7 @@ from urllib.parse import urlparse
 from .catalog import canonical_brand, canonical_model, normalize
 from .errors import ListingGone
 from .http import fetch as http_fetch
+from .http import read_body
 from .numbers import parse_es_ar_number
 
 SITE_ID = "kansai"
@@ -34,7 +35,6 @@ CARD_CURRENCY = "ARS"
 DETAILS_CONCURRENCY = 3  # robots.txt asks for no `Crawl-delay`
 
 API_URL = f"https://{HOSTNAME}/f/process/api.php"
-RETRY_DELAY_SECONDS = 2.0
 
 _CAR_PATH = re.compile(rf"{CAR_PREFIX}/(\d+)/?")
 # The whole text must be a currency and an amount: anything else has no price
@@ -54,17 +54,8 @@ def _send(url: str) -> tuple[int, bytes]:
 
 
 def _get(url: str, send: Send = _send, sleep: Callable[[float], None] = time.sleep) -> str:
-    """The body of an API answer. A network error, 429 or 5xx is retried once."""
-    try:
-        status, body = send(url)
-    except Exception:
-        status, body = 0, b""
-    if status == 0 or status == 429 or status >= 500:
-        sleep(RETRY_DELAY_SECONDS)
-        status, body = send(url)  # a second failure raises to the caller
-    if status != 200:
-        raise RuntimeError(f"HTTP {status}")
-    return body.decode("utf-8")
+    """The body of an API answer, retried as `read_body` does."""
+    return read_body(lambda: send(url), sleep).decode("utf-8")
 
 
 def _car_id(url: str) -> str | None:

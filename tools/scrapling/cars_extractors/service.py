@@ -4,6 +4,7 @@ Every result has `supported`: False means the site has no adapter, so the caller
 should fall back to the generic agent.
 """
 
+import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
 
@@ -11,6 +12,7 @@ from scrapling.fetchers import StealthyFetcher
 
 from .errors import ListingGone
 from .http import fetch as http_fetch
+from .http import send_with_retry
 from .registry import get_adapter, get_link_adapter, list_sites as registered_sites
 
 MAX_BATCH = 10
@@ -18,13 +20,18 @@ UNSUPPORTED = {"supported": False, "error": "No adapter for this site."}
 _GONE_STATUSES = ("HTTP 404", "HTTP 410")
 
 
-def _fetch_html(url: str) -> str:
+def _fetch_html(url: str, sleep: Callable[[float], None] = time.sleep) -> str:
     """HTTP first (cheap). Stealth browser only if blocked."""
-    page = http_fetch(url)
-    if page.status == 200:
+
+    def send() -> tuple[int, Any]:
+        page = http_fetch(url)
+        return page.status, page
+
+    status, page = send_with_retry(send, sleep)
+    if status == 200:
         return page.html_content
-    if page.status not in (403, 429) and page.status < 500:
-        raise RuntimeError(f"HTTP {page.status}")  # 404 and similar: a browser will not help
+    if status not in (403, 429) and status < 500:
+        raise RuntimeError(f"HTTP {status}")  # 404 and similar: a browser will not help
     page = StealthyFetcher.fetch(url, headless=True, network_idle=True)
     if page.status != 200:
         raise RuntimeError(f"HTTP {page.status}")

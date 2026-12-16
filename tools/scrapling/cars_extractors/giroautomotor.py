@@ -23,6 +23,7 @@ from scrapling.parser import Selector
 
 from .catalog import canonical_brand, canonical_model, normalize, split_brand_model
 from .http import fetch as http_fetch
+from .http import read_body
 from .errors import ListingGone
 from .numbers import parse_es_ar_number
 from .urls import is_https_on
@@ -37,7 +38,6 @@ EXTRA_PATH_PREFIXES = (CAR_PREFIX, SITEMAP_PATH)
 START_URL = f"{BASE_URL}{SITEMAP_PATH}"
 CARD_CURRENCY = "ARS"
 DETAILS_CONCURRENCY = 3  # robots.txt asks for no `Crawl-delay`
-RETRY_DELAY_SECONDS = 2.0
 
 _SLUG = r"[a-z0-9]+(?:-[a-z0-9]+)*"
 _BRAND_PATH = re.compile(rf"{PATH_PREFIX}/({_SLUG})")
@@ -57,22 +57,13 @@ def _send(url: str) -> tuple[int, bytes]:
 
 
 def fetch(url: str, send: Send = _send, sleep: Callable[[float], None] = time.sleep) -> str:
-    """The body of the sitemap, a brand page or a car page. A network error, 429
-    or 5xx is retried once."""
+    """The body of the sitemap, a brand page or a car page, retried as
+    `read_body` does."""
     path = urlparse(url).path
     # The whole path must match: "/auto/../api.php" would be requested as the API
     if not (path == SITEMAP_PATH or _BRAND_PATH.fullmatch(path) or _CAR_PATH.fullmatch(path)):
         raise ValueError("Not a Giro Automotor page the site allows to read")
-    try:
-        status, body = send(url)
-    except Exception:
-        status, body = 0, b""
-    if status == 0 or status == 429 or status >= 500:
-        sleep(RETRY_DELAY_SECONDS)
-        status, body = send(url)  # a second failure raises to the caller
-    if status != 200:
-        raise RuntimeError(f"HTTP {status}")
-    return body.decode("utf-8")
+    return read_body(lambda: send(url), sleep).decode("utf-8")
 
 
 def _text(value: Any) -> str | None:
