@@ -11,6 +11,7 @@ joins them: there is no next page to follow. Links on the site are relative, so
 they resolve to the bare host, which is the one the adapter accepts.
 """
 
+import time
 from typing import Any, Callable
 from urllib.parse import urljoin, urlparse
 
@@ -18,7 +19,8 @@ from scrapling.parser import Selector
 
 from .catalog import canonical_brand, canonical_model, split_brand_model
 from .errors import ListingGone
-from .http import get as http_get
+from .http import fetch as http_fetch
+from .http import read_body
 from .numbers import parse_es_ar_number
 
 SITE_ID = "autopremium"
@@ -37,8 +39,18 @@ _CURRENCIES = {"USD": "USD", "$": "ARS"}
 Get = Callable[[str], str]
 
 
-def _get(url: str) -> str:
-    return http_get(url).body.decode("utf-8")
+def _send(url: str) -> tuple[int, bytes]:
+    page = http_fetch(url)
+    return page.status, page.body
+
+
+def _get(
+    url: str,
+    send: Callable[[str], tuple[int, bytes]] = _send,
+    sleep: Callable[[float], None] = time.sleep,
+) -> str:
+    """The HTML of a page, retried as `read_body` does."""
+    return read_body(lambda: send(url), sleep).decode("utf-8")
 
 
 def _page_url(number: int) -> str:

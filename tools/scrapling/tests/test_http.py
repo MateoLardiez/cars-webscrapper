@@ -26,6 +26,8 @@ class FakeManager:
         self.requests.append(url)
         return SimpleNamespace(status=self.status, body=b"ok", html_content="<html></html>")
 
+    post = get
+
 
 @pytest.fixture(autouse=True)
 def fake_session(monkeypatch):
@@ -40,7 +42,9 @@ def test_requests_of_a_thread_share_one_chrome_session():
     http.fetch("https://a.test/1")
     http.fetch("https://a.test/2")
     assert len(FakeManager.created) == 1
-    assert FakeManager.created[0].options == {"impersonate": "chrome", "stealthy_headers": True}
+    assert FakeManager.created[0].options == {
+        "impersonate": "chrome", "stealthy_headers": True, "timeout": 15, "retries": 1,
+    }
     assert FakeManager.created[0].requests == ["https://a.test/1", "https://a.test/2"]
 
 
@@ -88,8 +92,11 @@ def test_fetch_returns_any_status():
     assert http.fetch("https://a.test/2").status == 404
 
 
-def test_get_raises_on_a_status_other_than_200():
-    assert http.get("https://a.test/1").body == b"ok"
-    FakeManager.created[0].status = 404
-    with pytest.raises(RuntimeError, match="HTTP 404"):
-        http.get("https://a.test/2")
+@pytest.mark.parametrize("module", ["carone", "sanblas"])
+def test_adapter_post_goes_through_the_shared_session(module):
+    adapter = importlib.import_module(f"cars_extractors.{module}")
+    if module == "carone":
+        adapter._post_once({})
+    else:
+        adapter._send("POST", "https://a.test/1")
+    assert len(FakeManager.created[0].requests) == 1

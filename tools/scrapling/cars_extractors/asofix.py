@@ -31,6 +31,7 @@ from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 from .catalog import canonical_brand, canonical_model, normalize, slugify
 from .errors import ListingGone
 from .http import fetch as http_fetch
+from .http import read_body
 from .pacing import request_turn
 
 PATH_PREFIX = "/usados"
@@ -38,7 +39,6 @@ CARD_CURRENCY = "ARS"
 PAGE_SIZE = 100
 # robots.txt of the Asofix sites asks for `Crawl-delay: 1`
 CRAWL_DELAY_SECONDS = 1.0
-RETRY_DELAY_SECONDS = 2.0
 # The sites show a price below this as dollars ("USD 43.900"), whatever the
 # currency the API names, and a price above it as pesos
 USD_PRICE_LIMIT = 1_000_000
@@ -59,34 +59,21 @@ def _send(url: str) -> tuple[int, bytes | str]:
     return page.status, page.body
 
 
-def _is_transient(status: int) -> bool:
-    return status == 0 or status == 429 or status >= 500
-
-
 def _get(
     url: str,
     send: Callable[[str], tuple[int, bytes | str]] = _send,
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.time,
 ) -> str:
-    """The body of a GET of the API. Each request waits its turn, so those to a
-    site are never closer than its crawl delay, also across searches running at
-    once. A network error, 429 or 5xx is retried once, so one blip does not lose
-    a page or a car."""
+    """The body of a GET of the API, retried as `read_body` does. Each attempt
+    waits its turn, so the requests to a site are never closer than its crawl
+    delay, also across searches running at once."""
 
     def paced_send() -> tuple[int, bytes | str]:
         with request_turn(urlparse(url).hostname or "", CRAWL_DELAY_SECONDS, sleep=sleep, clock=clock):
             return send(url)
 
-    try:
-        status, body = paced_send()
-    except Exception:
-        status, body = 0, b""
-    if _is_transient(status):
-        sleep(RETRY_DELAY_SECONDS)
-        status, body = paced_send()  # a second failure raises to the caller
-    if status != 200:
-        raise RuntimeError(f"HTTP {status}")
+    body = read_body(paced_send, sleep)
     return body.decode("utf-8") if isinstance(body, bytes) else str(body)
 
 

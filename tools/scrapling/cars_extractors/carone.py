@@ -16,10 +16,10 @@ import time
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
-from scrapling.fetchers import Fetcher
-
 from .catalog import canonical_brand, canonical_model, normalize
 from .errors import ListingGone
+from .http import post as http_post
+from .http import read_body
 
 SITE_ID = "carone"
 # Every car is read from the one API endpoint: a 404 is the API failing
@@ -74,15 +74,8 @@ _FILTER_PARAMS = ("min_km", "max_km", "min_price", "max_price", "transmission", 
 Post = Callable[[dict[str, Any]], dict[str, Any]]
 
 
-RETRY_DELAY_SECONDS = 2.0
-
-
-def _is_transient(status: int) -> bool:
-    return status == 429 or status >= 500
-
-
 def _post_once(payload: dict[str, Any]) -> tuple[int, bytes]:
-    page = Fetcher.post(API_URL, json=payload, impersonate="chrome", stealthy_headers=True)
+    page = http_post(API_URL, json=payload)
     return page.status, page.body
 
 
@@ -91,17 +84,9 @@ def _post_graphql(
     send: Callable[[dict[str, Any]], tuple[int, bytes]] = _post_once,
     sleep: Callable[[float], None] = time.sleep,
 ) -> dict[str, Any]:
-    """The `data` of a GraphQL answer. HTTP and GraphQL errors raise. A network
-    error, 429 or 5xx is retried once, so one blip does not lose a page or a car."""
-    try:
-        status, body = send(payload)
-    except Exception:
-        status, body = 0, b""
-    if status == 0 or _is_transient(status):
-        sleep(RETRY_DELAY_SECONDS)
-        status, body = send(payload)  # a second failure raises to the caller
-    if status != 200:
-        raise RuntimeError(f"HTTP {status}")
+    """The `data` of a GraphQL answer. HTTP and GraphQL errors raise. The
+    request is retried as `read_body` does."""
+    body = read_body(lambda: send(payload), sleep)
     answer = json.loads(body)
     if answer.get("errors"):
         raise RuntimeError(f"GraphQL error: {answer['errors'][0].get('message')}")

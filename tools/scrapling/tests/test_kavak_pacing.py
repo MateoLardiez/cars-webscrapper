@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from cars_extractors import kavak, pacing, service
+from cars_extractors import http, kavak, pacing, service
 
 FIXTURES = Path(__file__).parent / "fixtures"
 LIST_URL = "https://www.kavak.com/ar/usados"
@@ -27,6 +27,8 @@ class FakeSite:
         self.html = (FIXTURES / "kavak_list.html").read_text()
         monkeypatch.setattr(service, "request_turn", partial(pacing.request_turn, sleep=self.sleep, clock=self.clock))
         monkeypatch.setattr(service, "http_fetch", self.get)
+        # The wait before a retry passes on the fake clock too
+        monkeypatch.setattr(service, "send_with_retry", lambda send, _sleep: http.send_with_retry(send, self.sleep))
         monkeypatch.setattr(service.StealthyFetcher, "fetch", self.browse)
 
     def clock(self) -> float:
@@ -73,12 +75,13 @@ def test_the_browser_fallback_waits_its_turn_too(monkeypatch):
     assert min(site.gaps()) >= 20
 
 
-def test_scrapling_never_retries_on_its_own(monkeypatch):
-    site = FakeSite(monkeypatch, statuses=[429])
+def test_the_browser_never_retries_on_its_own(monkeypatch):
+    """The plain requests cannot either: the session of `http.py` has retries=1."""
+    site = FakeSite(monkeypatch, statuses=[403])
 
     service.list_listings(LIST_URL)
 
-    assert [options["retries"] for options in site.options] == [1, 1]
+    assert site.options[-1]["retries"] == 1
 
 
 def test_a_network_error_is_retried_once_after_the_delay(monkeypatch):

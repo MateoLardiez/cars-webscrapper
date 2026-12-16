@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-from cars_extractors import carone
+from cars_extractors import carone, http
 from cars_extractors.carone import (
     fetch,
     filtered_url,
@@ -216,7 +216,7 @@ def test_a_transient_api_failure_is_retried_once(first):
     waits: list[float] = []
     assert carone._post_graphql({}, send=send, sleep=waits.append) == {"products": {}}
     assert send.calls == 2
-    assert waits == [carone.RETRY_DELAY_SECONDS]
+    assert waits == [http.RETRY_DELAY_SECONDS]
 
 
 def test_a_second_api_failure_raises():

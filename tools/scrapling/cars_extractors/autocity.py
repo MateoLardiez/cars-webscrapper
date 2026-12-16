@@ -23,6 +23,7 @@ from scrapling.parser import Selector
 
 from .catalog import canonical_brand, canonical_model, model_from_slug, slugify, split_brand_model
 from .http import fetch as http_fetch
+from .http import read_body
 from .numbers import parse_es_ar_number
 
 SITE_ID = "autocity"
@@ -31,7 +32,6 @@ PATH_PREFIX = "/catalogo/usados"
 START_URL = f"https://{HOSTNAME}{PATH_PREFIX}/"
 CARD_CURRENCY = "ARS"
 DETAILS_CONCURRENCY = 3  # robots.txt asks for no `Crawl-delay`
-RETRY_DELAY_SECONDS = 2.0
 
 # A results page: up to a brand and a model term, then the page number
 _RESULTS_PATH = re.compile(rf"^{PATH_PREFIX}(?P<terms>(?:/m-[^/]+){{0,2}})(?:/page/(?P<page>\d+))?/?$")
@@ -64,16 +64,8 @@ def _send(url: str) -> tuple[int, bytes | str]:
 
 
 def _get(url: str, send: Send = _send, sleep: Callable[[float], None] = time.sleep) -> str:
-    """The HTML of a page. A network error, 429 or 5xx is retried once."""
-    try:
-        status, body = send(url)
-    except Exception:
-        status, body = 0, b""
-    if status == 0 or status == 429 or status >= 500:
-        sleep(RETRY_DELAY_SECONDS)
-        status, body = send(url)  # a second failure raises to the caller
-    if status != 200:
-        raise RuntimeError(f"HTTP {status}")
+    """The HTML of a page, retried as `read_body` does."""
+    body = read_body(lambda: send(url), sleep)
     return body.decode("utf-8") if isinstance(body, bytes) else str(body)
 
 

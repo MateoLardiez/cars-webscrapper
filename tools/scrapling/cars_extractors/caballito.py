@@ -12,12 +12,14 @@ page by page (WooCommerce allows 100 products per page), and a product URL
 
 import json
 import re
+import time
 from typing import Any, Callable
 from urllib.parse import urlencode, urlparse
 
 from .catalog import canonical_brand, canonical_model, split_brand_model
 from .errors import ListingGone
 from .http import fetch as http_fetch
+from .http import read_body
 
 SITE_ID = "caballito"
 # Every car is read from the one API endpoint: a 404 is the API failing
@@ -50,36 +52,34 @@ def _send(url: str) -> tuple[int, bytes]:
     return page.status, page.body
 
 
-def _get(send: Send, api_url: str) -> bytes:
-    status, body = send(api_url)
-    if status != 200:
-        raise RuntimeError(f"HTTP {status}")
-    return body
+def _get(send: Send, api_url: str, sleep: Callable[[float], None]) -> str:
+    """The text of an API answer, retried as `read_body` does."""
+    return read_body(lambda: send(api_url), sleep).decode("utf-8")
 
 
-def _stock(send: Send) -> str:
+def _stock(send: Send, sleep: Callable[[float], None]) -> str:
     """Every product of the store, read page by page. A page with fewer than
     STOCK_LIMIT products is the last one: the answer is one JSON array of all."""
     products: list[dict[str, Any]] = []
     for page in range(1, MAX_PAGES + 1):
         query = urlencode({"per_page": STOCK_LIMIT, "page": page, "_fields": FIELDS})
-        batch = _products(_get(send, f"{API_URL}?{query}").decode("utf-8"))
+        batch = _products(_get(send, f"{API_URL}?{query}", sleep))
         products.extend(batch)
         if len(batch) < STOCK_LIMIT:
             return json.dumps(products)
     raise RuntimeError(f"More than {MAX_PAGES * STOCK_LIMIT} products in the store")
 
 
-def fetch(url: str, send: Send = _send) -> str:
+def fetch(url: str, send: Send = _send, sleep: Callable[[float], None] = time.sleep) -> str:
     """The Store API answer (JSON text) for a results page (the whole stock) or a
     product page URL."""
     path = urlparse(url).path
     if path in (PATH_PREFIX, f"{PATH_PREFIX}/"):
-        return _stock(send)
+        return _stock(send, sleep)
     if path.startswith(f"{PRODUCT_PATH}/"):
         slug = path[len(PRODUCT_PATH) + 1 :].strip("/")
         if _SLUG.fullmatch(slug):
-            return _get(send, f"{API_URL}?{urlencode({'slug': slug, '_fields': FIELDS})}").decode("utf-8")
+            return _get(send, f"{API_URL}?{urlencode({'slug': slug, '_fields': FIELDS})}", sleep)
     raise ValueError("Not a Caballito Automotores results or product page")
 
 

@@ -16,11 +16,11 @@ import time
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
-from scrapling.fetchers import Fetcher
-
 from .catalog import canonical_brand, canonical_model, split_brand_model
 from .errors import ListingGone
 from .http import fetch as http_fetch
+from .http import post as http_post
+from .http import read_body
 
 SITE_ID = "sanblas"
 # Every car is read from the one API endpoint: a 404 is the API failing
@@ -32,7 +32,6 @@ EXTRA_PATH_PREFIXES = (CAR_PATH,)
 START_URL = f"https://{HOSTNAME}{PATH_PREFIX}"
 CARD_CURRENCY = "ARS"
 DETAILS_CONCURRENCY = 3  # the site has no robots.txt, so no `Crawl-delay`
-RETRY_DELAY_SECONDS = 2.0
 
 API_URL = "https://jkozloydrb.execute-api.sa-east-1.amazonaws.com/Prod/api/sitio/articulo/usados/1"
 PAGE_SIZE = 12  # the API answers no more than this, whatever is asked
@@ -47,9 +46,8 @@ Send = Callable[[str, str], tuple[int, bytes]]
 
 def _send(method: str, url: str) -> tuple[int, bytes]:
     # A redirect is how the API fails: it leads to a login page
-    options = {"impersonate": "chrome", "stealthy_headers": True, "follow_redirects": False}
     if method == "POST":
-        page = Fetcher.post(url, data="", headers={"Content-Type": "application/json"}, **options)
+        page = http_post(url, data="", headers={"Content-Type": "application/json"}, follow_redirects=False)
     else:
         page = http_fetch(url, follow_redirects=False)
     return page.status, page.body
@@ -80,19 +78,10 @@ def _api_request(url: str) -> tuple[str, str]:
 
 
 def fetch(url: str, send: Send = _send, sleep: Callable[[float], None] = time.sleep) -> str:
-    """The API answer (JSON text) for a results page or a car page URL. A network
-    error, 429 or 5xx is retried once."""
+    """The API answer (JSON text) for a results page or a car page URL, retried
+    as `read_body` does."""
     method, api_url = _api_request(url)
-    try:
-        status, body = send(method, api_url)
-    except Exception:
-        status, body = 0, b""
-    if status == 0 or status == 429 or status >= 500:
-        sleep(RETRY_DELAY_SECONDS)
-        status, body = send(method, api_url)  # a second failure raises to the caller
-    if status != 200:
-        raise RuntimeError(f"HTTP {status}")
-    return body.decode("utf-8")
+    return read_body(lambda: send(method, api_url), sleep).decode("utf-8")
 
 
 def _answer(text: str) -> dict[str, Any]:

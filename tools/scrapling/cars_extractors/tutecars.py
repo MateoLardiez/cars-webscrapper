@@ -24,6 +24,7 @@ from scrapling.fetchers import StealthyFetcher
 from .catalog import canonical_brand, canonical_model, normalize
 from .errors import ListingGone
 from .http import fetch as http_fetch
+from .http import read_body
 
 SITE_ID = "tutecars"
 HOSTNAME = "tutecars.com.ar"
@@ -38,7 +39,6 @@ ALL_CARS_URL = f"{START_URL}?minYear=1900"
 # "Next page" of a list the site says is not complete: reading it fails
 BEYOND_URL = f"{START_URL}?beyond=1"
 
-RETRY_DELAY_SECONDS = 2.0
 _LOAD_ATTEMPTS = 2
 _WAIT_STEP_MS = 250
 _WAIT_STEPS = 80  # 20 seconds
@@ -65,16 +65,8 @@ def _send(url: str) -> tuple[int, bytes | str]:
 
 
 def _get(url: str, send: Send = _send, sleep: Callable[[float], None] = time.sleep) -> str:
-    """The HTML of a page. A network error, 429 or 5xx is retried once."""
-    try:
-        status, body = send(url)
-    except Exception:
-        status, body = 0, b""
-    if status == 0 or status == 429 or status >= 500:
-        sleep(RETRY_DELAY_SECONDS)
-        status, body = send(url)  # a second failure raises to the caller
-    if status != 200:
-        raise RuntimeError(f"HTTP {status}")
+    """The HTML of a page, retried as `read_body` does."""
+    body = read_body(lambda: send(url), sleep)
     return body.decode("utf-8") if isinstance(body, bytes) else str(body)
 
 

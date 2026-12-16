@@ -4,6 +4,7 @@ Every result has `supported`: False means the site has no adapter, so the caller
 should fall back to the generic agent.
 """
 
+import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from typing import Any, Callable, ContextManager
@@ -13,6 +14,7 @@ from scrapling.fetchers import StealthyFetcher
 
 from .errors import ListingGone
 from .http import fetch as http_fetch
+from .http import send_with_retry
 from .pacing import request_turn
 from .registry import get_adapter, get_link_adapter, list_sites as registered_sites
 
@@ -21,7 +23,7 @@ UNSUPPORTED = {"supported": False, "error": "No adapter for this site."}
 _GONE_STATUSES = ("HTTP 404", "HTTP 410")
 
 
-def _fetch_html(url: str) -> str:
+def _fetch_html(url: str, sleep: Callable[[float], None] = time.sleep) -> str:
     """HTTP first (cheap). Stealth browser only if blocked. On a site with a
     `CRAWL_DELAY_SECONDS`, each of those requests waits its turn."""
     delay = getattr(get_adapter(url), "CRAWL_DELAY_SECONDS", None)
@@ -29,23 +31,18 @@ def _fetch_html(url: str) -> str:
     def turn() -> ContextManager[None]:
         return request_turn(urlparse(url).hostname or "", delay) if delay else nullcontext()
 
-    # Scrapling retries after a second or so, which would skip the delay
-    options: dict[str, Any] = {"retries": 1} if delay else {}
-
-    def get() -> Any:
+    def send() -> tuple[int, Any]:
         with turn():
-            return http_fetch(url, **options)
+            page = http_fetch(url)
+        return page.status, page
 
-    try:
-        page = get()
-    except Exception:
-        if not delay:  # Scrapling already retried
-            raise
-        page = get()
-    if page.status == 200:
+    status, page = send_with_retry(send, sleep)
+    if status == 200:
         return page.html_content
-    if page.status not in (403, 429) and page.status < 500:
-        raise RuntimeError(f"HTTP {page.status}")  # 404 and similar: a browser will not help
+    if status not in (403, 429) and status < 500:
+        raise RuntimeError(f"HTTP {status}")  # 404 and similar: a browser will not help
+    # The browser retries on its own after a second or so, which would skip the delay
+    options: dict[str, Any] = {"retries": 1} if delay else {}
     with turn():
         page = StealthyFetcher.fetch(url, headless=True, network_idle=True, **options)
     if page.status != 200:

@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-from cars_extractors import asofix, grupoquijada
+from cars_extractors import asofix, grupoquijada, http
 from cars_extractors.asofix import AsofixSite, price_and_currency
 from cars_extractors.registry import get_adapter
 from cars_extractors.service import get_listing_details, list_listings, site_info
@@ -204,7 +204,7 @@ def test_a_transient_failure_is_retried_once(first):
     assert get(send, time) == '{"data": []}'
     assert send.calls == 2
     # The retry delay already covers the crawl delay: its turn adds no wait
-    assert time.waits == [asofix.CRAWL_DELAY_SECONDS, asofix.RETRY_DELAY_SECONDS, 0.0]
+    assert time.waits == [asofix.CRAWL_DELAY_SECONDS, http.RETRY_DELAY_SECONDS, 0.0]
 
 
 def test_a_second_failure_raises():
