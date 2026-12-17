@@ -186,10 +186,13 @@ export async function afterAgent(
   apiKey: string,
   repoRoot: string,
   task: Task,
-  prUrl: string | null,
+  branch: string,
+  reportedPrUrl: string | null,
   isNewPr: boolean,
   failure: string | null,
 ): Promise<void> {
+  // An agent that was cut, or did not end with `PR_URL:`, may still have opened the PR.
+  const prUrl = reportedPrUrl ?? (await findOpenPr(repoRoot, branch));
   const pr = prUrl ? prNumberFromUrl(prUrl) : null;
   if (prUrl && isNewPr) {
     await linkPullRequest(apiKey, task, prUrl, `Pull request ${pr ?? ""}`.trim());
