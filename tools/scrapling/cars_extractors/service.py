@@ -105,11 +105,15 @@ def list_listings(
         # (e.g. an API answer) defines `is_results_page`: zero cars is then a result
         if not listings and not getattr(adapter, "is_results_page", lambda _text: False)(html):
             raise ValueError("No listing cards found. This page is not a results page.")
+        # The link ends up as an `href` in the UI, so it must be of the site
+        own = [card for card in listings if get_link_adapter(card["link"]) is adapter]
+        if listings and not own:
+            raise ValueError(f"No listing card links to the {adapter.SITE_ID} site")
         currency = getattr(adapter, "CARD_CURRENCY", None)
         return {
             "supported": True,
             "url_used": target,
-            "listings": [{**card, "currency": currency} for card in listings],
+            "listings": [{**card, "currency": currency} for card in own],
             "next_page_url": adapter.next_page_url(html, target),
         }
     except Exception as exc:  # reported to the caller as data, not as a crash
@@ -149,7 +153,11 @@ def get_listing_details(urls: list[str], fetch_html: FetchHtml | None = None) ->
         if get_link_adapter(url) is not adapter:
             return {"url": url, "error": f"ValueError: Not a URL of the {adapter.SITE_ID} site"}
         try:
-            return {"url": url, "listing": adapter.parse_listing_details(fetch(url), url)}
+            listing = adapter.parse_listing_details(fetch(url), url)
+            # A link outside the site gives way to the requested URL, already checked
+            if get_link_adapter(listing["link"]) is not adapter:
+                listing = {**listing, "link": url}
+            return {"url": url, "listing": listing}
         except Exception as exc:
             failure = {"url": url, "error": f"{type(exc).__name__}: {exc}"}
             return {**failure, "gone": True} if _is_gone(exc, adapter) else failure
