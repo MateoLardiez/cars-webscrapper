@@ -7,7 +7,10 @@ from pathlib import Path
 import pytest
 
 import cars_cli
-from cars_extractors import autocity, autonorte, avec, carone, grupoquijada, kavak, sanblas, tutecars
+from cars_extractors import (
+    autocity, autonorte, autopremium, avec, caballito, carone, giroautomotor, grupoquijada, kansai, kavak,
+    sanblas, tutecars,
+)
 from cars_extractors.registry import get_link_adapter
 from cars_extractors.service import get_listing_details, list_listings, site_info
 
@@ -229,15 +232,79 @@ def test_a_batch_without_any_url_of_a_site_is_unsupported_without_fetching():
     (autocity, "autocity_list.html"),
     (autonorte, "autonorte_list.html"),
     (tutecars, "tutecars_list.txt"),
+    (kansai, "kansai_list.json"),
+    (giroautomotor, "giroautomotor_brand.html"),
     (sanblas, "sanblas_list.json"),
+    (caballito, "caballito_list.json"),
+    (autopremium, "autopremium_list.html"),
 ])
-def test_the_card_links_of_every_site_can_be_requested(adapter, fixture):
+def test_the_card_links_of_every_site_are_kept(adapter, fixture):
     text = (FIXTURES / fixture).read_text()
     if adapter is tutecars:  # its cards come from the answer the page gets, as `fetch` returns them
         text = tutecars.fetch(tutecars.START_URL, render=lambda _url: text)
-    cards = adapter.parse_listing_cards(text, adapter.START_URL)
+    # Giro Automotor starts at its sitemap: the cards are on the page of a brand
+    url = f"https://{giroautomotor.HOSTNAME}/marca/chevrolet" if adapter is giroautomotor else adapter.START_URL
+    cards = adapter.parse_listing_cards(text, url)
     assert cards
-    assert all(get_link_adapter(card["link"]) is adapter for card in cards)
+    result = list_listings(url, fetch_html=lambda _url: text)
+    assert [card["link"] for card in result["listings"]] == [card["link"] for card in cards]
+
+
+@pytest.mark.parametrize("adapter, fixture, url", [
+    (kavak, "kavak_detail.html", DETAIL_URL),
+    (carone, "carone_detail.json", "https://carone.com.ar/comprar/usados/renault-logan-ii-1-6-16v-life"),
+    (grupoquijada, "asofix_detail.json", "https://grupoquijada.com.ar/usados/x"),
+    (avec, "avec_detail.html", "https://avec.com.ar/usados/x"),
+    (autocity, "autocity_detail.html", "https://autocity.com.ar/catalogo/usados/m-fiat/m-palio/1-6-essence-5p-l12/"),
+    (autonorte, "autonorte_detail.html", "https://autonortepilar.com.ar/vehiculos/mercedes-benz-ml-2016-36fe2f17"),
+    (tutecars, "tutecars_detail.html", "https://tutecars.com.ar/auto/Volkswagen-Vento-Comfortline-2019"),
+    (kansai, "kansai_detail.json", "https://www.kansai.com.ar/usado/3076"),
+    (giroautomotor, "giroautomotor_detail.html", "https://www.giroautomotor.com/auto/ford-fiesta-kd-se-1-6-16v-2015-152"),
+    (sanblas, "sanblas_detail.json", "https://www.sanblasauto.com.ar/conocelo.html?id=195"),
+    (caballito, "caballito_detail.json", "https://www.caballitoautomotores.com/producto/honda-fit-1-4-2/"),
+    (autopremium, "autopremium_detail.html",
+     "https://autopremium.com.ar/Ficha/MLA4240628954/alfa-romeo-giulia-2.0-280cv-veloce"),
+])
+def test_the_detail_link_of_every_site_is_kept(adapter, fixture, url):
+    text = (FIXTURES / fixture).read_text()
+    if adapter is avec:  # `fetch` turns the car page into the JSON the parser reads
+        text = avec.SITE.fetch(url, get=lambda _url: text)
+    link = adapter.parse_listing_details(text, url)["link"]
+    assert get_link_adapter(link) is adapter
+    result = get_listing_details([url], fetch_html=lambda _url: text)
+    assert result["results"][0]["listing"]["link"] == link
+
+
+FOREIGN_LINKS = [
+    "https://example.com/ar/venta/ford-ka",
+    "javascript:alert(1)",
+    "http://www.kavak.com/ar/venta/ford-ka",
+    "",
+]
+
+
+@pytest.mark.parametrize("foreign", FOREIGN_LINKS)
+def test_a_detail_link_outside_the_site_is_replaced_by_the_requested_url(monkeypatch, foreign):
+    monkeypatch.setattr(kavak, "parse_listing_details", lambda _text, _url: {"name": "Ka", "link": foreign})
+    result = get_listing_details([DETAIL_URL], fetch_html=lambda _url: "")
+    assert result["results"][0] == {"url": DETAIL_URL, "listing": {"name": "Ka", "link": DETAIL_URL}}
+
+
+@pytest.mark.parametrize("foreign", FOREIGN_LINKS)
+def test_a_card_with_a_link_outside_the_site_is_dropped(monkeypatch, foreign):
+    cards = [{"name": "Foreign", "link": foreign}, {"name": "Ka", "link": DETAIL_URL}]
+    monkeypatch.setattr(kavak, "parse_listing_cards", lambda _text, _url: cards)
+    monkeypatch.setattr(kavak, "next_page_url", lambda _text, _url: None)
+    result = list_listings(LIST_URL, fetch_html=lambda _url: "")
+    assert [card["link"] for card in result["listings"]] == [DETAIL_URL]
+
+
+def test_a_page_with_only_links_outside_the_site_is_an_error(monkeypatch):
+    cards = [{"name": "Foreign", "link": link} for link in FOREIGN_LINKS]
+    monkeypatch.setattr(kavak, "parse_listing_cards", lambda _text, _url: cards)
+    result = list_listings(LIST_URL, fetch_html=lambda _url: "")
+    assert "listings" not in result
+    assert result["error"].startswith("ValueError: No listing card links to the kavak site")
 
 
 def test_cli_prints_only_json(monkeypatch, capsys):
