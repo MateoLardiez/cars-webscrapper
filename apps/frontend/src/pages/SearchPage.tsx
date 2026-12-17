@@ -3,6 +3,7 @@ import { useLocation } from "react-router-dom";
 import { openingForm } from "@/lib/searchForm";
 import { useSearchStreamContext } from "../context/SearchStreamContext.js";
 import { useCatalog } from "../hooks/useCatalog.js";
+import { useDocumentTitle } from "../hooks/useDocumentTitle.js";
 import ResultsTable from "../components/ResultsTable.js";
 import ProgressFeed from "../components/ProgressFeed.js";
 import SearchForm from "../components/SearchForm.js";
@@ -10,6 +11,7 @@ import SiteStatuses from "../components/SiteStatuses.js";
 import StatusBanner from "../components/StatusBanner.js";
 
 export default function SearchPage() {
+  useDocumentTitle("Buscar autos");
   const { catalog, error: catalogError } = useCatalog();
   const { status, filters, feed, cars, summary, failure, sites, run, cancel } = useSearchStreamContext();
   const running = status === "running";
