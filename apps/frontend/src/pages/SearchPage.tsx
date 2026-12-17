@@ -46,7 +46,7 @@ export default function SearchPage() {
         <section className="space-y-6">
           <StatusBanner status={status} summary={summary} failure={failure} />
           <SiteStatuses sites={sites} />
-          <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
             <div>
               <h2 className="text-sm font-semibold">Resultados</h2>
               <div className="mt-3">
