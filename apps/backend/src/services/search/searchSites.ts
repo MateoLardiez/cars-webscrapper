@@ -3,8 +3,9 @@ import type { Extractor, SiteEntry } from "./extractorClient.js";
 import type { ToUsd, UsdRate } from "./currency.js";
 import { runPipeline, type NewCar } from "./pipeline.js";
 
-// Sites read at the same time. Inside a site everything is sequential (one page or
-// one batch of details at a time), so no site gets more than one request at once.
+// Sites read at the same time. Inside a site, results pages and batches of details go
+// one after another. Within a batch, an adapter may read up to `DETAILS_CONCURRENCY`
+// links at once, only if the site's robots.txt asks for no `Crawl-delay`.
 export const MAX_PARALLEL_SITES = 3;
 
 export type SavedCar = NewCar & { site: string };
