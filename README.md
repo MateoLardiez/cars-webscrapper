@@ -191,7 +191,7 @@ Then the dispatcher decides, without an LLM, from `crysk status --json`:
 
 With several agents, two PRs can touch the same files. When a PR conflicts with `main` because another one was merged first, the dispatcher does not escalate right away: it sends an agent to merge `main` into the branch, and escalates only if the conflict is still there after that run.
 
-On every run the dispatcher also checks agent PRs that are already open: merged by hand means the task goes to Done; findings still pending send the agent back to fix them before it takes any new task.
+On every run the dispatcher also checks agent PRs that are already open: merged by hand means the task goes to Done (also for tasks waiting for you with `human-revision`, which loses the label); findings still pending send the agent back to fix them before it takes any new task.
 
 ### After a run
 

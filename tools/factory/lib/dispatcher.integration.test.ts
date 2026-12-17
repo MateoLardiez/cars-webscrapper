@@ -498,3 +498,40 @@ describe("dispatcher: labels split over several related pages", { timeout: 30_00
     expect(kaneo.writes).toContain("DELETE /label/task-17-human-revision/task");
   });
 });
+
+describe("dispatcher: PRs handed to a human", { timeout: 30_000 }, () => {
+  beforeEach(() => {
+    kaneo.tasks[0]!.status = "in-review";
+    kaneo.tasks[0]!.labels = ["human-revision"];
+    kaneo.links["task-17"] = [linkTo(PR_URL)];
+  });
+
+  it("merged by hand: moves the task to done and drops human-revision", async () => {
+    setState({ prs: [{ ...openPr, state: "MERGED" }] });
+
+    const { code, output } = await dispatch();
+
+    expect(code, output).toBe(0);
+    expect(statusWrites()).toEqual(["done"]);
+    expect(kaneo.tasks[0]!.labels).not.toContain("human-revision");
+  });
+
+  it("still open: neither merges it nor sends an agent", async () => {
+    setState({ prs: [openPr], cryskFixed: true });
+
+    const { code, output } = await dispatch();
+
+    expect(code, output).toBe(0);
+    expect(kaneo.writes).toEqual([]);
+    expect(prompts()).toEqual([]);
+  });
+
+  it("only reports with --dry-run", async () => {
+    setState({ prs: [{ ...openPr, state: "MERGED" }] });
+
+    const { output } = await dispatch("--dry-run");
+
+    expect(kaneo.writes).toEqual([]);
+    expect(output).toContain("pasaría a done");
+  });
+});

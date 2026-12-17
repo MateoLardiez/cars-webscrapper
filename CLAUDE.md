@@ -45,7 +45,7 @@ Product management (tasks, projects, labels) lives in Kaneo, reachable through t
 - Pure rules live in `tools/factory/lib/` (`select.ts`: which task; `review.ts`: merge/fix/escalate) with vitest tests (`npm --workspace @cars-webscrapper/factory test`).
 - A cut run (suspend, power loss, second Ctrl+C) leaves its task in `in-progress` and its `runs/CW-N.json` behind. Each poll moves such a task to `in-review` (it has a PR, open or closed since that run started) or `to-do` once that process is gone (`lib/runs.ts`). An `in-progress` task without a run file is never touched.
 - If a run ends without a PR, the dispatcher comments "Necesita humano", moves the task to `to-do` and removes `agent-task`. Re-add the label to retry.
-- Every task handed to a human (no PR, or escalated) gets the `human-revision` label; the dispatcher removes it when an agent takes the task again.
+- Every task handed to a human (no PR, or escalated) gets the `human-revision` label; the dispatcher removes it when an agent takes the task again, or when its PR was merged by hand (the task moves to `done`).
 - Terminal output is one line per event (`lib/log.ts`) plus a status line. Each agent's full answer and its denied tool calls go to `tools/factory/runs/logs/CW-N.log`.
 - Agents run with `--permission-mode dontAsk`: every part of a compound Bash command (`&&`, `|`, `;`) must match an allowed rule, or the whole command is denied. Add read-only helpers to `BASE_TOOLS` when a log shows a denial.
 - A run cut by Claude's usage limit is not a failure (`lib/usageLimit.ts`): the task keeps `agent-task` and goes back to `to-do`, or to `in-review` if its branch has an open PR, and no agent is launched for 15 minutes.

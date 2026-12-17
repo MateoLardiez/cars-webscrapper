@@ -5,7 +5,8 @@
  * 0. Agent tasks left in `in-progress` by a run that was cut (suspend, power loss, second Ctrl+C):
  *    if the agent recorded in runs/ is gone, back to `in-review` (it has a PR) or `to-do`.
  * 1. Pull requests of agent tasks in `in-review` (with `agent-task`):
- *    - merged by hand: the task moves to `done`;
+ *    - merged by hand: the task moves to `done` (also for tasks handed to a human, `human-revision`;
+ *      nothing else is done with those);
  *    - Crysk loop closed with no blocking finding and CI checks passed: squash-merge, task to `done`
  *      (running checks get 15 minutes; no checks, or unreadable ones, escalate);
  *    - findings, conflicts or failed checks to fix: an agent takes the PR (step 2).
@@ -169,7 +170,8 @@ interface OpenPr {
 
 /**
  * Step 1: settle the PRs of agent tasks in in-review. Merges and closes happen here; PRs whose
- * findings need the agent are returned so the selection can give them priority.
+ * findings need the agent are returned so the selection can give them priority. Tasks handed to a
+ * human are only closed once their PR is merged.
  */
 async function settleOpenPrs(
   apiKey: string,
@@ -180,7 +182,8 @@ async function settleOpenPrs(
   // A single run has no later poll to come back to a PR whose checks are still running.
   const waitForChecks = intervalSeconds === null;
   const needsFix = new Map<string, OpenPr>();
-  for (const task of tasks.filter((t) => isAgentTask(t) && t.status === IN_REVIEW_STATUS)) {
+  const inReview = tasks.filter((t) => t.status === IN_REVIEW_STATUS && (isAgentTask(t) || t.humanLabelId !== null));
+  for (const task of inReview) {
     let url = newestPrUrl(await fetchPrLinks(apiKey, task.id));
     if (!url) {
       // The agent may have opened the PR and died before reporting it: look it up by its branch.
@@ -198,9 +201,14 @@ async function settleOpenPrs(
     const state = await prState(repoRoot, pr);
     if (state === "MERGED") {
       if (dryRun) log(task, "info", `[dry-run] PR #${pr} ya mergeado, pasaría a ${DONE_STATUS}`);
-      else await closeDone(apiKey, repoRoot, task, pr, `El PR #${pr} se mergeó: la task pasa a ${DONE_STATUS}.`);
+      else {
+        await closeDone(apiKey, repoRoot, task, pr, `El PR #${pr} se mergeó: la task pasa a ${DONE_STATUS}.`);
+        await removeHumanLabel(apiKey, task);
+      }
       continue;
     }
+    // Without `agent-task` the PR belongs to a human: no merge and no agent.
+    if (!isAgentTask(task)) continue;
     if (state !== "OPEN") {
       logChanged(task, "info", `el PR #${pr} está ${state}, lo dejo para un humano`);
       continue;
