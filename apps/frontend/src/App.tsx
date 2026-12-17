@@ -4,6 +4,7 @@ import { SearchStreamProvider, useSearchStreamContext } from "./context/SearchSt
 import SearchPage from "./pages/SearchPage.js";
 import HistoryPage from "./pages/HistoryPage.js";
 import HistoryDetailPage from "./pages/HistoryDetailPage.js";
+import NotFoundPage from "./pages/NotFoundPage.js";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -27,6 +28,7 @@ export default function App() {
             <Route path="/" element={<SearchPage />} />
             <Route path="/history" element={<HistoryPage />} />
             <Route path="/history/:id" element={<HistoryDetailPage />} />
+            <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </main>
         <footer className="border-t py-6 text-center text-xs text-muted-foreground">

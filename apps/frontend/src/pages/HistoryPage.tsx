@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { History } from "lucide-react";
 import { useSearchHistory } from "../hooks/useSearchHistory.js";
+import { useDocumentTitle } from "../hooks/useDocumentTitle.js";
 import LoadError from "../components/LoadError.js";
 import StatusBadge from "../components/StatusBadge.js";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
@@ -16,6 +17,7 @@ import {
 } from "@/components/ui/table";
 
 export default function HistoryPage() {
+  useDocumentTitle("Historial");
   const { state, loadMore } = useSearchHistory();
   const searches = state.status === "loaded" ? state.searches : [];
 
