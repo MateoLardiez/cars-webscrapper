@@ -13,7 +13,9 @@ COPY tools/factory/ui/package.json tools/factory/ui/
 RUN npm ci --workspace @cars-webscrapper/frontend
 COPY apps/shared apps/shared
 COPY apps/frontend apps/frontend
-RUN npm run build --workspace @cars-webscrapper/frontend
+# Only bundles: `npm run build` also typechecks the tests, and their test runner is
+# not installed here. CI typechecks the frontend on every PR.
+RUN npm exec --workspace @cars-webscrapper/frontend -- vite build
 
 FROM nginx:alpine AS runtime
 COPY apps/frontend/nginx.conf /etc/nginx/conf.d/default.conf
