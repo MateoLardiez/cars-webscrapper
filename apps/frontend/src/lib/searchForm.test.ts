@@ -5,6 +5,7 @@ import {
   formErrors,
   formToFilters,
   hasFormErrors,
+  isEmptyForm,
   MIN_YEAR,
   maxYear,
   openingForm,
@@ -25,6 +26,15 @@ const FILLED_FORM: SearchForm = {
   includeColors: ["gris"],
   excludeColors: ["verde", "amarillo"],
 };
+
+describe("isEmptyForm", () => {
+  it("is true only for a form with no field and no color set", () => {
+    expect(isEmptyForm(EMPTY_FORM)).toBe(true);
+    expect(isEmptyForm({ ...EMPTY_FORM, minKm: "0" })).toBe(false);
+    expect(isEmptyForm({ ...EMPTY_FORM, transmission: "manual" })).toBe(false);
+    expect(isEmptyForm({ ...EMPTY_FORM, excludeColors: ["rojo"] })).toBe(false);
+  });
+});
 
 describe("filtersToForm", () => {
   it("gives back the form that produced the filters, zeros included", () => {

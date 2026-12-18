@@ -1,7 +1,7 @@
 import { memo, useState } from "react";
 import { LoaderCircle, Search } from "lucide-react";
 import { PALETTE_COLORS, type Catalog, type SearchFilters } from "@cars-webscrapper/shared";
-import { formErrors,formToFilters, hasFormErrors, type SearchForm as FormState } from "../lib/searchForm.js";
+import { EMPTY_FORM, formErrors, formToFilters, hasFormErrors, isEmptyForm, type SearchForm as FormState } from "../lib/searchForm.js";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -141,6 +141,15 @@ export default memo(function SearchForm({ catalog, running, initialForm, onSubmi
 
       <div className="flex items-center justify-end gap-4">
         <div className="flex items-center gap-2">
+          <Button
+            size="lg"
+            type="button"
+            variant="secondary"
+            disabled={running || isEmptyForm(form)}
+            onClick={() => setForm(EMPTY_FORM)}
+          >
+            Limpiar filtros
+          </Button>
           {running && (
             <Button size="lg" type="button" variant="outline" onClick={onCancel}>
               Cancelar
@@ -164,6 +173,9 @@ export default memo(function SearchForm({ catalog, running, initialForm, onSubmi
     </form>
   );
 });
+
+// Same line height and label-to-control gap as `Field`, so controls in one row start at the same height
+const LEGEND_CLASS = "mb-2 text-sm leading-none font-medium";
 
 function Field({ label, htmlFor, children }: { label: string; htmlFor: string; children: React.ReactNode }) {
   return (
@@ -189,8 +201,8 @@ function RangeField(props: {
   const describedBy = props.error === null ? undefined : errorId;
   const invalid = props.error === null ? undefined : true;
   return (
-    <fieldset className="space-y-2">
-      <legend className="text-sm font-medium">{props.label}</legend>
+    <fieldset>
+      <legend className={LEGEND_CLASS}>{props.label}</legend>
       <div className="grid grid-cols-2 gap-2">
         <Input
           id={`${props.id}-min`}
@@ -220,7 +232,7 @@ function RangeField(props: {
         />
       </div>
       {/* Always mounted: a live region announces text that changes inside it, politely, while typing */}
-      <p id={errorId} aria-live="polite" className="text-xs text-destructive">
+      <p id={errorId} aria-live="polite" className="text-xs text-destructive not-empty:mt-2">
         {props.error}
       </p>
     </fieldset>
@@ -235,8 +247,8 @@ function ColorGroup(props: {
   onToggle: (color: string, checked: boolean) => void;
 }) {
   return (
-    <fieldset className="space-y-2">
-      <legend className="text-sm font-medium">{props.legend}</legend>
+    <fieldset>
+      <legend className={LEGEND_CLASS}>{props.legend}</legend>
       <div className="flex flex-wrap gap-x-4 gap-y-2">
         {PALETTE_COLORS.map((color) => {
           const id = `${props.name}-${color}`;
