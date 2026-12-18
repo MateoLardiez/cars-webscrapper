@@ -9,16 +9,30 @@ type SearchHistoryState =
   | { status: "loaded"; searches: Search[]; nextCursor: number | null; loadingMore: boolean; moreFailed: boolean }
   | { status: "error" };
 
-export function useSearchHistory(): { state: SearchHistoryState; loadMore: () => void } {
+export function useSearchHistory(): {
+  state: SearchHistoryState;
+  loadMore: () => void;
+  retry: () => void;
+} {
   const [state, setState] = useState<SearchHistoryState>({ status: "loading" });
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    let stale = false;
+    setState({ status: "loading" });
     listSearches()
-      .then((page) =>
-        setState({ status: "loaded", ...page, loadingMore: false, moreFailed: false })
-      )
-      .catch(() => setState({ status: "error" }));
-  }, []);
+      .then((page) => {
+        if (!stale) setState({ status: "loaded", ...page, loadingMore: false, moreFailed: false });
+      })
+      .catch(() => {
+        if (!stale) setState({ status: "error" });
+      });
+    return () => {
+      stale = true;
+    };
+  }, [attempt]);
+
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
 
   // A string, so the polling only restarts when the set of running searches changes
   const runningIds =
@@ -73,5 +87,5 @@ export function useSearchHistory(): { state: SearchHistoryState; loadMore: () =>
       );
   }, [state]);
 
-  return { state, loadMore };
+  return { state, loadMore, retry };
 }
