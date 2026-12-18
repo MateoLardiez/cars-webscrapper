@@ -29,6 +29,13 @@ export const EMPTY_FORM: SearchForm = {
   excludeColors: [],
 };
 
+export function isEmptyForm(form: SearchForm): boolean {
+  return (Object.keys(EMPTY_FORM) as (keyof SearchForm)[]).every((key) => {
+    const value = form[key];
+    return Array.isArray(value) ? value.length === 0 : value === EMPTY_FORM[key];
+  });
+}
+
 function toNumber(text: string): number | null {
   if (text.trim() === "") return null;
   const value = Number(text);
