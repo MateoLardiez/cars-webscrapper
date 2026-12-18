@@ -109,6 +109,27 @@ export interface SiteStatus {
  */
 export const CANCELLED_REASON = "Cancelada";
 
+/** Display name of each site, by the id its adapter uses. */
+const SITE_NAMES = new Map<string, string>([
+  ["kavak", "Kavak"],
+  ["carone", "CarOne"],
+  ["grupoquijada", "Grupo Quijada"],
+  ["avec", "AVEC"],
+  ["autocity", "Autocity"],
+  ["autonorte", "Autonorte Pilar"],
+  ["tutecars", "TuteCars"],
+  ["kansai", "Toyota Kansai"],
+  ["giroautomotor", "Giro Automotor"],
+  ["sanblas", "San Blas Auto"],
+  ["caballito", "Caballito Automotores"],
+  ["autopremium", "Autopremium"],
+]);
+
+/** The name to show for a site id. An id with no name (a new site) is shown as it is. */
+export function siteName(id: string): string {
+  return SITE_NAMES.get(id) ?? id;
+}
+
 /** The colors the search form offers and the API accepts, in the order the form shows them. */
 export const PALETTE_COLORS = [
   "blanco",

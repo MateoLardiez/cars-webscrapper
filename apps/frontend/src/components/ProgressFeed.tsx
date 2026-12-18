@@ -1,5 +1,5 @@
 import { memo, useState, useEffect, useRef } from "react";
-import type { FeedEvent } from "@cars-webscrapper/shared";
+import { siteName, type FeedEvent } from "@cars-webscrapper/shared";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
@@ -111,11 +111,11 @@ function getText(e: FeedEvent): string {
     case "car_saved":
       return e.car.name;
     case "site_status":
-      if (e.status === "pending") return `${e.site} · en espera`;
-      if (e.status === "running") return `${e.site} · buscando`;
-      if (e.status === "done") return `${e.site} · ${describeDoneSite(e)}`;
+      if (e.status === "pending") return `${siteName(e.site)} · en espera`;
+      if (e.status === "running") return `${siteName(e.site)} · buscando`;
+      if (e.status === "done") return `${siteName(e.site)} · ${describeDoneSite(e)}`;
       // The feed only mentions the saved cars next to unreadable or skipped ones
-      return `${e.site} · falló: ${e.reason ?? "error desconocido"}${e.unreadable > 0 || e.missingData > 0 ? describeFailureDetail(e) : ""}`;
+      return `${siteName(e.site)} · falló: ${e.reason ?? "error desconocido"}${e.unreadable > 0 || e.missingData > 0 ? describeFailureDetail(e) : ""}`;
     case "extraction_failed":
       return e.reason;
     case "done":

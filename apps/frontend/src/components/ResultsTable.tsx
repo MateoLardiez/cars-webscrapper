@@ -1,6 +1,6 @@
 import { memo, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, CarFront, ChevronsUpDown } from "lucide-react";
-import type { Car } from "@cars-webscrapper/shared";
+import { siteName, type Car } from "@cars-webscrapper/shared";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -166,7 +166,7 @@ const CarRow = memo(function CarRow({ car, showColor }: { car: Car; showColor: b
       <NumCell value={car.year?.toString()} />
       <NumCell value={car.km?.toLocaleString("es-AR")} />
       <TableCell className="text-muted-foreground">{transmissionLabel(car.transmission)}</TableCell>
-      <TableCell className="capitalize text-muted-foreground">{car.site ?? "—"}</TableCell>
+      <TableCell className="text-muted-foreground">{car.site ? siteName(car.site) : "—"}</TableCell>
       {showColor && <TableCell className="text-muted-foreground">{car.color ?? "—"}</TableCell>}
     </TableRow>
   );
