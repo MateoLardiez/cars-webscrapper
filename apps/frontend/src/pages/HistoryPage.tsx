@@ -18,14 +18,14 @@ import {
 
 export default function HistoryPage() {
   useDocumentTitle("Historial");
-  const { state, loadMore } = useSearchHistory();
+  const { state, loadMore, retry } = useSearchHistory();
   const searches = state.status === "loaded" ? state.searches : [];
 
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-semibold tracking-tight">Historial</h1>
 
-      {state.status === "error" && <LoadError title="No se pudo cargar el historial" />}
+      {state.status === "error" && <LoadError title="No se pudo cargar el historial" onRetry={retry} />}
 
       {state.status === "loading" && (
         <div className="space-y-3 rounded-lg border bg-card p-4" aria-busy="true">

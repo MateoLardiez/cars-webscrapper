@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { SearchDetail, Car } from "@cars-webscrapper/shared";
 import { getSearch } from "../lib/api.js";
 import { isMissingSearch } from "../lib/loadError.js";
@@ -11,10 +11,11 @@ type SearchDetailState =
   | { status: "error" };
 
 // A null id is not a valid search id: nothing is requested and the search counts as missing
-export function useSearchDetail(id: number | null): SearchDetailState {
+export function useSearchDetail(id: number | null): { state: SearchDetailState; retry: () => void } {
   const [state, setState] = useState<SearchDetailState>(
     id === null ? { status: "missing" } : { status: "loading" },
   );
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (id === null) {
@@ -43,7 +44,9 @@ export function useSearchDetail(id: number | null): SearchDetailState {
       stale = true;
       stopPolling?.();
     };
-  }, [id]);
+  }, [id, attempt]);
 
-  return state;
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
+
+  return { state, retry };
 }

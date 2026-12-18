@@ -17,7 +17,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 export default function HistoryDetailPage() {
   const { id } = useParams<{ id: string }>();
   const searchId = parseSearchId(id);
-  const state = useSearchDetail(searchId);
+  const { state, retry } = useSearchDetail(searchId);
   useDocumentTitle(searchDetailTitle(state, searchId));
 
   if (state.status === "loading") {
@@ -34,7 +34,7 @@ export default function HistoryDetailPage() {
     return (
       <div className="space-y-4">
         <BackToHistory />
-        <LoadError title="No se pudo cargar la búsqueda" />
+        <LoadError title="No se pudo cargar la búsqueda" onRetry={retry} />
       </div>
     );
   }
