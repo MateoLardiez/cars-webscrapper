@@ -1,5 +1,5 @@
 import { Ban, CircleAlert, CircleCheck, CircleDashed, LoaderCircle, TriangleAlert } from "lucide-react";
-import type { SiteStatus } from "@cars-webscrapper/shared";
+import { siteName, type SiteStatus } from "@cars-webscrapper/shared";
 import { cn } from "@/lib/utils";
 import { describeDoneSite, describeFailureDetail, isCancelledSite, isPartialSite } from "@/lib/searchStatus";
 
@@ -11,7 +11,7 @@ export default function SiteStatuses({ sites }: { sites: SiteStatus[] }) {
       {sites.map((site) => (
         <li key={site.site} className="flex items-start gap-3 px-4 py-2.5">
           <StatusIcon site={site} />
-          <span className="font-medium capitalize">{site.site}</span>
+          <span className="font-medium">{siteName(site.site)}</span>
           <span className={cn("min-w-0 flex-1 break-words", textTone(site))}>
             {describe(site)}
           </span>
