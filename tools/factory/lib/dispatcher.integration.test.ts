@@ -73,7 +73,9 @@ fs.appendFileSync(process.env.FAKE_PROMPTS, JSON.stringify(prompt) + "\\n");
   if (state.agentHangs) return setTimeout(() => {}, 60000);
   const pr = state.prs.find((candidate) => candidate.state === "OPEN");
   if (pr) { state.cryskFixed = true; fs.writeFileSync(process.env.FAKE_STATE, JSON.stringify(state)); }
-  console.log(JSON.stringify({ is_error: false, num_turns: 1, result: "PR_URL: " + (pr ? pr.url : "none") }));
+  if (state.agentKilled) return process.kill(process.pid, "SIGKILL");
+  const result = state.agentOmitsPrUrl ? "Listo." : "PR_URL: " + (pr ? pr.url : "none");
+  console.log(JSON.stringify({ is_error: false, num_turns: 1, result }));
 })();
 `;
 
@@ -154,6 +156,10 @@ interface FakeState {
   prs: { url: string; branch: string; state: string; closedAt?: string }[];
   ghFails?: boolean;
   agentHangs?: boolean;
+  /** The agent dies by a signal, like on its timeout. */
+  agentKilled?: boolean;
+  /** The agent's answer does not end with `PR_URL:`. */
+  agentOmitsPrUrl?: boolean;
   cryskHangs?: boolean;
   cryskFixed?: boolean;
   /** Conclusion of the CI check, or RUNNING or NONE. Unset: SUCCESS. */
@@ -444,6 +450,46 @@ describe("dispatcher: tasks left in-progress by a cut run", { timeout: 30_000 },
     await dispatch();
 
     expect(statusWrites()).toEqual(["in-review", "done"]);
+  });
+});
+
+describe("dispatcher: an agent run that ends without PR_URL", { timeout: 30_000 }, () => {
+  beforeEach(() => {
+    kaneo.tasks[0]!.status = "to-do";
+  });
+
+  it("with an open PR on its branch: links it and settles it like a reported one", async () => {
+    setState({ prs: [openPr], agentOmitsPrUrl: true });
+
+    const { code, output } = await dispatch();
+
+    expect(code, output).toBe(0);
+    expect(kaneo.links["task-17"], output).toEqual([linkTo(PR_URL)]);
+    expect(kaneo.tasks[0]!.status).toBe("done");
+    expect(statusWrites()).not.toContain("to-do");
+  });
+
+  it("killed after opening the PR: links it and hands it to a human in in-review", async () => {
+    setState({ prs: [openPr], agentKilled: true });
+
+    const { code, output } = await dispatch();
+
+    expect(code, output).toBe(0);
+    expect(kaneo.links["task-17"], output).toEqual([linkTo(PR_URL)]);
+    expect(kaneo.tasks[0]!.status).toBe("in-review");
+    expect(statusWrites()).not.toContain("to-do");
+    expect(kaneo.comments.join("\n")).toContain("Necesita revisión humana");
+  });
+
+  it("without an open PR: back to to-do without agent-task", async () => {
+    setState({ prs: [oldPr], agentOmitsPrUrl: true });
+
+    const { code, output } = await dispatch();
+
+    expect(code, output).toBe(0);
+    expect(kaneo.links["task-17"]).toBeUndefined();
+    expect(kaneo.tasks[0]!.status).toBe("to-do");
+    expect(kaneo.tasks[0]!.labels).not.toContain("agent-task");
   });
 });
 

@@ -330,7 +330,7 @@ async function runJob(apiKey: string, repoRoot: string, task: Task, agentRun: Ag
     logError(task, failure);
   }
   try {
-    await afterAgent(apiKey, repoRoot, task, prUrl, existingPr === null, failure);
+    await afterAgent(apiKey, repoRoot, task, agentRun.branch, prUrl, existingPr === null, failure);
     rmSync(runFile(runsDir, task.number), { force: true });
   } catch (error) {
     logError(task, "error al cerrar", error);
