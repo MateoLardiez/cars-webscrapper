@@ -26,7 +26,7 @@ One form searches every supported marketplace in parallel, instead of repeating 
 
 - A search makes no LLM calls: cost and tokens are 0. The Claude agent from the first design is not on the search path.
 - A run streams events over SSE: per-site status (running, done, failed), logs of the code pipeline, cars saved, extraction failures, and a final summary.
-- At most 3 sites are read at the same time. Inside a site, pages are read one at a time.
+- At most 3 sites are read at the same time. Inside a site, result pages and detail batches are read in sequence. Within a batch, up to `DETAILS_CONCURRENCY` detail links may be read at once, only if the site's `robots.txt` asks for no `Crawl-delay`.
 - Each run is a snapshot: its filters summary, status (running, done, failed, timeout), duration, per-site outcome and cars are preserved. Cars saved before a failure are kept.
 - Prices are normalized to USD, with the original price and currency kept when different.
 - Brands and models come from one shared catalog (`apps/shared/catalog.json`), used by the form, the backend and the site adapters. It starts small and grows only after each entry is checked on each site.
