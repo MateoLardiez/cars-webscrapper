@@ -2,6 +2,7 @@ import { execFile, type ExecFileException } from "node:child_process";
 import { promisify } from "node:util";
 import { z } from "zod";
 import { CARS_CLI_SCRIPT, SCRAPLING_DIR, SCRAPLING_ENV, SCRAPLING_PYTHON } from "../../lib/scrapling.js";
+import { SafeError } from "./failureReason.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -143,7 +144,7 @@ export function carsCli(signal?: AbortSignal): RunCli {
       // The first line has the command; the rest repeats stderr. A traceback ends with the cause.
       const [summary] = error.message.split("\n");
       console.error(`cars_cli failed: ${summary}`, error.stderr?.slice(-LOG_CHARS) ?? "");
-      throw new Error(processFailureReason(error), { cause: err });
+      throw new SafeError(processFailureReason(error), { cause: err });
     }
   };
 }
@@ -153,7 +154,7 @@ function parseOutput<S extends z.ZodType>(schema: S, stdout: string): z.infer<S>
     return schema.parse(JSON.parse(stdout));
   } catch (err) {
     console.error("Unexpected output from cars_cli:", String(err).slice(0, LOG_CHARS));
-    throw new Error("Respuesta inesperada del lector del sitio", { cause: err });
+    throw new SafeError("Respuesta inesperada del lector del sitio", { cause: err });
   }
 }
 

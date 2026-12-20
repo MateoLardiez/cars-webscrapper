@@ -5,6 +5,7 @@ import { carRepository } from "../repositories/carRepository.js";
 import { initSse, sendSseEvent } from "../lib/sse.js";
 import { carsCli, createExtractor } from "./search/extractorClient.js";
 import { createUsdConverter } from "./search/currency.js";
+import { failureReason } from "./search/failureReason.js";
 import { describeFilters } from "./search/describe.js";
 import { searchSites, summarizeOutcomes, type SiteOutcome } from "./search/searchSites.js";
 import { toSearchDetail } from "./search/searchDetail.js";
@@ -119,7 +120,7 @@ export async function runSearch(filters: SearchFilters, res: Response) {
       );
       return;
     }
-    const reason = err instanceof Error ? err.message : "Error desconocido";
+    const reason = failureReason(err, `Search ${search.id} failed`);
     await closeSearch(search.id, () => searchRepository.markFailed(search.id, reason, durationMs, NO_USAGE));
     sendSseEvent(res, { type: "extraction_failed", reason });
   } finally {

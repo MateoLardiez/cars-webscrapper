@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SafeError } from "./failureReason.js";
 
 const RatesSchema = z.object({ rates: z.record(z.string(), z.number()) });
 
@@ -61,7 +62,7 @@ export function createUsdConverter(options: UsdConverterOptions = {}): UsdConver
       return rate;
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
-      throw new Error(`No se pudo obtener la cotización de ${currency}: ${reason}`);
+      throw new SafeError(`No se pudo obtener la cotización de ${currency}: ${reason}`);
     }
   };
 

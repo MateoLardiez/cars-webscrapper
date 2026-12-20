@@ -1,6 +1,7 @@
 import { CANCELLED_REASON, type SearchFilters, type SiteStatus, type SseEvent } from "@cars-webscrapper/shared";
 import type { Extractor, SiteEntry } from "./extractorClient.js";
 import type { ToUsd, UsdRate } from "./currency.js";
+import { failureReason } from "./failureReason.js";
 import { runPipeline, type NewCar } from "./pipeline.js";
 
 // Sites read at the same time. Inside a site, results pages and batches of details go
@@ -67,7 +68,7 @@ async function searchSite(
       };
     }
   } catch (err) {
-    const reason = err instanceof Error ? err.message : "Error desconocido";
+    const reason = failureReason(err, `Search of ${site.id} failed`);
     outcome = { site: site.id, status: "failed", carsFound: 0, unreadable: 0, missingData: 0, reason };
   }
   if (outcome.unreadable > 0) {
