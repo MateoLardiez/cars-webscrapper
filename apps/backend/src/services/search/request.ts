@@ -6,7 +6,9 @@ import { canonicalColor } from "./colors.js";
 const amount = z.number().nonnegative().nullable().default(null);
 const colors = z.array(z.string().trim().min(1)).default([]);
 
-const RequestSchema = z.object({
+// Strict: a misspelled filter (maxPrice instead of maxPriceUsd) would otherwise be dropped and
+// the search would run unfiltered on every site
+const RequestSchema = z.strictObject({
   minPriceUsd: amount,
   maxPriceUsd: amount,
   minKm: amount,
@@ -53,6 +55,9 @@ export function parseSearchRequest(body: unknown): SearchRequestResult {
   const parsed = RequestSchema.safeParse(body, { error: z.locales.es().localeError });
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
+    if (issue?.code === "unrecognized_keys") {
+      return { ok: false, error: `Filtros desconocidos: ${issue.keys.join(", ")}` };
+    }
     return { ok: false, error: `Filtros inválidos: ${issue?.path.join(".") ?? ""} ${issue?.message ?? ""}`.trim() };
   }
   const filters: SearchFilters = parsed.data;

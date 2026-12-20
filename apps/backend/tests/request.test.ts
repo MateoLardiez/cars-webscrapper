@@ -125,6 +125,14 @@ describe("parseSearchRequest", () => {
     });
   });
 
+  it("rejects keys that are not filters and names them", () => {
+    expect(parseSearchRequest({ filters: "nope" })).toEqual({ ok: false, error: "Filtros desconocidos: filters" });
+    expect(parseSearchRequest({ maxPrice: 5000, maxKm: 1000, color: "rojo" })).toEqual({
+      ok: false,
+      error: "Filtros desconocidos: maxPrice, color",
+    });
+  });
+
   it("rejects a body that is not an object", () => {
     expect(parseSearchRequest(null).ok).toBe(false);
     expect(parseSearchRequest("ford").ok).toBe(false);
