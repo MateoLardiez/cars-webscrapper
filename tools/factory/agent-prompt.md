@@ -122,6 +122,11 @@ dividirla en dos:
 
 - Creá una task nueva con `mcp__kaneo__create_task` en el mismo proyecto, estado `to-do`, en
   castellano, con contexto, qué hay que hacer y criterios de aceptación.
+- Ponele **siempre al menos un label de área**, según las carpetas que se tocan en la task nueva (no
+  en la tuya): `backend` (`apps/backend`), `frontend` (`apps/frontend`), `scrapling`
+  (`tools/scrapling`), `infra` (`.github/`, `tools/factory`, `.crysk`, Docker y config de la raíz).
+  Kaneo tiene una copia de cada label por task: creala sobre la nueva con `mcp__kaneo__create_label`
+  (`name`, `taskId`, y el `workspaceId` y `color` que ves en `mcp__kaneo__list_workspace_labels`).
 - **No** le pongas el label `agent-task`: un humano decide si la toma un agente.
 - Relacionala con `mcp__kaneo__create_task_relation`: `blocks` si bloquea a esta task, `related` si no.
 - Comentá en esta task qué creaste y por qué. No lo implementes acá.
