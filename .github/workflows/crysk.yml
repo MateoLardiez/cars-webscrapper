@@ -103,7 +103,7 @@ jobs:
     timeout-minutes: 90
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # fetch-depth: 0 is load-bearing, not cosmetic: Crysk computes
           # the pull request's diff range and commit ancestry from full git
@@ -118,7 +118,9 @@ jobs:
         # The action uploads the run directory as an artifact itself, so
         # `crysk triage reply --from` has an input in CI (see action.yml).
         id: pr-hero
-        uses: cryskai/crysk@v0
+        # Pinned to the commit of the release that matches CRYSK in
+        # tools/factory/lib/versions.ts. Bump both together (see README).
+        uses: cryskai/crysk@3a78b67f3c13e01c204d0e6e1e60d6047115a18a # v0.13.4
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           # The Crysk credentials: one CRYSK_* secret per line, each named

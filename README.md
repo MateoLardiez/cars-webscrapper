@@ -163,7 +163,7 @@ The agent can take a long time (the dispatcher kills it after 90 minutes). To ru
 0 9 * * * cd /path/to/cars-webscrapper && PATH=/usr/local/bin:/usr/bin:/bin:$HOME/.local/bin npx tsx tools/factory/dispatcher.ts >> $HOME/.local/state/factory.log 2>&1
 ```
 
-The factory runs `crysk` and the Playwright MCP server with `npx`, at the exact versions in `tools/factory/lib/versions.ts`. To update one, find the latest with `npm view crysk version` (or `npm view @playwright/mcp version`), change it there, then run the factory tests and `--dry-run`, which prints the versions in use. The reviews in CI are versioned apart, by the `cryskai/crysk` action in `.github/workflows/crysk.yml`.
+The factory runs `crysk` and the Playwright MCP server with `npx`, at the exact versions in `tools/factory/lib/versions.ts`. To update one, find the latest with `npm view crysk version` (or `npm view @playwright/mcp version`), change it there, then run the factory tests and `--dry-run`, which prints the versions in use. The reviews in CI run the `cryskai/crysk` action in `.github/workflows/crysk.yml`, pinned to the commit of the release that matches `CRYSK` in `versions.ts`, so the two are updated together. To bump the action, resolve the release tag to a commit (`gh api repos/cryskai/crysk/git/ref/tags/v<version>`; the tag is annotated, so follow it with `gh api repos/cryskai/crysk/git/tags/<sha>` to get the commit) and put that SHA in `uses:` with the version as a trailing comment. Never use a moving tag there: the action receives the `CRYSK_*` secrets.
 
 Optional environment variables: `KANEO_URL` (default `http://localhost:5173`) and `KANEO_PROJECT_ID` (default: the Cars Webscrapper project).
 
