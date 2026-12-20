@@ -5,6 +5,7 @@ import SearchPage from "./pages/SearchPage.js";
 import HistoryPage from "./pages/HistoryPage.js";
 import HistoryDetailPage from "./pages/HistoryDetailPage.js";
 import NotFoundPage from "./pages/NotFoundPage.js";
+import { RouteAnnouncer } from "./components/RouteAnnouncer.js";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -31,6 +32,7 @@ export default function App() {
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </main>
+        <RouteAnnouncer />
         <footer className="border-t py-6 text-center text-xs text-muted-foreground">
           Busca autos usados en concesionarias online
         </footer>
