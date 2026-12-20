@@ -11,7 +11,7 @@ npm workspaces monorepo (`apps/backend`, `apps/frontend`, `apps/shared`) plus a 
 - Python tests: `cd tools/scrapling && uv run pytest` (single: `uv run pytest tests/test_kavak.py -k name`).
 - `npm run build`: `tsc` for the backend, `vite build` for the frontend.
 - Prisma: `cd apps/backend && npx prisma migrate dev && npx prisma generate`.
-- `npm run lint` is wired up but no ESLint config or dependency exists in the repo, so it will not run as is.
+- `npm run lint`: runs ESLint (`eslint .`) from the repo root.
 
 ## Architecture
 
@@ -22,7 +22,7 @@ Flow: `POST /searches` (SSE stream) -> `searchController` -> `searchService` -> 
 - `searchSites` runs the pipeline on every site that has an adapter, at most `MAX_PARALLEL_SITES` (3) at a time, sequentially within a site. A failing site is reported as a `site_status` SSE event and does not stop the others. Cars saved before a failure stay saved.
 - Layering in the backend: routers -> controllers -> services -> repositories (Prisma, SQLite at `apps/backend/data/dev.db`). Each search is stored as a snapshot with its filters, per-site status and cars.
 - The TS side validates the Python JSON with zod schemas in `extractorClient.ts`. Changing the adapter output means changing both sides.
-- Adding a site: write an adapter module in `tools/scrapling/cars_extractors/` and register it by hostname in `registry.py`. Sites without an adapter are reported as unsupported. Only Kavak exists today; `tickets/todo/` holds planned work (e.g. a CarOne adapter).
+- Adding a site: write an adapter module in `tools/scrapling/cars_extractors/` and register it by hostname in `registry.py`. Sites without an adapter are reported as unsupported. There are 12 adapters today (Kavak, CarOne and others); the list is `_ADAPTERS` in `registry.py`.
 - Pages are fetched through Scrapling, installed into `tools/scrapling/.venv` and `.browsers` (gitignored, about 1 GB) by `npm run setup:scrapling`. Paths to the venv/binaries are centralized in `apps/backend/src/lib/scrapling.ts`.
 - `apps/shared` holds code shared by both sides: `types.ts` (SearchFilters, SseEvent, SiteStatus, shared between backend and frontend) and `catalog.json` (brands and models), which the backend, frontend form and Python adapters all read. Add a brand or model only after checking it on each site.
 - Frontend (React 19, Vite, Tailwind 4, shadcn/ui in `components/ui`): `useSearchStream` consumes the SSE stream; pages are Search, History and HistoryDetail. `lib/searchForm.ts` converts form state to filters.
@@ -30,7 +30,7 @@ Flow: `POST /searches` (SSE stream) -> `searchController` -> `searchService` -> 
 
 ## Tooling notes
 
-Product management (tasks, projects, labels) lives in Kaneo, reachable through the `mcp__kaneo__*` tools. Use it, not Linear or GitHub issues, to look up or update tickets. The `tickets/` folder in the repo holds local ticket notes.
+Product management (tasks, projects, labels) lives in Kaneo, reachable through the `mcp__kaneo__*` tools. Use it, not Linear or GitHub issues, to look up or update tickets.
 
 ## Software factory
 

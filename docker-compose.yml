@@ -5,8 +5,6 @@ services:
       dockerfile: apps/backend/Dockerfile
     environment:
       PORT: "3001"
-      # Searches make no LLM calls, so the key is optional
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     volumes:
       - backend-data:/app/apps/backend/data
     # Reaps the processes the browser leaves behind and forwards stop signals

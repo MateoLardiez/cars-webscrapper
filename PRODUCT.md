@@ -1,5 +1,7 @@
 # Product
 
+> **Outdated:** this document describes the original design with a natural-language Claude agent. That design no longer exists in the code. Trust the code and the README instead.
+
 <!-- impeccable:product-schema 1 -->
 
 ## Platform
