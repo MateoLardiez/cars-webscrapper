@@ -9,7 +9,7 @@ npm workspaces monorepo (`apps/backend`, `apps/frontend`, `apps/shared`) plus a 
 - `npm run dev`: backend (:3001, `tsx watch`) and frontend (:5173, Vite) together. The frontend proxies `/searches` and `/catalog` to the backend, so `PORT=3001` must be set in `apps/backend/.env`.
 - `npm test`: runs vitest in backend and frontend. Single file: `npm --workspace @cars-webscrapper/backend exec vitest run tests/filters.test.ts`. Single test: add `-t "name"`.
 - Python tests: `cd tools/scrapling && uv run pytest` (single: `uv run pytest tests/test_kavak.py -k name`).
-- `npm run build`: `tsc` for the backend, `vite build` for the frontend.
+- `npm run build`: `tsc -p .` for the backend, and `tsc -p . && vite build` for the frontend (type-checks first, then bundles). The frontend Dockerfile only bundles (`vite build`, no type check) because it does not install `vitest`.
 - Prisma: `cd apps/backend && npx prisma migrate dev && npx prisma generate`.
 - `npm run lint`: runs ESLint (`eslint .`) from the repo root.
 
