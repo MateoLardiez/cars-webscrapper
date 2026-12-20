@@ -9,7 +9,7 @@ Requirements: Docker with Compose. From the repo root:
 docker compose up --build
 ```
 
-Open http://localhost:8080 (published only on this machine). The backend applies the database migrations on start, and the search history is kept in the `backend-data` volume across `docker compose down` and `up` (`docker compose down -v` deletes it). No env file is needed; `ANTHROPIC_API_KEY` is passed through if your shell or a root `.env` defines it.
+Open http://localhost:8080 (published only on this machine). The backend applies the database migrations on start, and the search history is kept in the `backend-data` volume across `docker compose down` and `up` (`docker compose down -v` deletes it). No env file is needed. At most 2 searches run at the same time (a third gets a 429); to change that, set `MAX_CONCURRENT_SEARCHES` on the backend service.
 
 The first build downloads Chromium and its system libraries. That layer is rebuilt only when the Python dependencies change.
 
@@ -36,10 +36,9 @@ Requirements: Node.js 20+, npm and [uv](https://docs.astral.sh/uv/) (for the Scr
 
    ```
    PORT=3001
-   ANTHROPIC_API_KEY=your_anthropic_api_key_here
    ```
 
-   The frontend proxies `/searches` and `/catalog` to `http://localhost:3001`, so keep `PORT=3001`.
+   The frontend proxies `/searches` and `/catalog` to `http://localhost:3001`, so keep `PORT=3001`. Optionally, `MAX_CONCURRENT_SEARCHES` (default 2) caps how many searches run at once; an invalid value falls back to the default.
 
 3. Set up the database (SQLite, stored in `apps/backend/data/dev.db`):
 
@@ -157,7 +156,7 @@ npx tsx tools/factory/dispatcher.ts --model opus     # agents use Haiku by defau
 
 To stop it safely, press **Ctrl+C once**: it takes no new task, lets the running agent finish (review and merge included) and then exits. A second Ctrl+C stops everything at once. `kill` (SIGTERM) behaves like the first Ctrl+C.
 
-The agent can take a long time (the dispatcher kills it after 90 minutes). To run it once a day, schedule the one-shot command instead of a long `--interval`, for example with cron (cron has a minimal `PATH`, so set it to include `node`, `claude`, `gh` and `uv`):
+The agent can take a long time (the dispatcher kills it after 180 minutes). To run it once a day, schedule the one-shot command instead of a long `--interval`, for example with cron (cron has a minimal `PATH`, so set it to include `node`, `claude`, `gh` and `uv`):
 
 ```cron
 0 9 * * * cd /path/to/cars-webscrapper && PATH=/usr/local/bin:/usr/bin:/bin:$HOME/.local/bin npx tsx tools/factory/dispatcher.ts >> $HOME/.local/state/factory.log 2>&1
@@ -206,5 +205,5 @@ Dispatcher tests: `npm --workspace @cars-webscrapper/factory test` (selection an
 
 ### Known limits
 
-- If you stop the dispatcher with a second Ctrl+C (or kill it) while an agent is running, the agent stops too and the task stays In Progress with `agent-task`. The dispatcher then reports "busy" until you move that task by hand.
+- If you stop the dispatcher with a second Ctrl+C (or kill it) while an agent is running, the agent stops too and the task stays In Progress with `agent-task` until the next poll. Then the dispatcher recovers it (`lib/recovery.ts`): to In Review if it has a PR, or back to To Do once that process is gone.
 - `main` is protected (the `crysk` check must pass, no force push), but admins are exempt and the token is yours, so it does not stop an agent. What keeps agents off `main` are the prompt and the deny rules.

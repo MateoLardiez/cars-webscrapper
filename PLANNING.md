@@ -1,5 +1,7 @@
 # Cars Web Scraper, Planning Document
 
+> **Outdated:** this document describes the original design with a natural-language Claude agent. That design no longer exists in the code. Trust the code and the README instead.
+
 A natural language car search app. The user types a query like "Search cars on https://www.kavak.com/ar below $10,000 USD, less than 100,000 km, manual, not yellow or green", and a Claude agent navigates the given site, extracts matching listings, and saves them to a local database. The frontend streams progress live and lets the user browse past searches.
 
 The primary goal of this project is to learn the Claude Agent SDK and improve full-stack agentic-app skills.
