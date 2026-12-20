@@ -61,8 +61,9 @@ export function createUsdConverter(options: UsdConverterOptions = {}): UsdConver
       if (rate === undefined) throw new Error("la respuesta no trae la cotización en USD");
       return rate;
     } catch (err) {
-      const reason = err instanceof Error ? err.message : String(err);
-      throw new SafeError(`No se pudo obtener la cotización de ${currency}: ${reason}`);
+      // The cause (a fetch, JSON or schema error) stays in the log, out of the UI
+      console.error(`Exchange rate request for ${currency} failed:`, err);
+      throw new SafeError(`No se pudo obtener la cotización de ${currency}`, { cause: err });
     }
   };
 
