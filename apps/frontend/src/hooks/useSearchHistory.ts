@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Search } from "@cars-webscrapper/shared";
 import { listSearches } from "../lib/api.js";
 import { startPolling } from "../lib/polling.js";
@@ -40,12 +40,17 @@ export function useSearchHistory(): {
       ? state.searches.filter((s) => s.status === "running").map((s) => s.id).join()
       : "";
 
+  // Lets the polling read the latest loaded searches without restarting on every state change
+  const loadedSearches = useRef<Search[]>([]);
   useEffect(() => {
-    if (runningIds === "" || state.status !== "loaded") return;
-    const { searches } = state;
+    loadedSearches.current = state.status === "loaded" ? state.searches : [];
+  }, [state]);
+
+  useEffect(() => {
+    if (runningIds === "") return;
     let stale = false;
     const stopPolling = startPolling(async () => {
-      const refreshed = await fetchRunning(searches, listSearches);
+      const refreshed = await fetchRunning(loadedSearches.current, listSearches);
       if (!stale) {
         setState((current) =>
           current.status === "loaded"
@@ -59,7 +64,6 @@ export function useSearchHistory(): {
       stale = true;
       stopPolling();
     };
-    // `searches` is only read for the running ids, which `runningIds` already tracks
   }, [runningIds]);
 
   const loadMore = useCallback(() => {
