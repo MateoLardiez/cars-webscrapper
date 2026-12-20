@@ -19,7 +19,7 @@ A search is a structured filter form (price in USD, km, year, transmission, bran
 
 Flow: `POST /searches` (SSE stream) -> `searchController` -> `searchService` -> `services/search/searchSites.ts` -> `pipeline.ts` -> `extractorClient.ts` -> `python tools/scrapling/cars_cli.py` (child process, prints one JSON object on stdout) -> site adapter in `tools/scrapling/cars_extractors/`.
 
-- `searchSites` runs the pipeline on every site that has an adapter, at most `MAX_PARALLEL_SITES` (3) at a time, sequentially within a site. A failing site is reported as a `site_status` SSE event and does not stop the others. Cars saved before a failure stay saved.
+- `searchSites` runs the pipeline on every site that has an adapter, at most `MAX_PARALLEL_SITES` (3) at a time. Within a site, result pages and detail batches run in sequence; inside a batch an adapter may read up to `DETAILS_CONCURRENCY` links at once, only if the site's `robots.txt` asks for no `Crawl-delay`. A failing site is reported as a `site_status` SSE event and does not stop the others. Cars saved before a failure stay saved.
 - Layering in the backend: routers -> controllers -> services -> repositories (Prisma, SQLite at `apps/backend/data/dev.db`). Each search is stored as a snapshot with its filters, per-site status and cars.
 - The TS side validates the Python JSON with zod schemas in `extractorClient.ts`. Changing the adapter output means changing both sides.
 - Adding a site: write an adapter module in `tools/scrapling/cars_extractors/` and register it by hostname in `registry.py`. Sites without an adapter are reported as unsupported. There are 12 adapters today (Kavak, CarOne and others); the list is `_ADAPTERS` in `registry.py`.
