@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SseEvent } from "@cars-webscrapper/shared";
+import { ADAPTER_REASON, UNKNOWN_REASON } from "../src/services/search/failureReason.js";
 import type {
   DetailsResult,
   Extractor,
@@ -131,6 +132,14 @@ const statusEvents = (events: SseEvent[]) =>
   events.filter((e): e is Extract<SseEvent, { type: "site_status" }> => e.type === "site_status");
 
 describe("searchSites", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("searches every site and saves each car with its site", async () => {
     const { deps, saved } = setup();
 
@@ -154,7 +163,7 @@ describe("searchSites", () => {
     const outcomes = await searchSites(filters, deps);
 
     expect(outcomes).toEqual([
-      { site: "alpha", status: "failed", carsFound: 0, unreadable: 0, missingData: 0, reason: "spawn python ENOENT" },
+      { site: "alpha", status: "failed", carsFound: 0, unreadable: 0, missingData: 0, reason: UNKNOWN_REASON },
       { site: "beta", status: "done", carsFound: 2, unreadable: 0, missingData: 0, reason: null },
     ]);
     expect(saved.every((car) => car.site === "beta")).toBe(true);
@@ -165,14 +174,15 @@ describe("searchSites", () => {
       status: "failed",
       carsFound: 0,
       unreadable: 0, missingData: 0,
-      reason: "spawn python ENOENT",
+      reason: UNKNOWN_REASON,
     });
+    expect(console.error).toHaveBeenCalledWith(expect.any(String), new Error("spawn python ENOENT"));
   });
 
   it("reports a site that answers with an error, as failed", async () => {
     const { deps } = setup({ failingList: ["beta.test"] });
     const outcomes = await searchSites(filters, deps);
-    expect(outcomes[1]).toEqual({ site: "beta", status: "failed", carsFound: 0, unreadable: 0, missingData: 0, reason: "HTTP 500" });
+    expect(outcomes[1]).toEqual({ site: "beta", status: "failed", carsFound: 0, unreadable: 0, missingData: 0, reason: ADAPTER_REASON });
   });
 
   it("reports in the site status how many listings could not be read", async () => {
@@ -274,7 +284,7 @@ describe("searchSites", () => {
       return original(urls);
     };
     const outcomes = await searchSites(filters, deps);
-    expect(outcomes[1]).toMatchObject({ site: "beta", status: "failed", reason: "browser crashed" });
+    expect(outcomes[1]).toMatchObject({ site: "beta", status: "failed", reason: ADAPTER_REASON });
     expect(saved.filter((car) => car.site === "alpha")).toHaveLength(2);
   });
 

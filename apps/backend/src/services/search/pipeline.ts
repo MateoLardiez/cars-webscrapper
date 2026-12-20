@@ -3,6 +3,7 @@ import type { CreateCarInput } from "../../repositories/carRepository.js";
 import { canonicalColor } from "./colors.js";
 import type { ToUsd, UsdRate } from "./currency.js";
 import type { DetailsResult, Extractor, ListingDetails, SiteFilters } from "./extractorClient.js";
+import { adapterReason, failureReason } from "./failureReason.js";
 import { canonicalTransmission, isCandidate, matchesFilters, onlyLacksData, type SearchFilters } from "./filters.js";
 
 // Pages read per site. A broad search (see `isBroadSearch`) may be cut; any other
@@ -132,10 +133,6 @@ function inBatches(links: string[], size: number): string[][] {
   return Array.from({ length: Math.ceil(links.length / size) }, (_, i) => links.slice(i * size, (i + 1) * size));
 }
 
-function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : "Error desconocido";
-}
-
 function counted(count: number, singular: string, plural: string): string {
   return `${count} ${count === 1 ? singular : plural}`;
 }
@@ -188,7 +185,8 @@ export async function runPipeline(
         if (result.gone) unreadable.delete(result.url);
         else {
           unreadable.add(result.url);
-          deps.emit({ type: "detail", text: `No se pudo leer ${result.url}: ${result.error}` });
+          const reason = adapterReason(result.error, `Could not read ${result.url}`);
+          deps.emit({ type: "detail", text: `No se pudo leer ${result.url}: ${reason}` });
         }
         continue;
       }
@@ -214,11 +212,14 @@ export async function runPipeline(
       try {
         details = await requestDetails(batch);
       } catch (err) {
-        deps.emit({ type: "detail", text: `Falló el reintento: ${errorMessage(err)}` });
+        deps.emit({ type: "detail", text: `Falló el reintento: ${failureReason(err, "Retry failed")}` });
         continue;
       }
       if ("results" in details) await saveResults(details.results);
-      else deps.emit({ type: "detail", text: `Falló el reintento: ${details.error}` });
+      else {
+        const reason = adapterReason(details.error, "Retry failed");
+        deps.emit({ type: "detail", text: `Falló el reintento: ${reason}` });
+      }
     }
   };
 
@@ -245,7 +246,7 @@ export async function runPipeline(
       deps.emit({ type: "request", text: `Leyendo la página ${pageUrl}` });
       const list = await deps.extractor.list(pageUrl, siteFilters);
       if (!list.supported) return { kind: "unsupported" };
-      if ("error" in list) return failed(list.error);
+      if ("error" in list) return failed(adapterReason(list.error, `Could not list ${pageUrl}`));
 
       const candidates: string[] = [];
       for (const card of list.listings) {
@@ -263,7 +264,7 @@ export async function runPipeline(
         if (deps.signal?.aborted) return cancelled();
         const details = await requestDetails(batch);
         if (!details.supported) return { kind: "unsupported" };
-        if ("error" in details) return failed(details.error);
+        if ("error" in details) return failed(adapterReason(details.error, "Could not read the details"));
         await saveResults(details.results);
       }
       await retry(candidates.filter((link) => unreadable.has(link)));
@@ -272,7 +273,7 @@ export async function runPipeline(
   } catch (err) {
     // The abort kills the request in progress, which then throws
     if (deps.signal?.aborted) return cancelled();
-    return failed(errorMessage(err));
+    return failed(failureReason(err, `Search of ${url} failed`));
   }
   // An abort during the last batch or retry of the last page has no later check to stop it
   if (deps.signal?.aborted) return cancelled();

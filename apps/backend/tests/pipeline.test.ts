@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CANCELLED_REASON, type SseEvent } from "@cars-webscrapper/shared";
+import { ADAPTER_REASON, SafeError, UNKNOWN_REASON } from "../src/services/search/failureReason.js";
 import type {
   DetailsResult,
   Extractor,
@@ -467,11 +468,54 @@ describe("runPipeline", () => {
 
     expect(await runPipeline("start", filters, deps)).toEqual({
       kind: "failed",
-      reason: "database is locked",
+      reason: UNKNOWN_REASON,
       saved: 0,
       unreadable: 0,
       missingData: 0,
     });
+  });
+
+  it("does not show a local path from a database error, and logs the original", async () => {
+    const { deps } = setup({ pages: { start: page([card(1)]) }, listings: { [`${BASE}/1`]: listing(1) } });
+    const original = new Error("Invalid `prisma.car.create()` invocation in /home/user/app/carRepository.ts:12");
+    deps.saveCar = async () => {
+      throw original;
+    };
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    const result = await runPipeline("start", filters, deps);
+
+    expect(result).toMatchObject({ kind: "failed", reason: UNKNOWN_REASON });
+    expect(log).toHaveBeenCalledWith(expect.any(String), original);
+    log.mockRestore();
+  });
+
+  it("does not show the exception name or message of an adapter error", async () => {
+    const { deps } = setup({ pages: { start: page([card(1)]) }, listings: { [`${BASE}/1`]: listing(1) } });
+    deps.extractor.list = async () => ({ supported: true, error: "ValueError: /srv/scrapling/kavak.py line 9" });
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    const result = await runPipeline("start", filters, deps);
+
+    expect(result).toMatchObject({ kind: "failed", reason: ADAPTER_REASON });
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("ValueError: /srv/scrapling/kavak.py line 9"));
+    log.mockRestore();
+  });
+
+  it("does not show the adapter error of a listing in the activity feed", async () => {
+    const { deps, events } = setup({
+      pages: { start: page([card(1)]) },
+      listings: { [`${BASE}/1`]: listing(1) },
+    });
+    flaky(deps, { [`${BASE}/1`]: 5 });
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    await runPipeline("start", filters, deps);
+
+    const texts = events.map((event) => ("text" in event ? event.text : ""));
+    expect(texts).toContain(`No se pudo leer ${BASE}/1: ${ADAPTER_REASON}`);
+    expect(texts.some((text) => text.includes("RuntimeError"))).toBe(false);
+    log.mockRestore();
   });
 
   it("reports the unread listings when the site fails before they are retried", async () => {
@@ -480,7 +524,7 @@ describe("runPipeline", () => {
 
     expect(await runPipeline("start", filters, deps)).toEqual({
       kind: "failed",
-      reason: "no page broken",
+      reason: ADAPTER_REASON,
       saved: 0,
       unreadable: 1,
       missingData: 0,
@@ -491,7 +535,7 @@ describe("runPipeline", () => {
     const { deps } = setup({ pages: { p1: page([card(1)], "broken") }, listings: { [`${BASE}/1`]: listing(1) } });
     expect(await runPipeline("p1", filters, deps)).toEqual({
       kind: "failed",
-      reason: "no page broken",
+      reason: ADAPTER_REASON,
       saved: 1,
       unreadable: 0,
       missingData: 0,
@@ -505,10 +549,21 @@ describe("runPipeline", () => {
     };
     expect(await runPipeline("start", filters, deps)).toEqual({
       kind: "failed",
-      reason: "Exchange rate request failed: HTTP 500",
+      reason: UNKNOWN_REASON,
       saved: 0,
       unreadable: 0,
       missingData: 0,
+    });
+  });
+
+  it("keeps the reason of an error that is already fit for the UI", async () => {
+    const { deps } = setup({ pages: { start: page([card(1)]) }, listings: {} });
+    deps.toUsd = async () => {
+      throw new SafeError("El sitio tardó demasiado en responder");
+    };
+    expect(await runPipeline("start", filters, deps)).toMatchObject({
+      kind: "failed",
+      reason: "El sitio tardó demasiado en responder",
     });
   });
 });

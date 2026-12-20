@@ -43,9 +43,21 @@ describe("createUsdConverter", () => {
   it("does not cache a failed request", async () => {
     const { fn, urls } = fakeFetch([new Response("", { status: 500 }), rates(0.001)]);
     const { toUsd } = converter(fn);
-    await expect(toUsd(1000, "ARS")).rejects.toThrow("No se pudo obtener la cotización de ARS: HTTP 500");
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(toUsd(1000, "ARS")).rejects.toThrow(new Error("No se pudo obtener la cotización de ARS"));
+    expect(log).toHaveBeenCalledWith(expect.any(String), new Error("HTTP 500"));
+    log.mockRestore();
     expect(await toUsd(1000, "ARS")).toBe(1);
     expect(urls).toHaveLength(2);
+  });
+
+  it("does not show the raw error of a body that is not a rate table", async () => {
+    const { fn } = fakeFetch([new Response("<html>not json</html>", { status: 200 })]);
+    const { toUsd } = converter(fn);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(toUsd(1000, "ARS")).rejects.toThrow(new Error("No se pudo obtener la cotización de ARS"));
+    expect(log).toHaveBeenCalled();
+    log.mockRestore();
   });
 
   it("exposes the raw rate", async () => {

@@ -2,6 +2,7 @@ import { EventEmitter } from "node:events";
 import type { Response } from "express";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { CANCELLED_REASON, type SearchFilters, type SseEvent } from "@cars-webscrapper/shared";
+import { UNKNOWN_REASON } from "../src/services/search/failureReason.js";
 import type { Extractor } from "../src/services/search/extractorClient.js";
 import { runSearch } from "../src/services/searchService.js";
 
@@ -127,13 +128,15 @@ describe("runSearch", () => {
     mocks.extractor.list = async () => {
       throw new Error("boom");
     };
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
 
     await run(new FakeResponse());
 
     expect(mocks.searches.markFailed).toHaveBeenCalledTimes(1);
     expect(mocks.searches.saveSiteResults).toHaveBeenCalledWith(7, [
-      expect.objectContaining({ site: "alpha", status: "failed", reason: expect.stringContaining("boom") }),
+      expect.objectContaining({ site: "alpha", status: "failed", reason: UNKNOWN_REASON }),
     ]);
+    log.mockRestore();
   });
 
   it("keeps the outcome of the search when the site results cannot be saved", async () => {
@@ -226,7 +229,7 @@ describe("runSearch", () => {
 
       await run(res);
 
-      expect(sentEvents(write).at(-1)).toEqual({ type: "extraction_failed", reason: "boom" });
+      expect(sentEvents(write).at(-1)).toEqual({ type: "extraction_failed", reason: UNKNOWN_REASON });
       expect(res.writableEnded).toBe(true);
       expect(console.error).toHaveBeenCalledWith(expect.any(String), locked);
     });
@@ -241,7 +244,7 @@ describe("runSearch", () => {
 
       await run(res);
 
-      expect(sentEvents(write).at(-1)).toEqual({ type: "extraction_failed", reason: expect.stringContaining("boom") });
+      expect(sentEvents(write).at(-1)).toEqual({ type: "extraction_failed", reason: expect.stringContaining(UNKNOWN_REASON) });
       expect(mocks.searches.markFailed).toHaveBeenCalledTimes(1);
     });
 
@@ -266,8 +269,9 @@ describe("runSearch", () => {
 
       await run(res);
 
-      expect(sentEvents(write).at(-1)).toEqual({ type: "extraction_failed", reason: locked.message });
+      expect(sentEvents(write).at(-1)).toEqual({ type: "extraction_failed", reason: UNKNOWN_REASON });
       expect(res.writableEnded).toBe(true);
+      expect(console.error).toHaveBeenCalledWith(expect.any(String), locked);
     });
 
     it("ends the response when a cancelled search cannot be stored", async () => {
