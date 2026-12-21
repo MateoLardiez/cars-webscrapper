@@ -1,0 +1,50 @@
+# Manual production deploy: gh workflow run deploy.yml
+# It never runs on its own, so PRs merged to main do not reach the server until
+# someone with write access starts it. The server pulls main and rebuilds.
+name: Deploy
+
+on:
+  workflow_dispatch:
+
+# The job does not read the repo: the server does its own git pull
+permissions: {}
+
+# Two deploys at the same time would fight over the same docker compose project
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to Lightsail
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The secrets live in this environment, only this job can read them
+    environment: production
+    steps:
+      - name: Set up SSH
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Update and restart the app
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            ubuntu@"$DEPLOY_HOST" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          cd ~/cars-webscrapper
+          # Fails instead of overwriting if the server copy has local changes
+          git pull --ff-only origin main
+          # --wait fails the deploy if the backend does not become healthy
+          docker compose up -d --build --wait
+          docker compose ps
+          # Old layers pile up on a 60 GB disk
+          docker image prune -f
+          REMOTE
