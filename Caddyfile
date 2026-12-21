@@ -1,0 +1,5 @@
+# HTTPS entry point in production. Caddy gets and renews the certificate on its
+# own; nginx (frontend) still asks for the password
+{$DOMAIN} {
+	reverse_proxy frontend:80
+}
