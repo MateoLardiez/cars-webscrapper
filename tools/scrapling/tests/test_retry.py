@@ -111,7 +111,8 @@ def browser(monkeypatch):
     """The URLs opened in the stealth browser."""
     opened: list[str] = []
 
-    def open_page(url, **_options):
+    def open_page(url, **options):
+        assert (options["timeout"], options["retries"]) == (20_000, 1)
         opened.append(url)
         return page(200, "from the browser")
 

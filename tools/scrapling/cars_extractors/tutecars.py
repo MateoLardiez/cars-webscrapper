@@ -23,6 +23,7 @@ from scrapling.fetchers import StealthyFetcher
 
 from .catalog import canonical_brand, canonical_model, normalize
 from .errors import ListingGone
+from .http import BROWSER_LIMITS
 from .http import fetch as http_fetch
 from .http import read_body
 
@@ -104,6 +105,7 @@ def _load(url: str, browse: Callable[..., Any]) -> str | None:
         google_search=False,
         page_setup=lambda page: page.route(lambda to: urlparse(to).path == PATH_PREFIX, keep_cars),
         page_action=wait_for_cars,
+        **BROWSER_LIMITS,
     )
     # Scrapling only logs an error of `page_action`, so the result is checked here
     return found[0] if found else None

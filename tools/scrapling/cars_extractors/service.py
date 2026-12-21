@@ -13,12 +13,16 @@ from urllib.parse import urlparse
 from scrapling.fetchers import StealthyFetcher
 
 from .errors import ListingGone
+from .http import BROWSER_LIMITS
 from .http import fetch as http_fetch
 from .http import send_with_retry
 from .pacing import request_turn
 from .registry import get_adapter, get_link_adapter, list_sites as registered_sites
 
 MAX_BATCH = 10
+# No link of a batch is started after this. The backend kills the process at 180 s
+# and the whole batch is lost: this leaves room for the links already in progress
+BATCH_SECONDS = 75
 UNSUPPORTED = {"supported": False, "error": "No adapter for this site."}
 _GONE_STATUSES = ("HTTP 404", "HTTP 410")
 
@@ -41,10 +45,9 @@ def _fetch_html(url: str, sleep: Callable[[float], None] = time.sleep) -> str:
         return page.html_content
     if status not in (403, 429) and status < 500:
         raise RuntimeError(f"HTTP {status}")  # 404 and similar: a browser will not help
-    # The browser retries on its own after a second or so, which would skip the delay
-    options: dict[str, Any] = {"retries": 1} if delay else {}
+    # One attempt: a retry of the browser's own would also skip the delay
     with turn():
-        page = StealthyFetcher.fetch(url, headless=True, network_idle=True, **options)
+        page = StealthyFetcher.fetch(url, headless=True, network_idle=True, **BROWSER_LIMITS)
     if page.status != 200:
         raise RuntimeError(f"HTTP {page.status}")
     return page.html_content
@@ -129,7 +132,11 @@ def _is_gone(exc: Exception, adapter: Any) -> bool:
     return getattr(adapter, "NOT_FOUND_IS_GONE", True) and str(exc) in _GONE_STATUSES
 
 
-def get_listing_details(urls: list[str], fetch_html: FetchHtml | None = None) -> dict[str, Any]:
+def get_listing_details(
+    urls: list[str],
+    fetch_html: FetchHtml | None = None,
+    clock: Callable[[], float] = time.monotonic,
+) -> dict[str, Any]:
     """Full fields of each listing, read from its own page. One failing URL does
     not fail the batch: it gets an `error` instead of a `listing`, plus
     `gone: true` when the car does not exist any more.
@@ -139,7 +146,11 @@ def get_listing_details(urls: list[str], fetch_html: FetchHtml | None = None) ->
     results keep the order of `urls`.
 
     A batch is of one site, the one of its first valid link. Any other URL gets
-    an `error` without being requested: links come from scraped pages."""
+    an `error` without being requested: links come from scraped pages.
+
+    A link not started `BATCH_SECONDS` after the call gets an `error` too, so
+    the backend gets the links already read."""
+    deadline = clock() + BATCH_SECONDS
     if not urls:
         return {"supported": True, "error": "urls is empty"}
     if len(urls) > MAX_BATCH:
@@ -152,6 +163,8 @@ def get_listing_details(urls: list[str], fetch_html: FetchHtml | None = None) ->
     def one(url: str) -> dict[str, Any]:
         if get_link_adapter(url) is not adapter:
             return {"url": url, "error": f"ValueError: Not a URL of the {adapter.SITE_ID} site"}
+        if clock() >= deadline:
+            return {"url": url, "error": "TimeoutError: Not read, the batch ran out of time"}
         try:
             listing = adapter.parse_listing_details(fetch(url), url)
             # A link outside the site gives way to the requested URL, already checked

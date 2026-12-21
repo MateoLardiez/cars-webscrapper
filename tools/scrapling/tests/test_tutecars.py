@@ -191,12 +191,12 @@ def test_render_opens_the_page_again_when_the_cars_do_not_arrive():
 
 
 def test_render_gives_up_after_two_loads():
-    loads: list[str] = []
+    loads: list[tuple[int, int]] = []
 
     def browse(url, **options):
-        loads.append(url)
+        loads.append((options["timeout"], options["retries"]))
         fake_browser((500, ""))(url, **options)
 
     with pytest.raises(RuntimeError, match="did not load its cars"):
         tutecars._render(tutecars.ALL_CARS_URL, browse=browse)
-    assert len(loads) == 2
+    assert loads == [(20_000, 1)] * 2
