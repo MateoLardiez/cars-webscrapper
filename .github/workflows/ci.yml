@@ -34,13 +34,6 @@ jobs:
         run: npx prisma generate
         working-directory: apps/backend
 
-      - name: Lint
-        run: npm run lint -- --max-warnings=0
-
-      # Also bundles the frontend, so bundling errors show up before the Docker image build.
-      - name: Build
-        run: npm run build
-
       - run: npm test
 
       - name: Typecheck backend
@@ -48,6 +41,14 @@ jobs:
 
       - name: Typecheck factory UI
         run: npx tsc --noEmit -p tools/factory/ui
+
+      # Lint and build go last: a failure here does not skip the tests or typechecks above.
+      - name: Lint
+        run: npm run lint -- --max-warnings=0
+
+      # Also bundles the frontend, so bundling errors show up before the Docker image build.
+      - name: Build
+        run: npm run build
 
   # Separate job so a frontend type error does not hide the other results.
   typecheck-frontend:
