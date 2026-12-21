@@ -29,8 +29,16 @@ services:
       context: .
       dockerfile: apps/frontend/Dockerfile
     ports:
-      # Only this machine: the app has no authentication
+      # Only this machine: Basic Auth over plain HTTP exposes the password
       - "127.0.0.1:8080:80"
+    volumes:
+      # User and password hash, see README. Without the file the container does not start
+      - type: bind
+        source: ./secrets/.htpasswd
+        target: /etc/nginx/secrets/.htpasswd
+        read_only: true
+        bind:
+          create_host_path: false
     depends_on:
       backend:
         condition: service_healthy

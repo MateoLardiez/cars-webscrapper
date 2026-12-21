@@ -5,6 +5,14 @@ Web scrappet for used cars
 
 Requirements: Docker with Compose. From the repo root:
 
+The site asks for a user and password. Create the file once (it is not committed; replace `admin` with your user name):
+
+```bash
+mkdir -p secrets
+printf 'admin:%s\n' "$(openssl passwd -apr1)" > secrets/.htpasswd
+chmod 644 secrets/.htpasswd
+```
+
 ```bash
 docker compose up --build
 ```
