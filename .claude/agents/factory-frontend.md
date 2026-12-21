@@ -16,7 +16,7 @@ Trabajás en `apps/frontend` (React 19, Vite, Tailwind 4, shadcn/ui) y, si hace 
 ## Convenciones
 
 - Componentes de UI: usá los de shadcn en `src/components/ui` antes de escribir uno propio. Si falta
-  uno, agregalo con `npx shadcn@latest add <componente>` desde `apps/frontend`.
+  uno, agregalo con `npx shadcn@4.24.1 add <componente>` desde `apps/frontend`.
 - Tipado estricto, sin `any`. Componentes chicos; la lógica que no es de UI va en `src/lib` con tests.
 - Los tipos compartidos con el backend están en `apps/shared/types.ts`: si los cambiás, revisá el backend.
 
