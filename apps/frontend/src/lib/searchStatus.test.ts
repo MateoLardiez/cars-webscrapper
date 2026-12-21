@@ -4,6 +4,7 @@ import {
   cancelSites,
   describeDoneSite,
   describeFailureDetail,
+  describeHistoryCarCount,
   failUnfinishedSites,
   isCancelledSearch,
   isCancelledSite,
@@ -42,6 +43,18 @@ describe("showsFailureReason", () => {
   it("shows nothing without a reason or for a cancelled search", () => {
     expect(showsFailureReason({ status: "done", failureReason: null, sites: [] })).toBe(false);
     expect(showsFailureReason({ status: "failed", failureReason: CANCELLED_REASON, sites: [] })).toBe(false);
+  });
+});
+
+describe("describeHistoryCarCount", () => {
+  it("hides the count of a search still running", () => {
+    expect(describeHistoryCarCount({ status: "running", carsFound: 0 })).toBe("—");
+  });
+
+  it("shows the count of a closed search, zero included", () => {
+    expect(describeHistoryCarCount({ status: "done", carsFound: 12 })).toBe("12");
+    expect(describeHistoryCarCount({ status: "failed", carsFound: 0 })).toBe("0");
+    expect(describeHistoryCarCount({ status: "timeout", carsFound: 3 })).toBe("3");
   });
 });
 
