@@ -12,6 +12,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { colorText, showsColorColumn } from "@/lib/colorColumn";
 
 type SortKey = "year" | "km" | "priceUsd";
 type SortDir = "asc" | "desc";
@@ -49,14 +50,15 @@ interface Props {
   cars: Car[];
   /** true mientras la búsqueda sigue en curso y todavía no llegó ningún auto */
   loading?: boolean;
+  /** The search filtered by color: cars without one are marked as unverified */
+  colorFiltered: boolean;
 }
 
 // Memoized: most events of a running search do not touch the cars
-export default memo(function ResultsTable({ cars, loading = false }: Props) {
+export default memo(function ResultsTable({ cars, loading = false, colorFiltered }: Props) {
   const [sort, setSort] = useState<Sort | null>(null);
   const rows = useMemo(() => sortCars(cars, sort), [cars, sort]);
-  // Si ningún auto trae color, la columna solo ocuparía espacio con guiones.
-  const showColor = useMemo(() => cars.some((c) => c.color), [cars]);
+  const showColor = useMemo(() => showsColorColumn(cars, colorFiltered), [cars, colorFiltered]);
 
   if (cars.length === 0 && loading) return <ResultsSkeleton />;
 
@@ -99,7 +101,7 @@ export default memo(function ResultsTable({ cars, loading = false }: Props) {
         </TableHeader>
         <TableBody>
           {rows.map((car) => (
-            <CarRow key={car.id} car={car} showColor={showColor} />
+            <CarRow key={car.id} car={car} showColor={showColor} colorFiltered={colorFiltered} />
           ))}
         </TableBody>
       </Table>
@@ -132,7 +134,15 @@ function SortHead({
 }
 
 // Memoized so a new car does not repaint the rows already on screen
-const CarRow = memo(function CarRow({ car, showColor }: { car: Car; showColor: boolean }) {
+const CarRow = memo(function CarRow({
+  car,
+  showColor,
+  colorFiltered,
+}: {
+  car: Car;
+  showColor: boolean;
+  colorFiltered: boolean;
+}) {
   const foreign =
     car.priceOriginal != null && car.currencyOriginal && car.currencyOriginal !== "USD";
 
@@ -167,7 +177,7 @@ const CarRow = memo(function CarRow({ car, showColor }: { car: Car; showColor: b
       <NumCell value={car.km?.toLocaleString("es-AR")} />
       <TableCell className="text-muted-foreground">{transmissionLabel(car.transmission)}</TableCell>
       <TableCell className="text-muted-foreground">{car.site ? siteName(car.site) : "—"}</TableCell>
-      {showColor && <TableCell className="text-muted-foreground">{car.color ?? "—"}</TableCell>}
+      {showColor && <TableCell className="text-muted-foreground">{colorText(car.color, colorFiltered)}</TableCell>}
     </TableRow>
   );
 });

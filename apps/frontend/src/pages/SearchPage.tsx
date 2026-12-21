@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useLocation } from "react-router-dom";
+import { filtersByColor } from "@/lib/colorColumn";
 import { openingForm } from "@/lib/searchForm";
 import { useSearchStreamContext } from "../context/SearchStreamContext.js";
 import { useCatalog } from "../hooks/useCatalog.js";
@@ -56,7 +57,7 @@ export default function SearchPage() {
             <div>
               <h2 className="text-sm font-semibold">Resultados</h2>
               <div className="mt-3">
-                <ResultsTable cars={cars} loading={running} />
+                <ResultsTable cars={cars} loading={running} colorFiltered={filtersByColor(filters)} />
               </div>
             </div>
             <div>
