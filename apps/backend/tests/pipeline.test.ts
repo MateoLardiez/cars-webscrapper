@@ -680,6 +680,65 @@ describe("runPipeline with an abort signal", () => {
   });
 });
 
+describe("runPipeline without an exchange rate", () => {
+  const unavailable = "No se pudo obtener la cotización de ARS";
+  const noPrice: SearchFilters = { ...filters, maxPriceUsd: null };
+
+  // Like the real converter: only dollars convert without the API
+  function setupDown(site: FakeSite) {
+    const context = setup(site);
+    const toUsd = vi.fn(async (amount: number, currency: string) => {
+      if (currency === "USD") return amount;
+      throw new SafeError(unavailable);
+    });
+    const usdRate = vi.fn(async (): Promise<number> => {
+      throw new SafeError(unavailable);
+    });
+    return { ...context, deps: { ...context.deps, toUsd, usdRate } };
+  }
+
+  const threeCars: FakeSite = {
+    pages: { start: page([card(1), card(2)], "p2"), p2: page([card(3, { price: 9000 })]) },
+    listings: {
+      [`${BASE}/1`]: listing(1),
+      [`${BASE}/2`]: listing(2),
+      [`${BASE}/3`]: listing(3, { price_original: 9000 }),
+    },
+  };
+
+  it("saves the cars with their original price when the search has no price filter", async () => {
+    const { deps, saved, events, listCalls } = setupDown(threeCars);
+
+    const result = await runPipeline("start", noPrice, deps);
+
+    expect(result).toEqual({ kind: "done", saved: 3, unreadable: 0, missingData: 0 });
+    expect(listCalls[0]?.filters).toMatchObject({ min_price: null, max_price: null });
+    expect(saved.map(({ priceOriginal, currencyOriginal, priceUsd }) => [priceOriginal, currencyOriginal, priceUsd]))
+      .toEqual([
+        [9_000_000, "ARS", null],
+        [9_000_000, "ARS", null],
+        [9000, "USD", 9000],
+      ]);
+    expect(deps.usdRate).not.toHaveBeenCalled();
+    // One failed request and one warning, however many cars are in pesos
+    expect(deps.toUsd.mock.calls.filter(([, currency]) => currency === "ARS")).toHaveLength(1);
+    expect(events.filter((event) => event.type === "detail" && event.text.startsWith(unavailable))).toHaveLength(1);
+  });
+
+  it.each([
+    ["maximum", { maxPriceUsd: 10000 }],
+    ["minimum", { minPriceUsd: 5000 }],
+  ])("fails the site when the search has a %s price", async (_name, range) => {
+    const { deps, saved, listCalls } = setupDown(threeCars);
+
+    const result = await runPipeline("start", { ...noPrice, ...range }, deps);
+
+    expect(result).toEqual({ kind: "failed", reason: unavailable, saved: 0, unreadable: 0, missingData: 0 });
+    expect(listCalls).toEqual([]);
+    expect(saved).toEqual([]);
+  });
+});
+
 describe("toSiteFilters", () => {
   const usdRate = async () => 0.000646; // 1 ARS in USD
 
