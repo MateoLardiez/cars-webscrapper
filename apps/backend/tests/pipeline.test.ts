@@ -185,6 +185,52 @@ describe("runPipeline", () => {
     expect(saved[0]).toMatchObject({ priceOriginal: 9_000_000, currencyOriginal: "ARS", priceUsd: 9000 });
   });
 
+  it("reads a small amount shown in pesos as dollars, on the card and in the details", async () => {
+    const { deps, detailCalls, saved } = setup({
+      pages: {
+        start: page([
+          card(1, { price: 11_000 }), // USD 11.000, over the maximum: never opened
+          card(2), // the details show USD 11.000
+          card(3, { price: 9000 }),
+        ]),
+      },
+      listings: {
+        [`${BASE}/2`]: listing(2, { price_original: 11_000 }),
+        [`${BASE}/3`]: listing(3, { price_original: 9000 }),
+      },
+    });
+
+    await runPipeline("start", filters, deps); // up to USD 10.000
+
+    expect(detailCalls).toEqual([[`${BASE}/2`, `${BASE}/3`]]);
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({ priceOriginal: 9000, currencyOriginal: "USD", priceUsd: 9000 });
+  });
+
+  it("reads an amount of a million or more shown in dollars as pesos", async () => {
+    const shown = { price_original: 9_000_000, currency_original: "USD" };
+    const { deps, detailCalls, saved } = setup({
+      pages: { start: page([card(1, { currency: "USD" })]) },
+      listings: { [`${BASE}/1`]: listing(1, shown) },
+    });
+
+    await runPipeline("start", filters, deps);
+
+    expect(detailCalls).toHaveLength(1);
+    expect(saved[0]).toMatchObject({ priceOriginal: 9_000_000, currencyOriginal: "ARS", priceUsd: 9000 });
+  });
+
+  it("leaves a listing without price as it came", async () => {
+    const { deps, saved } = setup({
+      pages: { start: page([card(1, { price: null })]) },
+      listings: { [`${BASE}/1`]: listing(1, { price_original: null }) },
+    });
+
+    await runPipeline("start", { ...filters, maxPriceUsd: null }, deps);
+
+    expect(saved[0]).toMatchObject({ priceOriginal: null, currencyOriginal: "ARS", priceUsd: null });
+  });
+
   it("counts once a listing skipped only for a missing field", async () => {
     const unknown = listing(1, { transmission: null });
     const { deps, saved } = setup({

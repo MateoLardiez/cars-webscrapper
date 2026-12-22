@@ -1,7 +1,7 @@
 import { CANCELLED_REASON, type SseEvent } from "@cars-webscrapper/shared";
 import type { CreateCarInput } from "../../repositories/carRepository.js";
 import { canonicalColor } from "./colors.js";
-import type { ToUsd, UsdRate } from "./currency.js";
+import { currencyByAmount, type ToUsd, type UsdRate } from "./currency.js";
 import type { DetailsResult, Extractor, ListingDetails, SiteFilters } from "./extractorClient.js";
 import { adapterReason, failureReason } from "./failureReason.js";
 import { canonicalTransmission, isCandidate, matchesFilters, onlyLacksData, type SearchFilters } from "./filters.js";
@@ -44,13 +44,9 @@ function isBroadSearch(filters: SearchFilters): boolean {
   return [brand, minPriceUsd, maxPriceUsd, minKm, maxKm, minYear, maxYear].every((value) => value === null);
 }
 
-async function priceInUsd(
-  amount: number | null,
-  currency: string | null,
-  toUsd: ToUsd
-): Promise<number | null> {
-  if (amount === null || currency === null) return null;
-  return toUsd(amount, currency);
+async function priceInUsd(amount: number | null, toUsd: ToUsd): Promise<number | null> {
+  if (amount === null) return null;
+  return toUsd(amount, currencyByAmount(amount));
 }
 
 async function saveIfMatches(
@@ -58,7 +54,7 @@ async function saveIfMatches(
   filters: SearchFilters,
   deps: PipelineDeps
 ): Promise<"saved" | "skipped" | "missing-data"> {
-  const priceUsd = await priceInUsd(listing.price_original, listing.currency_original, deps.toUsd);
+  const priceUsd = await priceInUsd(listing.price_original, deps.toUsd);
   const facts = { ...listing, priceUsd };
   if (!matchesFilters(facts, filters)) return onlyLacksData(facts, filters) ? "missing-data" : "skipped";
 
@@ -98,7 +94,8 @@ function toNewCar(listing: ListingDetails, priceUsd: number | null): NewCar {
     year: listing.year,
     km: listing.km,
     priceOriginal: listing.price_original,
-    currencyOriginal: listing.currency_original,
+    currencyOriginal:
+      listing.price_original === null ? listing.currency_original : currencyByAmount(listing.price_original),
     priceUsd,
     transmission: canonicalTransmission(listing.transmission),
     // The saved car only holds a palette color: the main one
@@ -252,7 +249,7 @@ export async function runPipeline(
       for (const card of list.listings) {
         if (seen.has(card.link)) continue;
         seen.add(card.link);
-        const priceUsd = await priceInUsd(card.price, card.currency, deps.toUsd);
+        const priceUsd = await priceInUsd(card.price, deps.toUsd);
         if (isCandidate({ ...card, priceUsd, color: null }, filters)) candidates.push(card.link);
       }
       deps.emit({
