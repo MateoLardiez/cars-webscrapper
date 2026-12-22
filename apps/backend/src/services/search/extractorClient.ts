@@ -32,6 +32,8 @@ const CardSchema = z.object({
   transmission: z.string().nullable(),
   price: z.number().nullable(),
   currency: z.string().nullable(),
+  // Same value as the car's `dedupe_key` in its details. Sites without one leave it out
+  dedupe_key: z.string().optional(),
   // The whole car, on sites whose results already give every field of the car page
   listing: ListingSchema.optional(),
 });

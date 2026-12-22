@@ -45,6 +45,7 @@ def test_cards_come_from_the_api_answer():
         "km": 30997,
         "transmission": "Automatico",
         "price": 31500000,
+        "dedupe_key": f"asofix:{CAR_ID}",
     }
     assert cards[1]["brand"] == "Volkswagen"
     assert cards[1]["transmission"] == "Manual"
