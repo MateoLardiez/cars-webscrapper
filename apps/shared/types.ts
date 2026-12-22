@@ -133,6 +133,10 @@ export function siteName(id: string): string {
   return SITE_NAMES.get(id) ?? id;
 }
 
+/** Largest price (USD) and km a search accepts. Above them a number is a typo, not a search. */
+export const MAX_PRICE_USD = 100_000_000;
+export const MAX_KM = 10_000_000;
+
 /** The colors the search form offers and the API accepts, in the order the form shows them. */
 export const PALETTE_COLORS = [
   "blanco",

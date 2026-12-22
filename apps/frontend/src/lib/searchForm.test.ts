@@ -170,6 +170,10 @@ describe("formErrors", () => {
 
   it("rejects a negative number", () => {
     expect(formErrors({ ...EMPTY_FORM, maxKm: "-5" }).km).toContain("no puede ser negativo");
+    expect(formErrors({ ...EMPTY_FORM, maxPrice: "150.000.000" }).price).toBe(
+      "Precio: no puede ser mayor que 100.000.000"
+    );
+    expect(formErrors({ ...EMPTY_FORM, maxKm: "10.000.000" }).km).toBeNull();
   });
 
   it("reports every invalid group at the same time", () => {

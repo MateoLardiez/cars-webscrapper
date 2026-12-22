@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { SearchFilters } from "@cars-webscrapper/shared";
+import { MAX_KM, MAX_PRICE_USD, type SearchFilters } from "@cars-webscrapper/shared";
 import { canonicalBrand, canonicalModel } from "./catalog.js";
 import { canonicalColor } from "./colors.js";
 
@@ -24,6 +24,18 @@ const RequestSchema = z.strictObject({
 
 export type SearchRequestResult = { ok: true; filters: SearchFilters } | { ok: false; error: string };
 
+// Kilometers and years are whole numbers. Checked here, not in the schema, so the message names the field.
+function notWholeError(label: string, values: Array<number | null>): string | null {
+  return values.some((value) => value !== null && !Number.isInteger(value)) ? `${label}: debe ser un número entero` : null;
+}
+
+// Caps are checked here too, so the message names the field instead of the internal key
+function capError(label: string, values: Array<number | null>, max: number): string | null {
+  return values.some((value) => value !== null && value > max)
+    ? `${label}: no puede ser mayor que ${max.toLocaleString("es-AR")}`
+    : null;
+}
+
 function rangeError(label: string, min: number | null, max: number | null): string | null {
   return min !== null && max !== null && min > max ? `${label}: el mínimo es mayor que el máximo` : null;
 }
@@ -39,14 +51,15 @@ function yearRangeError(min: number | null, max: number | null): string | null {
 
 // Maps each color to its palette name ("plateado" becomes "plata"). A color outside the palette
 // would match no listing, so it is an error instead of a filter that silently does nothing.
+// A Set drops repeats, so "rojo" and "roja" are stored once.
 function paletteColors(names: string[]): { ok: true; colors: string[] } | { ok: false; error: string } {
-  const colors: string[] = [];
+  const colors = new Set<string>();
   for (const name of names) {
     const color = canonicalColor(name);
     if (color === null) return { ok: false, error: `Color desconocido: ${name}` };
-    colors.push(color);
+    colors.add(color);
   }
-  return { ok: true, colors };
+  return { ok: true, colors: [...colors] };
 }
 
 // Validates the body of POST /searches and turns brand, model and colors into catalog names
@@ -63,6 +76,10 @@ export function parseSearchRequest(body: unknown): SearchRequestResult {
   const filters: SearchFilters = parsed.data;
 
   const error =
+    notWholeError("Kilometraje", [filters.minKm, filters.maxKm]) ??
+    notWholeError("Año", [filters.minYear, filters.maxYear]) ??
+    capError("Precio", [filters.minPriceUsd, filters.maxPriceUsd], MAX_PRICE_USD) ??
+    capError("Kilometraje", [filters.minKm, filters.maxKm], MAX_KM) ??
     rangeError("Precio", filters.minPriceUsd, filters.maxPriceUsd) ??
     rangeError("Kilometraje", filters.minKm, filters.maxKm) ??
     yearRangeError(filters.minYear, filters.maxYear) ??
@@ -73,6 +90,12 @@ export function parseSearchRequest(body: unknown): SearchRequestResult {
   if (!include.ok) return include;
   const exclude = paletteColors(filters.excludeColors);
   if (!exclude.ok) return exclude;
+  // The request asks for and against the same color, so it cannot mean what the user wants: reject it
+  // rather than guess which side wins
+  const contradictory = include.colors.filter((color) => exclude.colors.includes(color));
+  if (contradictory.length > 0) {
+    return { ok: false, error: `Colores incluidos y excluidos a la vez: ${contradictory.join(", ")}` };
+  }
   filters.includeColors = include.colors;
   filters.excludeColors = exclude.colors;
 
