@@ -202,8 +202,8 @@ def _is_catalog_link(link: str) -> bool:
 
 
 def parse_listing_cards(html: str, base_url: str) -> list[dict[str, Any]]:
-    """One card per car in a results page. A price in another currency than
-    CARD_CURRENCY is left out: the car page gives it with its currency."""
+    """One card per car in a results page. The price is in pesos or dollars:
+    the caller tells them apart by the amount."""
     cards: list[dict[str, Any]] = []
     seen: set[str] = set()
     for anchor in Selector(html).css("a[data-id]"):
@@ -219,7 +219,7 @@ def parse_listing_cards(html: str, base_url: str) -> list[dict[str, Any]]:
         # "2013 | 140.500 km"
         year, _, km = next((i for i in items if "|" in i), "").partition("|")
         transmission = next((i.partition(" ")[2] for i in items if i.startswith("Transmisión")), None)
-        price, currency = _price(_text(anchor.css("h2")))
+        price, _currency = _price(_text(anchor.css("h2")))
         brand, model = split_brand_model(title)
         cards.append(
             {
@@ -230,7 +230,7 @@ def parse_listing_cards(html: str, base_url: str) -> list[dict[str, Any]]:
                 "year": _to_int(year),
                 "km": parse_es_ar_number(km),
                 "transmission": transmission or None,
-                "price": price if currency == CARD_CURRENCY else None,
+                "price": price,
             }
         )
     return cards

@@ -138,7 +138,7 @@ def parse_listing_cards(html: str, base_url: str) -> list[dict[str, Any]]:
         rows = [" ".join(str(p.get_all_text()).split()) for p in article.css(".card-body > p")]
         year, _, km = next((row for row in rows if "|" in row), "").partition("|")
         brand, model = split_brand_model(name)
-        price, currency = _price(_text(article.css(".precio_vehiculo")))
+        price, _currency = _price(_text(article.css(".precio_vehiculo")))
         cards.append({
             "name": name or None,
             "brand": brand,
@@ -147,7 +147,7 @@ def parse_listing_cards(html: str, base_url: str) -> list[dict[str, Any]]:
             "year": _to_int(year),
             "km": parse_es_ar_number(km),
             "transmission": None,
-            "price": price if currency == CARD_CURRENCY else None,
+            "price": price,
         })
     return cards
 

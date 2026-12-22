@@ -49,8 +49,8 @@ def test_card_fields():
     }
 
 
-def test_card_price_in_dollars_is_left_out():
-    assert cards_by_slug()["hyundai-tucson-2018-eab3f548"]["price"] is None
+def test_card_price_in_dollars_is_kept():
+    assert cards_by_slug()["hyundai-tucson-2018-eab3f548"]["price"] == 18000
 
 
 def test_brand_and_model_are_canonical():

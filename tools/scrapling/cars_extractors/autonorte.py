@@ -177,19 +177,19 @@ def _common_fields(car: dict[str, Any]) -> dict[str, Any]:
 
 
 def parse_listing_cards(html: str, base_url: str) -> list[dict[str, Any]]:
-    """One card per car in the results page. A price in another currency than
-    CARD_CURRENCY is left out: the car page gives it with its currency."""
+    """One card per car in the results page. The price is in pesos or dollars:
+    the caller tells them apart by the amount."""
     _found, cars = _embedded(html, _RESULTS_DATA)
     cards = []
     for car in cars or []:
         link = _link(car)
         if link is None or not _is_offered(car):
             continue
-        price, currency = _price(car)
+        price, _currency = _price(car)
         cards.append({
             **_common_fields(car),
             "link": link,
-            "price": price if currency == CARD_CURRENCY else None,
+            "price": price,
         })
     return cards
 

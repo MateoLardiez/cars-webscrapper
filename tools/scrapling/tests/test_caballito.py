@@ -104,10 +104,10 @@ def test_a_car_without_year_keeps_the_rest():
     assert hr_v["price"] == 23900000
 
 
-def test_a_card_in_dollars_has_no_price():
+def test_a_card_in_dollars_keeps_its_price():
     crv = caballito.parse_listing_cards(LIST_TEXT, caballito.START_URL)[3]
 
-    assert crv["price"] is None
+    assert crv["price"] == 36500
     assert (crv["listing"]["price_original"], crv["listing"]["currency_original"]) == (36500, "USD")
 
 

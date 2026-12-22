@@ -158,9 +158,9 @@ def is_results_page(text: str) -> bool:
 
 
 def parse_listing_cards(text: str, base_url: str) -> list[dict[str, Any]]:
-    """One card per car. Its price is left out when it is in another currency than
-    CARD_CURRENCY: `listing`, the whole car (the stock asks the same fields as a
-    product page), gives it with its currency. Motorcycles are not cars."""
+    """One card per car. The price is in pesos or dollars: the caller tells them
+    apart by the amount. `listing` is the whole car (the stock asks the same
+    fields as a product page). Motorcycles are not cars."""
     cards = []
     for product in _products(text):
         if MOTORCYCLE_ATTRIBUTE in _attributes(product):
@@ -174,7 +174,7 @@ def parse_listing_cards(text: str, base_url: str) -> list[dict[str, Any]]:
             "year": car["year"],
             "km": car["km"],
             "transmission": car["transmission"],
-            "price": car["price_original"] if car["currency_original"] == CARD_CURRENCY else None,
+            "price": car["price_original"],
             "listing": car,
         })
     return cards

@@ -43,9 +43,9 @@ def test_cards_come_from_the_api_answer():
     }
 
 
-def test_a_price_in_dollars_is_left_out_of_the_card():
+def test_a_price_in_dollars_is_kept_on_the_card():
     cards = parse_listing_cards(fixture("kansai_list.json"), START)
-    assert [c["price"] for c in cards] == [None, None, 20000000, 37000000, 29000000]
+    assert [c["price"] for c in cards] == [63000, 92000, 20000000, 37000000, 29000000]
 
 
 def test_transmission_is_read_only_when_the_version_names_it():
