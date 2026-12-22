@@ -66,6 +66,7 @@ def fetch(url: str, send: Send = _send, sleep: Callable[[float], None] = time.sl
 
 
 def _integer(value: Any) -> int | None:
+    """Unlike numbers.whole_number, this reads es-AR text ("146.000 km"), so it stays here."""
     if isinstance(value, str):
         value = parse_es_ar_number(value)
     return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None

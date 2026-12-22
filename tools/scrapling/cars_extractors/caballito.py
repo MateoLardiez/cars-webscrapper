@@ -92,7 +92,8 @@ def _products(text: str) -> list[dict[str, Any]]:
 
 
 def _number(value: str | None) -> int | None:
-    """The digits of a text, as a number: "118.427 km" gives 118427."""
+    """The digits of a text, as a number: "118.427 km" gives 118427.
+    It keeps no decimal part, unlike numbers.parse_es_ar_number: "1,5" gives 15."""
     digits = re.sub(r"\D", "", value or "")
     return int(digits) if digits else None
 
