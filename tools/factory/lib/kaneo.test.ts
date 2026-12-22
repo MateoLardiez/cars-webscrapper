@@ -20,4 +20,22 @@ describe("Kaneo calls", () => {
 
     await expect(fetchTaskStatus("api-key", "task-1")).rejects.toThrow(/no respondió en 0.05 s/);
   });
+
+  it("keeps the same limit while the body is read, not only until the headers arrive", async () => {
+    process.env.FACTORY_KANEO_TIMEOUT_MS = "50";
+    // The headers arrive at once, then the body never does.
+    vi.stubGlobal(
+      "fetch",
+      (_url: string, init?: RequestInit) =>
+        Promise.resolve({
+          ok: true,
+          json: () =>
+            new Promise((_resolve, reject) => {
+              init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+            }),
+        }),
+    );
+
+    await expect(fetchTaskStatus("api-key", "task-1")).rejects.toThrow(/no respondió en 0.05 s/);
+  });
 });

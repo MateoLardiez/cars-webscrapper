@@ -98,14 +98,15 @@ function timeoutMs(): number {
 }
 
 /**
- * `fetch` with a limit: a Kaneo that does not answer must not block the poll. The error names the
- * request, so the log says what did not answer.
+ * One request to Kaneo, with a limit that covers the whole exchange: the headers and the body that
+ * `read` takes from the response. A Kaneo that does not answer must not block the poll, and the error
+ * names the request, so the log says what did not answer.
  */
-async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+async function requestWithTimeout<T>(url: string, init: RequestInit, read: (response: Response) => Promise<T>): Promise<T> {
   const limit = timeoutMs();
   const signal = AbortSignal.timeout(limit);
   try {
-    return await fetch(url, { ...init, signal });
+    return await read(await fetch(url, { ...init, signal }));
   } catch (error) {
     if (signal.aborted) {
       throw new Error(`${init.method ?? "GET"} ${url} no respondió en ${limit / 1000} s`, { cause: error });
@@ -116,11 +117,12 @@ async function fetchWithTimeout(url: string, init: RequestInit): Promise<Respons
 
 async function getJson(apiKey: string, path: string): Promise<unknown> {
   const url = `${KANEO_URL}/api${path}`;
-  const response = await fetchWithTimeout(url, { headers: { Authorization: `Bearer ${apiKey}` } });
-  if (!response.ok) {
-    throw new Error(`GET ${url} failed: HTTP ${response.status}`);
-  }
-  return response.json();
+  return requestWithTimeout(url, { headers: { Authorization: `Bearer ${apiKey}` } }, async (response): Promise<unknown> => {
+    if (!response.ok) {
+      throw new Error(`GET ${url} failed: HTTP ${response.status}`);
+    }
+    return response.json();
+  });
 }
 
 async function send(
@@ -130,17 +132,19 @@ async function send(
   body?: Record<string, string>,
 ): Promise<void> {
   const url = `${KANEO_URL}/api${path}`;
-  const response = await fetchWithTimeout(url, {
+  const init: RequestInit = {
     method,
     headers: {
       Authorization: `Bearer ${apiKey}`,
       ...(body ? { "Content-Type": "application/json" } : {}),
     },
     ...(body ? { body: JSON.stringify(body) } : {}),
+  };
+  await requestWithTimeout(url, init, async (response): Promise<void> => {
+    if (!response.ok) {
+      throw new Error(`${method} ${url} failed: HTTP ${response.status} ${await response.text()}`);
+    }
   });
-  if (!response.ok) {
-    throw new Error(`${method} ${url} failed: HTTP ${response.status} ${await response.text()}`);
-  }
 }
 
 export async function fetchTaskStatus(apiKey: string, taskId: string): Promise<string> {

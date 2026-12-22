@@ -38,8 +38,10 @@ async function escalate(apiKey: string, repoRoot: string, task: Task, pr: number
       `${IN_REVIEW_STATUS} y le sacó \`${AGENT_LABEL}\`. Para que un agente la retome, volvé a ponérselo.`,
   );
   await setStatus(apiKey, task, IN_REVIEW_STATUS);
-  await removeAgentLabel(apiKey, task);
+  // The human label goes first: if a Kaneo timeout cuts in between, the task keeps agent-task and stays
+  // visible in review, instead of ending with no label at all.
   await addHumanLabel(apiKey, task);
+  await removeAgentLabel(apiKey, task);
   log(task, "fail", `necesita revisión humana: ${reason}`);
 
   const notify = await run("notify-send", ["--urgency=critical", `Factory: CW-${task.number} necesita revisión`, reason], repoRoot).catch(
