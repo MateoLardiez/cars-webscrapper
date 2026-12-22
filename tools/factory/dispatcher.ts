@@ -55,7 +55,7 @@ import { afterAgent, applyReviewAction, closeDone, requeueAfterUsageLimit } from
 import { isArea } from "./lib/profiles.ts";
 import { recoverOrphans } from "./lib/recovery.ts";
 import { decideReview, newestPrUrl, prNumberFromUrl, type ReviewAction } from "./lib/review.ts";
-import { recordRunFailure, runFile } from "./lib/runs.ts";
+import { hasPendingFailure, recordRunFailure, runFile } from "./lib/runs.ts";
 import {
   AGENT_LABEL,
   DONE_STATUS,
@@ -229,7 +229,11 @@ async function settleOpenPr(
  */
 async function settleOpenPrs(apiKey: string, repoRoot: string, tasks: Task[], options: Options): Promise<Map<string, OpenPr>> {
   const needsFix = new Map<string, OpenPr>();
-  const inReview = tasks.filter((t) => t.status === IN_REVIEW_STATUS && (isAgentTask(t) || t.humanLabelId !== null));
+  const runsDir = runsDirOf(repoRoot);
+  // A failed run whose recovery did not finish keeps its PR out of the merge until recovery ends it.
+  const inReview = tasks.filter(
+    (t) => t.status === IN_REVIEW_STATUS && (isAgentTask(t) || t.humanLabelId !== null) && !hasPendingFailure(runsDir, t),
+  );
   for (const task of inReview) {
     try {
       const openPr = await settleOpenPr(apiKey, repoRoot, task, options);
@@ -339,7 +343,13 @@ async function runJob(apiKey: string, repoRoot: string, task: Task, agentRun: Ag
     logError(task, failure);
   }
   // Written before anything else can fail: if the run's close is deferred or cut, a later poll must know it failed.
-  if (failure) recordRunFailure(runsDir, task.number, failure);
+  if (failure) {
+    try {
+      recordRunFailure(runsDir, task.number, failure);
+    } catch (error) {
+      logError(task, "no pude guardar el fallo de la corrida", error);
+    }
+  }
   try {
     const outcome = await afterAgent(apiKey, repoRoot, task, agentRun.branch, prUrl, existingPr === null, failure);
     if (outcome === "settled") rmSync(runFile(runsDir, task.number), { force: true });
