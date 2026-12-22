@@ -92,9 +92,31 @@ function parseBlocks(body: unknown): Block[] {
 
 // ---------- Kaneo API ----------
 
+/** The env var exists for the tests, which cannot wait 30 seconds. */
+function timeoutMs(): number {
+  return Number(process.env.FACTORY_KANEO_TIMEOUT_MS) || 30 * 1000;
+}
+
+/**
+ * `fetch` with a limit: a Kaneo that does not answer must not block the poll. The error names the
+ * request, so the log says what did not answer.
+ */
+async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+  const limit = timeoutMs();
+  const signal = AbortSignal.timeout(limit);
+  try {
+    return await fetch(url, { ...init, signal });
+  } catch (error) {
+    if (signal.aborted) {
+      throw new Error(`${init.method ?? "GET"} ${url} no respondió en ${limit / 1000} s`, { cause: error });
+    }
+    throw error;
+  }
+}
+
 async function getJson(apiKey: string, path: string): Promise<unknown> {
   const url = `${KANEO_URL}/api${path}`;
-  const response = await fetch(url, { headers: { Authorization: `Bearer ${apiKey}` } });
+  const response = await fetchWithTimeout(url, { headers: { Authorization: `Bearer ${apiKey}` } });
   if (!response.ok) {
     throw new Error(`GET ${url} failed: HTTP ${response.status}`);
   }
@@ -108,7 +130,7 @@ async function send(
   body?: Record<string, string>,
 ): Promise<void> {
   const url = `${KANEO_URL}/api${path}`;
-  const response = await fetch(url, {
+  const response = await fetchWithTimeout(url, {
     method,
     headers: {
       Authorization: `Bearer ${apiKey}`,

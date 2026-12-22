@@ -30,10 +30,15 @@ export async function prChecks(repoRoot: string, pr: number): Promise<{ head: st
   return { head: body.headRefOid, checks: parsePrChecks(body.statusCheckRollup) };
 }
 
+// Crysk caps a review at 90 min, so a wait gets a little more. Without a wait, the limit only has to
+// cover the first download of the package by npx.
+const CRYSK_WAIT_TIMEOUT_MS = 100 * 60 * 1000;
+const CRYSK_TIMEOUT_MS = 5 * 60 * 1000;
+
 /** `crysk status --json` for a PR. With `wait`, blocks until the running review ends (Crysk caps it at 90 min). */
 export async function cryskStatus(repoRoot: string, pr: number, wait: boolean) {
   const args = ["-y", CRYSK, "status", "--pr", String(pr), "--json", ...(wait ? ["--wait"] : [])];
-  const result = await run("npx", args, repoRoot);
+  const result = await run("npx", args, repoRoot, { timeoutMs: wait ? CRYSK_WAIT_TIMEOUT_MS : CRYSK_TIMEOUT_MS });
   try {
     return parseCryskStatus(JSON.parse(result.stdout));
   } catch {
