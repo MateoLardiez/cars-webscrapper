@@ -838,7 +838,8 @@
           "aliases": [
             "Serie1",
             "M135i"
-          ]
+          ],
+          "pattern": "1[1-4]\\d(?:i|d|ti)?"
         },
         {
           "name": "X1",
@@ -1021,27 +1022,32 @@
           "name": "A",
           "aliases": [
             "Clase A"
-          ]
+          ],
+          "pattern": "a ?\\d{3}[a-z]?"
         },
         {
           "name": "B",
           "aliases": [
             "Clase B"
-          ]
+          ],
+          "pattern": "b ?\\d{3}[a-z]?"
         },
         {
           "name": "C",
           "aliases": [
             "Clase C"
-          ]
+          ],
+          "pattern": "c ?\\d{3}[a-z]?"
         },
         {
           "name": "GLC",
-          "aliases": []
+          "aliases": [],
+          "pattern": "glc ?\\d{3}[a-z]?"
         },
         {
           "name": "ML",
-          "aliases": []
+          "aliases": [],
+          "pattern": "ml ?\\d{3}[a-z]?"
         },
         {
           "name": "Sprinter",

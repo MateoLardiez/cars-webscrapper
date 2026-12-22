@@ -19,16 +19,20 @@ export function normalizeName(text: string): string {
 interface Named {
   name: string;
   aliases: string[];
+  pattern?: string;
 }
 
-// The entry whose longest name starts the text, ending at a word boundary
+// The entry whose longest name or version (by its pattern) starts the text, ending at a word boundary
 function longestMatch<T extends Named>(entries: T[], text: string): { entry: T; name: string } | null {
   let best: { entry: T; name: string } | null = null;
   for (const entry of entries) {
-    for (const alias of [entry.name, ...entry.aliases]) {
-      const name = normalizeName(alias);
-      const starts = text === name || text.startsWith(`${name} `);
-      if (starts && (best === null || name.length > best.name.length)) best = { entry, name };
+    const names = [entry.name, ...entry.aliases]
+      .map(normalizeName)
+      .filter((name) => text === name || text.startsWith(`${name} `));
+    const version = entry.pattern === undefined ? null : new RegExp(`^(?:${entry.pattern})(?= |$)`).exec(text);
+    if (version !== null) names.push(version[0]);
+    for (const name of names) {
+      if (best === null || name.length > best.name.length) best = { entry, name };
     }
   }
   return best;
