@@ -6,6 +6,7 @@ from cars_extractors import giroautomotor
 from cars_extractors.errors import ListingGone
 from cars_extractors.giroautomotor import (
     fetch,
+    filtered_url,
     next_page_url,
     parse_listing_cards,
     parse_listing_details,
@@ -77,6 +78,53 @@ def test_brand_pages_are_walked_in_alphabetical_order():
     assert next_page_url(html, BRAND_URL) == f"{BASE}/marca/citroen"
     assert next_page_url(html, f"{BASE}/marca/fiat") == f"{BASE}/marca/volkswagen"
     assert next_page_url(html, f"{BASE}/marca/volkswagen") is None
+
+
+def search_requests(start: str, filters: dict | None) -> list[str]:
+    """The URLs a whole search reads, following `next_page_url` as the pipeline does."""
+    requested: list[str] = []
+
+    def send(url: str) -> str:
+        requested.append(url)
+        return fixture("giroautomotor_sitemap.xml") if "sitemap.xml" in url else fixture("giroautomotor_brand.html")
+
+    url: str | None = start
+    while url:
+        url = list_listings(url, filters, fetch_html=send).get("next_page_url")
+    return requested
+
+
+def test_the_brand_filter_goes_in_the_url_only_when_there_is_one():
+    assert filtered_url(SITEMAP, {"min_km": 10}) == SITEMAP
+    assert filtered_url(SITEMAP, {"brand": "Chevrolet"}) == f"{SITEMAP}?brand=Chevrolet"
+
+
+def test_a_brand_search_reads_the_sitemap_and_that_brand_only():
+    assert search_requests(SITEMAP, {"brand": "Volkswagen"}) == [
+        f"{SITEMAP}?brand=Volkswagen",
+        f"{BASE}/marca/volkswagen?brand=Volkswagen",
+    ]
+
+
+def test_a_search_without_brand_reads_every_brand():
+    # The brand pages chain through the brand links of each page, as before
+    assert search_requests(SITEMAP, {"min_km": 10}) == [
+        SITEMAP,
+        f"{BASE}/marca/chevrolet",
+        f"{BASE}/marca/citroen",
+        f"{BASE}/marca/fiat",
+        f"{BASE}/marca/volkswagen",
+    ]
+
+
+def test_a_brand_missing_from_the_sitemap_is_an_empty_result():
+    result = list_listings(SITEMAP, {"brand": "Ford"}, fetch_html=lambda _url: fixture("giroautomotor_sitemap.xml"))
+    assert result == {
+        "supported": True,
+        "url_used": f"{SITEMAP}?brand=Ford",
+        "listings": [],
+        "next_page_url": None,
+    }
 
 
 def test_a_brand_page_without_stock_is_an_empty_result():

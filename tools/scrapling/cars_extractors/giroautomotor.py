@@ -17,7 +17,7 @@ import json
 import re
 import time
 from typing import Any, Callable
-from urllib.parse import urljoin, urlparse
+from urllib.parse import parse_qs, urlencode, urljoin, urlparse, urlunparse
 
 from scrapling.parser import Selector
 
@@ -173,9 +173,32 @@ def _brands(html: str, current_url: str) -> list[str]:
     return [m[1] for m in map(_BRAND_PATH.fullmatch, links) if m]
 
 
+def filtered_url(url: str, filters: dict[str, Any]) -> str:
+    """With a brand, the URL carries `?brand=`: `next_page_url` then reads only that
+    brand. The site ignores the query, so the brand page itself is the same."""
+    brand = filters.get("brand")
+    if not brand:
+        return url
+    return urlunparse(urlparse(url)._replace(query=urlencode({"brand": brand})))
+
+
+def _same_brand(slug: str, brand: str) -> bool:
+    """Whether a sitemap slug is the filter's brand. The slug is read as a name, so
+    "volkswagen" matches "Volkswagen" and the slug never has to equal the catalog name."""
+    return normalize(canonical_brand(slug.replace("-", " ")) or "") == normalize(canonical_brand(brand) or "")
+
+
 def next_page_url(html: str, current_url: str) -> str | None:
-    """The brand pages are read in alphabetical order, starting from the sitemap."""
-    current = _BRAND_PATH.fullmatch(urlparse(current_url).path)
+    """The brand pages are read in alphabetical order, starting from the sitemap.
+    With a brand, the sitemap leads to that brand's page alone, and that page is the last."""
+    parsed = urlparse(current_url)
+    current = _BRAND_PATH.fullmatch(parsed.path)
+    brand = parse_qs(parsed.query).get("brand", [""])[0]
+    if brand:
+        if current:
+            return None
+        slug = next((b for b in _brands(html, current_url) if _same_brand(b, brand)), None)
+        return f"{BASE_URL}{PATH_PREFIX}/{slug}?{urlencode({'brand': brand})}" if slug else None
     following = [b for b in _brands(html, current_url) if current is None or b > current[1]]
     return f"{BASE_URL}{PATH_PREFIX}/{min(following)}" if following else None
 
