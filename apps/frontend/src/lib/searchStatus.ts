@@ -1,5 +1,10 @@
-import { CANCELLED_REASON, type SiteStatus } from "@cars-webscrapper/shared";
+import { CANCELLED_REASON, siteName, type SiteStatus } from "@cars-webscrapper/shared";
 import { counted } from "./counted";
+
+// The text of an activity line, with the name of its site in front when the event has one
+export function describeActivity(event: { text: string; site?: string }): string {
+  return event.site ? `${siteName(event.site)} · ${event.text}` : event.text;
+}
 
 export function isCancelledSearch(search: { status: string; failureReason: string | null }): boolean {
   return search.status === "failed" && search.failureReason === CANCELLED_REASON;

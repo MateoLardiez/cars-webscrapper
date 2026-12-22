@@ -159,9 +159,9 @@ export type SseEvent =
   /** First event of a search, so the client can read it back if it closes the stream. */
   | { type: "search_started"; searchId: number }
   /** Something that happened while reading a site: page totals, unread listings, partial results. */
-  | { type: "detail"; text: string }
+  | { type: "detail"; text: string; site?: string }
   /** A page or a batch of listings about to be requested from a site. */
-  | { type: "request"; text: string }
+  | { type: "request"; text: string; site?: string }
   | { type: "car_saved"; car: Car }
   | ({ type: "site_status" } & SiteStatus)
   | { type: "extraction_failed"; reason: string }

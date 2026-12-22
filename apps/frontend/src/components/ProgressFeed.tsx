@@ -7,7 +7,7 @@ import { Separator } from "@/components/ui/separator";
 import { counted } from "@/lib/counted";
 import { isAtBottom, type Feed } from "@/lib/activityFeed";
 import { cn } from "@/lib/utils";
-import { describeDoneSite, describeFailureDetail, isPartialSite } from "@/lib/searchStatus";
+import { describeActivity, describeDoneSite, describeFailureDetail, isPartialSite } from "@/lib/searchStatus";
 
 export default function ProgressFeed({ feed }: { feed: Feed }) {
   const [showDetail, setShowDetail] = useState(false);
@@ -108,7 +108,7 @@ function getText(e: FeedEvent): string {
   switch (e.type) {
     case "detail":
     case "request":
-      return e.text;
+      return describeActivity(e);
     case "car_saved":
       return e.car.name;
     case "site_status":

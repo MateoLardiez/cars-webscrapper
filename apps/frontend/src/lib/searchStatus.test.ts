@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { CANCELLED_REASON, type SiteStatus } from "@cars-webscrapper/shared";
 import {
   cancelSites,
+  describeActivity,
   describeDoneSite,
   describeFailureDetail,
   describeHistoryCarCount,
@@ -231,5 +232,17 @@ describe("failUnfinishedSites", () => {
       finished,
       { ...running, status: "failed", reason: "connection lost" },
     ]);
+  });
+});
+
+describe("describeActivity", () => {
+  it("puts the display name of the site in front of the text", () => {
+    expect(describeActivity({ site: "grupoquijada", text: "Leyendo 3 publicaciones" })).toBe(
+      "Grupo Quijada · Leyendo 3 publicaciones"
+    );
+  });
+
+  it("shows the text as it is when the event has no site", () => {
+    expect(describeActivity({ text: "Página 1: 10 publicaciones" })).toBe("Página 1: 10 publicaciones");
   });
 });
