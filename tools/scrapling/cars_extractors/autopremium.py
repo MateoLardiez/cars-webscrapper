@@ -30,7 +30,10 @@ CAR_PATH_PREFIX = "/Ficha"
 EXTRA_PATH_PREFIXES = (CAR_PATH_PREFIX,)
 START_URL = f"https://{HOSTNAME}{PATH_PREFIX}"
 CARD_CURRENCY = "USD"
-MAX_PAGES = 20  # a guard against a site that never answers an empty page
+DETAILS_CONCURRENCY = 3  # robots.txt asks for no `Crawl-delay`
+# A guard against a site that never answers an empty page. Not the search limit:
+# site_info reads MAX_PAGES for that
+MAX_STOCK_PAGES = 20
 
 # The site lists motorcycles too: their page has "Tipo de moto" instead of a
 # vehicle type, and only this vehicle type is a car
@@ -67,13 +70,13 @@ def _stock(get: Get) -> str:
     if not _cards(first):
         raise ValueError("No listing cards found on the first results page")
     pages = [first]
-    for number in range(2, MAX_PAGES + 1):
+    for number in range(2, MAX_STOCK_PAGES + 1):
         html = get(_page_url(number))
         if not _cards(html):
             break
         pages.append(html)
     else:
-        raise RuntimeError(f"More than {MAX_PAGES} pages of cars")
+        raise RuntimeError(f"More than {MAX_STOCK_PAGES} pages of cars")
     cards = "".join(card.html_content for html in pages for card in _cards(html))
     return f"<html><body>{cards}</body></html>"
 

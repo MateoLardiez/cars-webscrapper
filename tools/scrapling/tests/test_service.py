@@ -173,6 +173,7 @@ def test_a_site_without_a_concurrency_limit_is_read_one_link_at_a_time():
     (grupoquijada, 1),
     (avec, 1),
     (carone, 3),
+    (autopremium, 3),
     (autocity, 3),
     (autonorte, 3),
     (tutecars, 3),
