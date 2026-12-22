@@ -36,10 +36,27 @@ export function isEmptyForm(form: SearchForm): boolean {
   });
 }
 
-function toNumber(text: string): number | null {
-  if (text.trim() === "") return null;
-  const value = Number(text);
+// The minus sign is let through, so a negative number gets its own error message
+const DIGITS = /^-?\d+$/;
+// Argentine thousands separators: "15.000", "1.000.000"
+const DIGITS_WITH_DOTS = /^-?[1-9]\d{0,2}(\.\d{3})+$/;
+
+// Null for an empty field and for text that is not valid, which `formErrors` reports
+function toYear(text: string): number | null {
+  const trimmed = text.trim();
+  if (!DIGITS.test(trimmed)) return null;
+  const value = Number(trimmed);
   return Number.isFinite(value) ? value : null;
+}
+
+// Price and km, which also accept thousands separators
+function toNumber(text: string): number | null {
+  const trimmed = text.trim();
+  return toYear(DIGITS_WITH_DOTS.test(trimmed) ? trimmed.replaceAll(".", "") : trimmed);
+}
+
+function isInvalid(text: string, parse: (text: string) => number | null): boolean {
+  return text.trim() !== "" && parse(text) === null;
 }
 
 export function formToFilters(form: SearchForm): SearchFilters {
@@ -49,8 +66,8 @@ export function formToFilters(form: SearchForm): SearchFilters {
     maxPriceUsd: toNumber(form.maxPrice),
     minKm: toNumber(form.minKm),
     maxKm: toNumber(form.maxKm),
-    minYear: toNumber(form.minYear),
-    maxYear: toNumber(form.maxYear),
+    minYear: toYear(form.minYear),
+    maxYear: toYear(form.maxYear),
     transmission: form.transmission === "any" ? null : form.transmission,
     includeColors: form.includeColors,
     excludeColors: form.excludeColors,
@@ -137,6 +154,9 @@ export function hasFormErrors(errors: FormErrors): boolean {
 }
 
 function rangeError(label: string, minText: string, maxText: string): string | null {
+  if (isInvalid(minText, toNumber) || isInvalid(maxText, toNumber)) {
+    return `${label}: usá solo números, con punto para los miles (ej. 15.000)`;
+  }
   const min = toNumber(minText);
   const max = toNumber(maxText);
   if ((min !== null && min < 0) || (max !== null && max < 0)) return `${label}: no puede ser negativo`;
@@ -146,7 +166,8 @@ function rangeError(label: string, minText: string, maxText: string): string | n
 
 function yearError(minText: string, maxText: string): string | null {
   const outOfRange = (year: number | null) => year !== null && (year < MIN_YEAR || year > maxYear());
-  if (outOfRange(toNumber(minText)) || outOfRange(toNumber(maxText))) {
+  if (isInvalid(minText, toYear) || isInvalid(maxText, toYear)) return "Año: usá solo números, sin puntos";
+  if (outOfRange(toYear(minText)) || outOfRange(toYear(maxText))) {
     return `Año: debe estar entre ${MIN_YEAR} y ${maxYear()}`;
   }
   return rangeError("Año", minText, maxText);

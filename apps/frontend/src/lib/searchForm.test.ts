@@ -99,6 +99,20 @@ describe("formToFilters", () => {
     expect(formToFilters({ ...EMPTY_FORM, maxPrice: "abc" }).maxPriceUsd).toBeNull();
   });
 
+  it.each([
+    ["15000", 15000],
+    ["15.000", 15000],
+    ["1.000.000", 1000000],
+    [" 15.000 ", 15000],
+  ])("reads %j as %d", (text, value) => {
+    const filters = formToFilters({ ...EMPTY_FORM, maxPrice: text, maxKm: text });
+    expect(filters).toMatchObject({ maxPriceUsd: value, maxKm: value });
+  });
+
+  it("does not read dots in a year", () => {
+    expect(formToFilters({ ...EMPTY_FORM, minYear: "2.015" }).minYear).toBeNull();
+  });
+
   it("maps the transmission select", () => {
     expect(formToFilters({ ...EMPTY_FORM, transmission: "manual" }).transmission).toBe("manual");
     expect(formToFilters({ ...EMPTY_FORM, transmission: "automatic" }).transmission).toBe("automatic");
@@ -134,6 +148,24 @@ describe("formErrors", () => {
     ["maxYear", "minYear", "year", "2020", "2010"],
   ] as const)("rejects a minimum above the maximum (%s)", (max, min, group, low, high) => {
     expect(formErrors({ ...EMPTY_FORM, [min]: low, [max]: high })[group]).toContain("mínimo es mayor");
+  });
+
+  it.each(["15.5", "abc", "15,000", "1.00.000", "15.", ".500", "0.500", "1e5", "9".repeat(400)])(
+    "rejects the price and km text %j",
+    (text) => {
+      const errors = formErrors({ ...EMPTY_FORM, minPrice: text, maxKm: text });
+      expect(errors.price).toContain("Precio: usá solo números");
+      expect(errors.km).toContain("Kilometraje: usá solo números");
+    },
+  );
+
+  it.each(["2.015", "2015.5", "abc"])("rejects the year text %j", (text) => {
+    expect(formErrors({ ...EMPTY_FORM, maxYear: text }).year).toBe("Año: usá solo números, sin puntos");
+  });
+
+  it("compares numbers written with thousands separators", () => {
+    expect(formErrors({ ...EMPTY_FORM, minPrice: "15.000", maxPrice: "1.000.000" }).price).toBeNull();
+    expect(formErrors({ ...EMPTY_FORM, minKm: "20.000", maxKm: "3000" }).km).toContain("mínimo es mayor");
   });
 
   it("rejects a negative number", () => {
