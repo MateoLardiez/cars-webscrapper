@@ -1,0 +1,106 @@
+name: Docker
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# The jobs only build and read the repo. No secrets are used here, and nothing is pushed.
+permissions:
+  contents: read
+
+# A new push to the same PR cancels the older run. On main every run finishes.
+concurrency:
+  group: docker-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Decides whether this run touches anything that changes an image or a compose file.
+  # The other jobs use `if` on the result, so a skipped run reports "skipped" and does not
+  # block a merge. A workflow-level `paths:` filter would report no check at all instead.
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      relevant: ${{ steps.filter.outputs.relevant }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          # The diff needs the base commit, which a shallow clone does not have
+          fetch-depth: 0
+
+      - name: Check changed files
+        id: filter
+        env:
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+          # Dockerfiles, .dockerignore, compose files, package manifests and lockfiles,
+          # the nginx and Caddy configs, and this workflow itself
+          PATTERN: '(^|/)(Dockerfile|\.dockerignore|docker-compose[^/]*|package(-lock)?\.json|Caddyfile)$|^tools/scrapling/uv\.lock$|^apps/frontend/nginx\.conf$|^\.github/workflows/docker\.yml$'
+        run: |
+          set -euo pipefail
+          # A new branch pushes an all-zero "before" sha, which is not a commit: build then
+          if [ -z "$BASE_SHA" ] || ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            relevant=true
+          else
+            # Capture the list first: `git diff | grep -q` can fail under pipefail, because
+            # grep -q exits at the first match and git gets SIGPIPE
+            files=$(git diff --name-only "$BASE_SHA...$HEAD_SHA")
+            if grep -Eq "$PATTERN" <<< "$files"; then
+              relevant=true
+            else
+              relevant=false
+            fi
+          fi
+          echo "relevant=$relevant" >> "$GITHUB_OUTPUT"
+          echo "Relevant changes: $relevant"
+
+  images:
+    name: Build ${{ matrix.image }} image
+    needs: changes
+    if: needs.changes.outputs.relevant == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: backend
+            dockerfile: apps/backend/Dockerfile
+          - image: frontend
+            dockerfile: apps/frontend/Dockerfile
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      # The cache backend of build-push-action needs the buildx "docker-container" driver
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # Builds only, the image is not pushed anywhere. mode=max keeps the intermediate
+      # layers too: the Chromium layer of the backend is one of them, and mode=min drops it
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          push: false
+          tags: cars-webscrapper-${{ matrix.image }}:ci
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+
+  compose:
+    name: Validate compose files
+    needs: changes
+    if: needs.changes.outputs.relevant == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      # The production file requires DOMAIN, so the check sets a placeholder value.
+      # `config` only parses the files: it does not start anything or read secrets.
+      - name: Validate docker-compose.yml and docker-compose.prod.yml
+        env:
+          DOMAIN: example.com
+        run: |
+          docker compose -f docker-compose.yml config --quiet
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet
