@@ -7,6 +7,8 @@ import { cancelSites, failUnfinishedSites } from "../lib/searchStatus.js";
 
 type Status = "idle" | "running" | "done" | "failed" | "cancelled";
 
+const HANDLER_FAILURE = "No se pudo mostrar un evento de la búsqueda";
+
 export function useSearchStream() {
   const [status, setStatus] = useState<Status>("idle");
   // Filters of the latest search, to refill the form when the user comes back to it
@@ -73,7 +75,9 @@ export function useSearchStream() {
       console.error(err);
       controller.abort(); // closes the stream, which is no longer read
       if (controllerRef.current !== controller) return;
-      setFailure("No se pudo mostrar un evento de la búsqueda");
+      // Sites still running would keep spinning: close them as failed, as a lost connection does
+      setSites((prev) => failUnfinishedSites(prev, HANDLER_FAILURE));
+      setFailure(HANDLER_FAILURE);
       setStatus("failed");
       return;
     }
