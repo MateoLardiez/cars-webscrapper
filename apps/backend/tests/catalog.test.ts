@@ -48,6 +48,7 @@ describe("catalog", () => {
     ["Mercedes-Benz", "C250", "C"],
     ["Mercedes-Benz", "C 250", "C"],
     ["Mercedes-Benz", "A200", "A"],
+    ["Mercedes-Benz", "C63", "C"],
     ["Mercedes-Benz", "GLC300", "GLC"],
     ["BMW", "118i", "Serie 1"],
     ["BMW", "120", "Serie 1"],

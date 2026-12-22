@@ -130,6 +130,9 @@ def test_split_brand_model_from_a_title():
         ("Mercedes-Benz", "B200", "B"),
         ("Mercedes-Benz", "GLC300", "GLC"),
         ("Mercedes-Benz", "ML350", "ML"),
+        ("Mercedes-Benz", "C63", "C"),
+        ("Mercedes-Benz", "A45", "A"),
+        ("Mercedes-Benz", "GLC43", "GLC"),
         ("BMW", "118i", "Serie 1"),
         ("BMW", "120", "Serie 1"),
         ("BMW", "116d Urban", "Serie 1"),
@@ -144,7 +147,7 @@ def test_canonical_model_of_a_version(brand, raw, expected):
     [
         ("Mercedes-Benz", "CLA200"),
         ("Mercedes-Benz", "C2500"),
-        ("Mercedes-Benz", "C63"),
+        ("Mercedes-Benz", "C4"),
         ("BMW", "320i"),
         ("BMW", "1200"),
     ],

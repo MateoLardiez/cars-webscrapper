@@ -1023,31 +1023,31 @@
           "aliases": [
             "Clase A"
           ],
-          "pattern": "a ?\\d{3}[a-z]?"
+          "pattern": "a ?\\d{2,3}[a-z]?"
         },
         {
           "name": "B",
           "aliases": [
             "Clase B"
           ],
-          "pattern": "b ?\\d{3}[a-z]?"
+          "pattern": "b ?\\d{2,3}[a-z]?"
         },
         {
           "name": "C",
           "aliases": [
             "Clase C"
           ],
-          "pattern": "c ?\\d{3}[a-z]?"
+          "pattern": "c ?\\d{2,3}[a-z]?"
         },
         {
           "name": "GLC",
           "aliases": [],
-          "pattern": "glc ?\\d{3}[a-z]?"
+          "pattern": "glc ?\\d{2,3}[a-z]?"
         },
         {
           "name": "ML",
           "aliases": [],
-          "pattern": "ml ?\\d{3}[a-z]?"
+          "pattern": "ml ?\\d{2,3}[a-z]?"
         },
         {
           "name": "Sprinter",
