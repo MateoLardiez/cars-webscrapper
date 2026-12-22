@@ -1,5 +1,5 @@
 /** What happens to a task once its agent ran: merge, close, escalate to a human or requeue. */
-import { removeWorktree } from "./agentProcess.ts";
+import { removeWorktree, runsDirOf } from "./agentProcess.ts";
 import { ciChecks, type ChecksOutcome } from "./checks.ts";
 import { cryskStatus, findOpenPr, prMergeable } from "./github.ts";
 import {
@@ -13,7 +13,8 @@ import {
 import { log, logChanged, logError } from "./output.ts";
 import { needsHumanMerge } from "./profiles.ts";
 import { decideReview, prNumberFromUrl, type ReviewAction } from "./review.ts";
-import { AGENT_LABEL, DONE_STATUS, IN_REVIEW_STATUS, READY_STATUS, type Task } from "./select.ts";
+import { readRun } from "./runs.ts";
+import { AGENT_LABEL, DONE_STATUS, IN_PROGRESS_STATUS, IN_REVIEW_STATUS, READY_STATUS, type Task } from "./select.ts";
 import { run } from "./shell.ts";
 
 /** The PR was merged (by us or by hand): the task is done and its worktree goes away. */
@@ -178,6 +179,35 @@ async function returnToReady(apiKey: string, task: Task, reason: string): Promis
 }
 
 /**
+ * `deferred`: the task could not be settled and is waiting in in-progress. Its run file must stay, so
+ * that a later poll recovers it (recovery.ts).
+ */
+export type RunOutcome = "settled" | "deferred";
+
+/**
+ * The run's PR: the reported one, or the open one of its branch. `deferred` if GitHub does not answer:
+ * "there is no PR" is then unknown, so the task is moved to in-progress and nothing else is decided.
+ */
+async function runPr(
+  apiKey: string,
+  repoRoot: string,
+  task: Task,
+  branch: string,
+  reportedUrl: string | null,
+): Promise<{ url: string | null } | "deferred"> {
+  if (reportedUrl) return { url: reportedUrl };
+  try {
+    return { url: await findOpenPr(repoRoot, branch) };
+  } catch (error) {
+    // Without its run file (the agent never started) nothing would take it out of in-progress.
+    if (readRun(runsDirOf(repoRoot), task.number)?.taskId !== task.id) throw error;
+    logError(task, `no pude buscar su PR, queda en ${IN_PROGRESS_STATUS} para el próximo poll`, error);
+    await setStatus(apiKey, task, IN_PROGRESS_STATUS);
+    return "deferred";
+  }
+}
+
+/**
  * Runs after every agent run, whatever happened.
  * - No PR: back to to-do without `agent-task` (the agent stopped or crashed before opening one).
  * - PR: wait for Crysk to settle, then merge or escalate. The agent already ran its loop.
@@ -190,9 +220,11 @@ export async function afterAgent(
   reportedPrUrl: string | null,
   isNewPr: boolean,
   failure: string | null,
-): Promise<void> {
+): Promise<RunOutcome> {
   // An agent that was cut, or did not end with `PR_URL:`, may still have opened the PR.
-  const prUrl = reportedPrUrl ?? (await findOpenPr(repoRoot, branch));
+  const found = await runPr(apiKey, repoRoot, task, branch, reportedPrUrl);
+  if (found === "deferred") return "deferred";
+  const prUrl = found.url;
   const pr = prUrl ? prNumberFromUrl(prUrl) : null;
   if (prUrl && isNewPr) {
     await linkPullRequest(apiKey, task, prUrl, `Pull request ${pr ?? ""}`.trim());
@@ -207,12 +239,12 @@ export async function afterAgent(
         ? "el agente frenó y devolvió la task (ver sus comentarios)"
         : `el agente terminó con la task en ${status} y sin PR`);
     await returnToReady(apiKey, task, reason);
-    return;
+    return "settled";
   }
 
   if (failure) {
     await escalate(apiKey, repoRoot, task, pr, failure);
-    return;
+    return "settled";
   }
   log(task, "wait", `esperando a Crysk en el PR #${pr}`);
   const action = decideReview(await cryskStatus(repoRoot, pr, true), true);
@@ -220,6 +252,7 @@ export async function afterAgent(
   const result = await applyReviewAction(apiKey, repoRoot, task, pr, action, { canSendAgent: isNewPr, waitForChecks: true });
   // The next poll only looks at tasks in review, and the agent may not have moved it there.
   if (result === "needs-agent") await setStatus(apiKey, task, IN_REVIEW_STATUS);
+  return "settled";
 }
 
 /**
@@ -227,8 +260,10 @@ export async function afterAgent(
  * back to the queue, in-review if its branch has a PR (the next poll settles it) or to-do if not
  * (the next agent reuses the worktree and what the previous one left there).
  */
-export async function requeueAfterUsageLimit(apiKey: string, repoRoot: string, task: Task, branch: string, knownPrUrl: string | null, isNewPr: boolean): Promise<void> {
-  const prUrl = knownPrUrl ?? (await findOpenPr(repoRoot, branch));
+export async function requeueAfterUsageLimit(apiKey: string, repoRoot: string, task: Task, branch: string, knownPrUrl: string | null, isNewPr: boolean): Promise<RunOutcome> {
+  const found = await runPr(apiKey, repoRoot, task, branch, knownPrUrl);
+  if (found === "deferred") return "deferred";
+  const prUrl = found.url;
   const pr = prUrl ? prNumberFromUrl(prUrl) : null;
   if (prUrl && isNewPr) {
     await linkPullRequest(apiKey, task, prUrl, `Pull request ${pr ?? ""}`.trim());
@@ -242,4 +277,5 @@ export async function requeueAfterUsageLimit(apiKey: string, repoRoot: string, t
       "y un agente la retoma cuando se renueve el límite.",
   );
   log(task, "wait", `límite de uso: vuelve a ${status}${pr ? ` (PR #${pr})` : ""}`);
+  return "settled";
 }

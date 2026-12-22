@@ -68,9 +68,18 @@ const prompt = process.argv[process.argv.indexOf("-p") + 1];
 const taskId = /\\(id \`([^\`]+)\`\\)/.exec(prompt)[1];
 fs.appendFileSync(process.env.FAKE_PROMPTS, JSON.stringify(prompt) + "\\n");
 (async () => {
+  let state = JSON.parse(fs.readFileSync(process.env.FAKE_STATE, "utf8"));
+  // An agent that never got to start: no run file, and the task stays where it was.
+  if (state.agentLeavesNoRunFile) {
+    fs.rmSync("tools/factory/runs/CW-17.json");
+    return console.log(JSON.stringify({ is_error: false, num_turns: 1, result: "PR_URL: none" }));
+  }
   await fetch(process.env.KANEO_URL + "/api/task/status/" + taskId, { method: "PUT", body: JSON.stringify({ status: "in-progress" }) });
-  const state = JSON.parse(fs.readFileSync(process.env.FAKE_STATE, "utf8"));
+  state = JSON.parse(fs.readFileSync(process.env.FAKE_STATE, "utf8"));
   if (state.agentHangs) return setTimeout(() => {}, 60000);
+  if (state.agentHitsLimit) {
+    return console.log(JSON.stringify({ is_error: true, num_turns: 1, result: "You've hit your 5-hour limit" }));
+  }
   const pr = state.prs.find((candidate) => candidate.state === "OPEN");
   if (pr) { state.cryskFixed = true; fs.writeFileSync(process.env.FAKE_STATE, JSON.stringify(state)); }
   if (state.agentKilled) return process.kill(process.pid, "SIGKILL");
@@ -160,6 +169,9 @@ interface FakeState {
   agentKilled?: boolean;
   /** The agent's answer does not end with `PR_URL:`. */
   agentOmitsPrUrl?: boolean;
+  /** The agent's run ends on Claude's usage limit. */
+  agentHitsLimit?: boolean;
+  agentLeavesNoRunFile?: boolean;
   cryskHangs?: boolean;
   cryskFixed?: boolean;
   /** Conclusion of the CI check, or RUNNING or NONE. Unset: SUCCESS. */
@@ -490,6 +502,63 @@ describe("dispatcher: an agent run that ends without PR_URL", { timeout: 30_000 
     expect(kaneo.links["task-17"]).toBeUndefined();
     expect(kaneo.tasks[0]!.status).toBe("to-do");
     expect(kaneo.tasks[0]!.labels).not.toContain("agent-task");
+  });
+});
+
+describe("dispatcher: GitHub does not answer", { timeout: 30_000 }, () => {
+  beforeEach(() => {
+    kaneo.tasks[0]!.status = "to-do";
+  });
+
+  it.each([
+    ["an agent that reports no PR", { agentOmitsPrUrl: true }],
+    ["a run cut by the usage limit", { agentHitsLimit: true }],
+  ])("after %s: keeps the task in-progress for a later poll", async (_, agent) => {
+    setState({ prs: [openPr], ghFails: true, ...agent });
+
+    const { code, output } = await dispatch();
+
+    expect(code, output).toBe(0);
+    expect(kaneo.tasks[0]!.status, output).toBe("in-progress");
+    expect(kaneo.tasks[0]!.labels).toContain("agent-task");
+    expect(kaneo.comments).toEqual([]);
+    expect(existsSync(runFilePath())).toBe(true);
+
+    setState({ prs: [openPr], cryskFixed: true });
+    kaneo.writes = [];
+
+    await dispatch();
+
+    expect(statusWrites()).toEqual(["in-review", "done"]);
+  });
+
+  it("with no run file to recover from: does not move the task to in-progress", async () => {
+    setState({ prs: [], ghFails: true, agentLeavesNoRunFile: true });
+
+    const { code, output } = await dispatch();
+
+    expect(code, output).toBe(0);
+    expect(kaneo.tasks[0]!.status, output).toBe("to-do");
+    expect(kaneo.tasks[0]!.labels).toContain("agent-task");
+    expect(kaneo.comments).toEqual([]);
+  });
+
+  it.each([
+    ["without a linked PR", []],
+    ["with a linked PR", [linkTo(PR_URL)]],
+  ])("while settling a task in review %s: skips it and finishes the poll", async (_, links) => {
+    kaneo.tasks[0]!.status = "in-review";
+    kaneo.tasks.push({ id: "task-18", number: 18, title: "Other", status: "to-do", labels: ["agent-task"] });
+    kaneo.links["task-17"] = links;
+    setState({ prs: [openPr], ghFails: true });
+
+    const { code, output } = await dispatch();
+
+    expect(code, output).toBe(0);
+    expect(output).toContain("could not resolve host");
+    expect(kaneo.tasks[0]!.status).toBe("in-review");
+    expect(prompts(), output).toHaveLength(1);
+    expect(prompts()[0]).toContain("task-18");
   });
 });
 

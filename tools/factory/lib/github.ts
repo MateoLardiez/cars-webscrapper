@@ -41,11 +41,17 @@ export async function cryskStatus(repoRoot: string, pr: number, wait: boolean) {
   }
 }
 
-/** The open PR of a branch, if any: an agent cut short may have opened it without reporting it. */
+/**
+ * The open PR of a branch, if any: an agent cut short may have opened it without reporting it.
+ * Throws if GitHub does not answer, so that null always means there is none.
+ */
 export async function findOpenPr(repoRoot: string, branch: string): Promise<string | null> {
-  const result = await run("gh", ["pr", "list", "--head", branch, "--state", "open", "--json", "url", "--jq", ".[0].url // empty"], repoRoot);
-  const url = result.stdout.trim();
-  return result.code === 0 && url !== "" ? url : null;
+  const body = await ghJson(repoRoot, ["pr", "list", "--head", branch, "--state", "open", "--json", "url"]);
+  if (!Array.isArray(body)) throw new Error(`gh pr list --head ${branch} gave no list`);
+  const first: unknown = body[0];
+  if (first === undefined) return null;
+  if (!isRecord(first) || typeof first.url !== "string") throw new Error(`gh pr list --head ${branch} gave a PR with no url`);
+  return first.url;
 }
 
 function parsePrSummary(raw: unknown): PrSummary[] {
