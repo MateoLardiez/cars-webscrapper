@@ -62,11 +62,11 @@ def test_name_keeps_the_site_model_while_model_is_canonical():
     assert (details["model"], details["name"]) == ("C3 Aircross", "Citroën C3 AIRCROSS 1.2 FEEL")
 
 
-def test_a_card_priced_in_dollars_has_no_card_price():
+def test_a_card_priced_in_dollars_keeps_its_price():
     # The API calls it pesos, but the site shows "USD 43.900"
     x3 = SITE.parse_listing_cards(fixture("asofix_list.json"), START)[2]
     assert x3["model"] == "X3"
-    assert x3["price"] is None
+    assert x3["price"] == 43900
 
 
 def test_excluded_brands_are_not_cards():

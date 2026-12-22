@@ -207,6 +207,24 @@ describe("runPipeline", () => {
     expect(saved[0]).toMatchObject({ priceOriginal: 9000, currencyOriginal: "USD", priceUsd: 9000 });
   });
 
+  it("filters a dollar card price of a site that lists its cards in pesos", async () => {
+    const { deps, detailCalls, saved } = setup({
+      pages: {
+        start: page([
+          card(1, { price: 16_500 }), // over the USD 10.000 maximum: never opened
+          card(2, { price: 8500 }),
+        ]),
+      },
+      listings: { [`${BASE}/2`]: listing(2, { price_original: 8500, currency_original: "USD" }) },
+    });
+
+    await runPipeline("start", filters, deps);
+
+    expect(detailCalls).toEqual([[`${BASE}/2`]]);
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({ priceOriginal: 8500, currencyOriginal: "USD", priceUsd: 8500 });
+  });
+
   it("reads an amount of a million or more shown in dollars as pesos", async () => {
     const shown = { price_original: 9_000_000, currency_original: "USD" };
     const { deps, detailCalls, saved } = setup({

@@ -48,8 +48,8 @@ def test_cards():
     assert (cards[1]["brand"], cards[1]["model"]) == ("Ford", "EcoSport")
 
 
-def test_card_with_a_dollar_price_has_no_price():
-    assert autocity.parse_listing_cards(LIST_HTML, BASE)[2]["price"] is None
+def test_card_with_a_dollar_price_keeps_it():
+    assert autocity.parse_listing_cards(LIST_HTML, BASE)[2]["price"] == 54900
 
 
 def test_details():

@@ -88,8 +88,8 @@ def test_cards_of_a_results_answer():
     assert cards[0]["transmission"] == "Automática"
 
 
-def test_a_card_in_dollars_has_no_price():
-    assert sanblas.parse_listing_cards(LIST_TEXT, sanblas.START_URL)[0]["price"] is None
+def test_a_card_in_dollars_keeps_its_price():
+    assert sanblas.parse_listing_cards(LIST_TEXT, sanblas.START_URL)[0]["price"] == 52500
 
 
 def test_details_of_a_car():

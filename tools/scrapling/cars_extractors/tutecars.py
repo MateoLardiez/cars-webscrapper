@@ -189,8 +189,8 @@ def _link(car_id: str) -> str:
 
 
 def parse_listing_cards(text: str, base_url: str) -> list[dict[str, Any]]:
-    """One card per car. A price in another currency than CARD_CURRENCY is left
-    out: the car page gives it with its currency."""
+    """One card per car. The price is in pesos or dollars (another currency is
+    left out): the caller tells them apart by the amount."""
     cards = []
     for car in json.loads(text)["cars"]:
         if not _text(car.get("id")) or not _is_listed_car(car):
@@ -199,7 +199,7 @@ def parse_listing_cards(text: str, base_url: str) -> list[dict[str, Any]]:
         cards.append({
             **_common_fields(car),
             "link": _link(car["id"]),
-            "price": price if currency == CARD_CURRENCY else None,
+            "price": price if currency in ("ARS", "USD") else None,
         })
     return cards
 
