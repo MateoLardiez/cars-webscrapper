@@ -65,6 +65,20 @@
         {
           "name": "Territory",
           "aliases": []
+        },
+        {
+          "name": "Everest",
+          "aliases": []
+        },
+        {
+          "name": "Mustang",
+          "aliases": []
+        },
+        {
+          "name": "Mustang Mach-E",
+          "aliases": [
+            "Mustang Mach E"
+          ]
         }
       ]
     },
@@ -239,6 +253,14 @@
         {
           "name": "Trailblazer",
           "aliases": []
+        },
+        {
+          "name": "Camaro",
+          "aliases": []
+        },
+        {
+          "name": "Meriva",
+          "aliases": []
         }
       ]
     },
@@ -390,6 +412,10 @@
         {
           "name": "Uno",
           "aliases": []
+        },
+        {
+          "name": "Qubo",
+          "aliases": []
         }
       ]
     },
@@ -463,6 +489,10 @@
         },
         {
           "name": "Symbol",
+          "aliases": []
+        },
+        {
+          "name": "Boreal",
           "aliases": []
         }
       ]
@@ -609,7 +639,9 @@
       "models": [
         {
           "name": "Frontier",
-          "aliases": []
+          "aliases": [
+            "Pick-Up Frontier"
+          ]
         },
         {
           "name": "Kicks",
@@ -682,6 +714,12 @@
           "aliases": [
             "ZRV"
           ]
+        },
+        {
+          "name": "WR-V",
+          "aliases": [
+            "WRV"
+          ]
         }
       ]
     },
@@ -738,6 +776,10 @@
         {
           "name": "Giulia",
           "aliases": []
+        },
+        {
+          "name": "Giulietta",
+          "aliases": []
         }
       ]
     },
@@ -790,6 +832,24 @@
         {
           "name": "TT",
           "aliases": []
+        },
+        {
+          "name": "A5",
+          "aliases": [
+            "A 5"
+          ]
+        },
+        {
+          "name": "Q5",
+          "aliases": [
+            "Q 5"
+          ]
+        },
+        {
+          "name": "S4",
+          "aliases": [
+            "S 4"
+          ]
         }
       ]
     },
@@ -839,7 +899,7 @@
             "Serie1",
             "M135i"
           ],
-          "pattern": "1[1-4]\\d(?:i|d|ti)?"
+          "pattern": "m?1[1-4]\\d(?:ti|is|x?[ide])?"
         },
         {
           "name": "X1",
@@ -862,7 +922,52 @@
         {
           "name": "X6",
           "aliases": [
-            "X 6"
+            "X 6",
+            "X6M"
+          ]
+        },
+        {
+          "name": "Serie 2",
+          "aliases": [
+            "Serie2"
+          ],
+          "pattern": "m?2[1-4]\\d(?:ti|is|x?[ide])?"
+        },
+        {
+          "name": "Serie 3",
+          "aliases": [
+            "Serie3"
+          ],
+          "pattern": "m?3[1-4]\\d(?:ti|is|x?[ide])?"
+        },
+        {
+          "name": "Serie 4",
+          "aliases": [
+            "Serie4"
+          ],
+          "pattern": "m?4[1-4]\\d(?:ti|is|x?[ide])?"
+        },
+        {
+          "name": "Serie M",
+          "aliases": [],
+          "pattern": "m[2-8]"
+        },
+        {
+          "name": "X2",
+          "aliases": [
+            "X 2"
+          ]
+        },
+        {
+          "name": "X4",
+          "aliases": [
+            "X 4"
+          ]
+        },
+        {
+          "name": "Z4",
+          "aliases": [
+            "Z 4"
           ]
         }
       ]
@@ -877,6 +982,10 @@
         },
         {
           "name": "Yuan Pro",
+          "aliases": []
+        },
+        {
+          "name": "Dolphin Mini",
           "aliases": []
         }
       ]
@@ -939,6 +1048,18 @@
           "aliases": [
             "DS 7"
           ]
+        },
+        {
+          "name": "DS4",
+          "aliases": [
+            "DS 4"
+          ]
+        },
+        {
+          "name": "DS9",
+          "aliases": [
+            "DS 9"
+          ]
         }
       ]
     },
@@ -971,6 +1092,14 @@
         {
           "name": "Veracruz",
           "aliases": []
+        },
+        {
+          "name": "Genesis",
+          "aliases": []
+        },
+        {
+          "name": "i10",
+          "aliases": []
         }
       ]
     },
@@ -989,6 +1118,18 @@
         {
           "name": "Sportage",
           "aliases": []
+        },
+        {
+          "name": "Carnival",
+          "aliases": []
+        },
+        {
+          "name": "Rio",
+          "aliases": []
+        },
+        {
+          "name": "Soul",
+          "aliases": []
         }
       ]
     },
@@ -999,6 +1140,20 @@
         {
           "name": "Discovery",
           "aliases": []
+        },
+        {
+          "name": "Range Rover",
+          "aliases": []
+        },
+        {
+          "name": "Range Rover Evoque",
+          "aliases": [
+            "Evoque"
+          ]
+        },
+        {
+          "name": "Range Rover Sport",
+          "aliases": []
         }
       ]
     },
@@ -1008,14 +1163,26 @@
       "models": [
         {
           "name": "RX",
-          "aliases": []
+          "aliases": [],
+          "pattern": "rx ?\\d{3}[ht]?"
+        },
+        {
+          "name": "NX",
+          "aliases": [],
+          "pattern": "nx ?\\d{3}[ht]?"
+        },
+        {
+          "name": "RC",
+          "aliases": [],
+          "pattern": "rc ?\\d{3}[ht]?"
         }
       ]
     },
     {
       "name": "Mercedes-Benz",
       "aliases": [
-        "Mercedes Benz"
+        "Mercedes Benz",
+        "Mercedez Benz"
       ],
       "models": [
         {
@@ -1041,7 +1208,9 @@
         },
         {
           "name": "GLC",
-          "aliases": [],
+          "aliases": [
+            "Clase GLC"
+          ],
           "pattern": "glc ?\\d{2,3}[a-z]?"
         },
         {
@@ -1052,6 +1221,61 @@
         {
           "name": "Sprinter",
           "aliases": []
+        },
+        {
+          "name": "E",
+          "aliases": [
+            "Clase E"
+          ],
+          "pattern": "e ?\\d{2,3}[a-z]{0,2}"
+        },
+        {
+          "name": "EQA",
+          "aliases": [],
+          "pattern": "eqa ?\\d{2,3}[a-z]{0,2}"
+        },
+        {
+          "name": "GL",
+          "aliases": [
+            "Clase GL"
+          ],
+          "pattern": "gl ?\\d{2,3}[a-z]{0,2}"
+        },
+        {
+          "name": "GLA",
+          "aliases": [
+            "Clase GLA"
+          ],
+          "pattern": "gla ?\\d{2,3}[a-z]{0,2}"
+        },
+        {
+          "name": "GLB",
+          "aliases": [
+            "Clase GLB"
+          ],
+          "pattern": "glb ?\\d{2,3}[a-z]{0,2}"
+        },
+        {
+          "name": "GLE",
+          "aliases": [
+            "Clase GLE"
+          ],
+          "pattern": "gle ?\\d{2,3}[a-z]{0,2}"
+        },
+        {
+          "name": "GT",
+          "aliases": [],
+          "pattern": "gt ?\\d{2,3}[a-z]{0,2}"
+        },
+        {
+          "name": "SL",
+          "aliases": [],
+          "pattern": "sl ?\\d{2,3}[a-z]{0,2}"
+        },
+        {
+          "name": "SLK",
+          "aliases": [],
+          "pattern": "slk ?\\d{2,3}[a-z]{0,2}"
         }
       ]
     },
@@ -1080,6 +1304,14 @@
         {
           "name": "Grand Vitara",
           "aliases": []
+        },
+        {
+          "name": "Swift",
+          "aliases": []
+        },
+        {
+          "name": "Vitara",
+          "aliases": []
         }
       ]
     },
@@ -1104,6 +1336,24 @@
           "aliases": [
             "XC 40"
           ]
+        },
+        {
+          "name": "V40",
+          "aliases": [
+            "V 40"
+          ]
+        },
+        {
+          "name": "XC60",
+          "aliases": [
+            "XC 60"
+          ]
+        },
+        {
+          "name": "XC90",
+          "aliases": [
+            "XC 90"
+          ]
         }
       ]
     },
@@ -1127,7 +1377,8 @@
       "name": "Ram",
       "aliases": [],
       "models": [
-        {"name": "Rampage", "aliases": []}
+        {"name": "Rampage", "aliases": []},
+        {"name": "1500", "aliases": ["Ram 1500"]}
       ]
     },
     {
@@ -1154,6 +1405,93 @@
         {"name": "GS3", "aliases": []},
         {"name": "GS8", "aliases": []},
         {"name": "S7", "aliases": []}
+      ]
+    },
+    {
+      "name": "DFSK",
+      "aliases": [],
+      "models": [
+        {"name": "C35", "aliases": []}
+      ]
+    },
+    {
+      "name": "Foton",
+      "aliases": [],
+      "models": [
+        {"name": "Tunland", "aliases": []}
+      ]
+    },
+    {
+      "name": "GWM",
+      "aliases": [],
+      "models": [
+        {"name": "Haval H6", "aliases": []}
+      ]
+    },
+    {
+      "name": "Iveco",
+      "aliases": [],
+      "models": [
+        {"name": "Daily", "aliases": []}
+      ]
+    },
+    {
+      "name": "JAC",
+      "aliases": [],
+      "models": [
+        {"name": "S2", "aliases": []},
+        {"name": "S5", "aliases": []}
+      ]
+    },
+    {
+      "name": "Jetour",
+      "aliases": [],
+      "models": [
+        {"name": "Dashing", "aliases": []},
+        {"name": "T1", "aliases": []}
+      ]
+    },
+    {
+      "name": "JMEV",
+      "aliases": [],
+      "models": [
+        {"name": "Easy", "aliases": []}
+      ]
+    },
+    {
+      "name": "Leapmotor",
+      "aliases": [],
+      "models": [
+        {"name": "B10", "aliases": []}
+      ]
+    },
+    {
+      "name": "Lifan",
+      "aliases": [],
+      "models": [
+        {"name": "Myway", "aliases": []},
+        {"name": "X60", "aliases": []}
+      ]
+    },
+    {
+      "name": "Mitsubishi",
+      "aliases": [],
+      "models": [
+        {"name": "L200", "aliases": []}
+      ]
+    },
+    {
+      "name": "Rely",
+      "aliases": [],
+      "models": [
+        {"name": "R8", "aliases": []}
+      ]
+    },
+    {
+      "name": "Subaru",
+      "aliases": [],
+      "models": [
+        {"name": "XV", "aliases": []}
       ]
     }
   ]
