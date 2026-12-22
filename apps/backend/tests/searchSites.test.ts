@@ -203,7 +203,8 @@ describe("searchSites", () => {
     expect(statusEvents(events)).toContainEqual({ type: "site_status", ...expected });
     expect(events).toContainEqual({
       type: "detail",
-      text: "[beta] 1 auto guardado, 1 publicación no se pudo leer.",
+      text: "1 auto guardado, 1 publicación no se pudo leer.",
+      site: "beta",
     });
   });
 
@@ -225,14 +226,14 @@ describe("searchSites", () => {
   it("starts each site from its own URL and tags the activity with the site", async () => {
     const { deps, events } = setup();
     await searchSites(filters, deps);
-    const requests = events.flatMap((e) => (e.type === "request" ? [e.text] : []));
+    const requests = events.flatMap((e) => (e.type === "request" ? [e] : []));
     expect(requests).toEqual(
       expect.arrayContaining([
-        expect.stringMatching(/^\[alpha\] Leyendo la página .*alpha\.test\/start/),
-        expect.stringMatching(/^\[beta\] Leyendo la página .*beta\.test\/start/),
+        expect.objectContaining({ site: "alpha", text: expect.stringMatching(/^Leyendo la página .*alpha\.test\/start/) }),
+        expect.objectContaining({ site: "beta", text: expect.stringMatching(/^Leyendo la página .*beta\.test\/start/) }),
       ])
     );
-    expect(events.some((e) => e.type === "detail" && e.text.startsWith("[alpha]"))).toBe(true);
+    expect(events.some((e) => e.type === "detail" && e.site === "alpha")).toBe(true);
   });
 
   it("runs the sites in parallel, but no more than the limit at once", async () => {

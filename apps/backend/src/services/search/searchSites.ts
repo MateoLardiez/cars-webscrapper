@@ -25,7 +25,7 @@ export type SiteOutcome = SiteStatus & { status: "done" | "failed" };
 // Activity events say which site they come from
 function tagged(site: string, emit: (event: SseEvent) => void): (event: SseEvent) => void {
   return (event) => {
-    if (event.type === "detail" || event.type === "request") emit({ ...event, text: `[${site}] ${event.text}` });
+    if (event.type === "detail" || event.type === "request") emit({ ...event, site });
     else emit(event);
   };
 }
