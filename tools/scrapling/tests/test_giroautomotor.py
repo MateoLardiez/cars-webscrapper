@@ -155,6 +155,14 @@ def test_details_of_a_car():
     }
 
 
+def test_json_ld_numbers_with_a_decimal_point_are_not_read_as_thousands():
+    html = car_page('"price": 16500000', '"price": "16500000.0"')
+    html = html.replace('"value": 116000', '"value": "116000.0"')
+    listing = parse_listing_details(html, CAR_URL)
+    assert listing["price_original"] == 16500000
+    assert listing["km"] == 116000
+
+
 def test_the_price_keeps_its_currency():
     listing = parse_listing_details(car_page('"priceCurrency": "ARS"', '"priceCurrency": "USD"'), CAR_URL)
     assert listing["currency_original"] == "USD"
