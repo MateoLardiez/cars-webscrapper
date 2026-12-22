@@ -1,4 +1,4 @@
-import { Routes, Route, NavLink, Link } from "react-router-dom";
+import { Routes, Route, NavLink, Link, useLocation } from "react-router-dom";
 import { LoaderCircle } from "lucide-react";
 import { SearchStreamProvider, useSearchStreamContext } from "./context/SearchStreamContext.js";
 import SearchPage from "./pages/SearchPage.js";
@@ -6,10 +6,12 @@ import HistoryPage from "./pages/HistoryPage.js";
 import HistoryDetailPage from "./pages/HistoryDetailPage.js";
 import NotFoundPage from "./pages/NotFoundPage.js";
 import { RouteAnnouncer } from "./components/RouteAnnouncer.js";
+import ErrorBoundary from "./components/ErrorBoundary.js";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 export default function App() {
+  const location = useLocation();
   return (
     <SearchStreamProvider>
       <div className="flex min-h-dvh flex-col">
@@ -25,12 +27,15 @@ export default function App() {
           </div>
         </header>
         <main className="mx-auto w-full max-w-6xl flex-1 px-6 py-10 sm:px-8">
-          <Routes>
-            <Route path="/" element={<SearchPage />} />
-            <Route path="/history" element={<HistoryPage />} />
-            <Route path="/history/:id" element={<HistoryDetailPage />} />
-            <Route path="*" element={<NotFoundPage />} />
-          </Routes>
+          {/* key: a new page starts with a fresh boundary, so an error does not stick across pages */}
+          <ErrorBoundary key={location.pathname}>
+            <Routes>
+              <Route path="/" element={<SearchPage />} />
+              <Route path="/history" element={<HistoryPage />} />
+              <Route path="/history/:id" element={<HistoryDetailPage />} />
+              <Route path="*" element={<NotFoundPage />} />
+            </Routes>
+          </ErrorBoundary>
         </main>
         <RouteAnnouncer />
         <footer className="border-t py-6 text-center text-xs text-muted-foreground">
