@@ -725,6 +725,21 @@ describe("runPipeline without an exchange rate", () => {
     expect(events.filter((event) => event.type === "detail" && event.text.startsWith(unavailable))).toHaveLength(1);
   });
 
+  it("asks for the rate again on the next batch, so a recovered API is used", async () => {
+    const { deps, saved } = setupDown(threeCars);
+    deps.toUsd.mockRejectedValueOnce(new SafeError(unavailable)).mockImplementation(async (amount) => amount / ARS_PER_USD);
+    // The third car is in pesos and on the second page, so in another batch
+    const site: Record<string, ListingDetails> = { ...threeCars.listings, [`${BASE}/3`]: listing(3) };
+    deps.extractor.details = async (urls) => ({
+      supported: true,
+      results: urls.map((url) => ({ url, listing: site[url]! })),
+    });
+
+    await runPipeline("start", noPrice, deps);
+
+    expect(saved.map((car) => car.priceUsd)).toEqual([null, null, 9000]);
+  });
+
   it.each([
     ["maximum", { maxPriceUsd: 10000 }],
     ["minimum", { minPriceUsd: 5000 }],

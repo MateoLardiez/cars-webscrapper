@@ -55,11 +55,13 @@ async function priceInUsd(amount: number | null, toUsd: ToUsd): Promise<number |
 
 type ListingPrice = (amount: number | null) => Promise<number | null>;
 
-// USD price of the listings to save. Only a price filter needs it: without one, a
+// USD price of the listings of one batch. Only a price filter needs it: without one, a
 // missing exchange rate leaves the price unknown instead of failing the site.
-function listingPrice(filters: SearchFilters, deps: PipelineDeps): ListingPrice {
+// `warned` holds the currencies already reported, once per site.
+function listingPrice(filters: SearchFilters, deps: PipelineDeps, warned: Set<string>): ListingPrice {
   if (hasPriceFilter(filters)) return (amount) => priceInUsd(amount, deps.toUsd);
-  // A failed rate is not cached: asking again could wait for a timeout on every car
+  // A failed rate is not cached: asking again could wait for a timeout on every car,
+  // so it is asked once per batch, and the next batch picks up a recovered API
   const unavailable = new Set<string>();
   return async (amount) => {
     if (amount === null) return null;
@@ -69,8 +71,11 @@ function listingPrice(filters: SearchFilters, deps: PipelineDeps): ListingPrice 
       return await deps.toUsd(amount, currency);
     } catch (err) {
       unavailable.add(currency);
-      const reason = failureReason(err, `No se pudo obtener la cotización de ${currency}`);
-      deps.emit({ type: "detail", text: `${reason}: los autos en ${currency} se guardan sin precio en USD.` });
+      if (!warned.has(currency)) {
+        warned.add(currency);
+        const reason = failureReason(err, `No se pudo obtener la cotización de ${currency}`);
+        deps.emit({ type: "detail", text: `${reason}: los autos en ${currency} pueden quedar sin precio en USD.` });
+      }
       return null;
     }
   };
@@ -202,11 +207,12 @@ export async function runPipeline(
     return deps.extractor.details(links);
   };
 
-  const toPriceUsd = listingPrice(filters, deps);
+  const warnedRates = new Set<string>();
 
   // Saves the matches of a batch. A link that could not be read stays in
   // `unreadable` until a later read of it works.
   const saveResults = async (results: DetailResult[]): Promise<void> => {
+    const toPriceUsd = listingPrice(filters, deps, warnedRates);
     for (const result of results) {
       if (!("listing" in result)) {
         // A listing that no longer exists is skipped, not a failure of the search
