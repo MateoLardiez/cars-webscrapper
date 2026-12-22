@@ -17,6 +17,9 @@ from scrapling.fetchers import FetcherSession
 
 TIMEOUT_SECONDS = 15
 RETRY_DELAY_SECONDS = 2.0
+# For `StealthyFetcher.fetch`. The timeout (ms) is of each wait on the page, not of
+# the whole load, and `retries` counts attempts (Scrapling's defaults: 30 s and 3)
+BROWSER_LIMITS = {"timeout": 20_000, "retries": 1}
 
 Body = TypeVar("Body")
 
