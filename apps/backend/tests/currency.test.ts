@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createRateCache, createUsdConverter } from "../src/services/search/currency.js";
+import { createRateCache, createUsdConverter, currencyByAmount } from "../src/services/search/currency.js";
 
 function fakeFetch(responses: Response[]) {
   const urls: string[] = [];
@@ -19,6 +19,17 @@ function converter(fn: typeof fetch, extra: Parameters<typeof createUsdConverter
 }
 
 afterEach(() => vi.restoreAllMocks());
+
+describe("currencyByAmount", () => {
+  it.each<[number, string]>([
+    [11_000, "USD"],
+    [999_999, "USD"],
+    [1_000_000, "ARS"],
+    [25_000_000, "ARS"],
+  ])("reads %d as %s", (amount, currency) => {
+    expect(currencyByAmount(amount)).toBe(currency);
+  });
+});
 
 describe("createUsdConverter", () => {
   it("returns USD amounts without a request", async () => {

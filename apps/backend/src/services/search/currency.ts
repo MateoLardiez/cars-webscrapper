@@ -12,6 +12,14 @@ export interface UsdConverter {
   usdRate: UsdRate;
 }
 
+const MIN_ARS_AMOUNT = 1_000_000;
+
+// Sites mislabel prices (dollars shown as "$"), so the amount alone decides the
+// currency of a listed price
+export function currencyByAmount(amount: number): "ARS" | "USD" {
+  return amount < MIN_ARS_AMOUNT ? "USD" : "ARS";
+}
+
 const REQUEST_TIMEOUT_MS = 10_000;
 const RATE_TTL_MS = 60 * 60 * 1000;
 
