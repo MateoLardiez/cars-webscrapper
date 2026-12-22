@@ -72,8 +72,9 @@ Por último, saltá al paso 7.
    Ignorá su fase 5 y sus cambios de estado: el cierre lo define este prompt.
    - Dejá el plan como comentario en la task, con el formato del skill.
    - Editá **solo** archivos dentro de `{{WORKTREE}}` y de las carpetas permitidas.
-5. **Verificá** desde `{{WORKTREE}}`: `npm test` y `npm run build`, más
-   `cd tools/scrapling && uv run pytest` si tocaste Python. Todo tiene que pasar.
+5. **Verificá** desde `{{WORKTREE}}`: `npm test`, `npm run lint -- --max-warnings=0` y
+   `npm run build`, más `cd tools/scrapling && uv run pytest` si tocaste Python. Todo tiene que
+   pasar. El CI corre el lint: si el skill dice que no funciona, está desactualizado.
 6. **Publicá:**
    - `git add` solo de los archivos que cambiaste (nunca `node_modules`, `.venv` ni archivos generados).
    - Commit en inglés, estilo conventional commit, terminando con la línea `Kaneo: CW-{{TASK_NUMBER}}`
