@@ -77,7 +77,7 @@ function unfinishedBlockers(task: Task, blocks: Block[], tasksById: Map<string, 
  * Fills up to `maxAgents` slots. Finishing open PRs comes before starting new tasks.
  * @param needsFix ids of in-review agent tasks whose PR has findings or conflicts the agent should fix.
  * @param inFlight ids of the tasks this dispatcher is already working on (agent running or waiting for Crysk).
- * @param held ids of tasks no agent may take yet. No agent is running on them, so they take no slot.
+ * @param held ids of tasks no agent may take yet. Holding one takes no slot by itself: one in in-progress still does.
  */
 export function decide(
   tasks: Task[],
