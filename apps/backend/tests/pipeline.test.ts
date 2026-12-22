@@ -220,6 +220,27 @@ describe("runPipeline", () => {
     expect(result).toEqual({ kind: "done", saved: 1, unreadable: 0, missingData: 0 });
   });
 
+  it("checks the saved cars again before each batch of details", async () => {
+    const dedupeClaims = new Map<string, Promise<void>>();
+    const cards = Array.from({ length: 11 }, (_, i) => card(i + 1, { dedupe_key: `asofix:${i + 1}` }));
+    const { deps, detailCalls, saved } = setup({
+      pages: { p1: page(cards) },
+      listings: Object.fromEntries(cards.map((_, i) => [`${BASE}/${i + 1}`, listing(i + 1)])),
+    });
+    const extractor = deps.extractor;
+    const details = extractor.details.bind(extractor);
+    // The other site saves car 11 while the first batch of details is being read
+    extractor.details = async (urls) => {
+      if (detailCalls.length === 0) dedupeClaims.set("asofix:11", Promise.resolve());
+      return details(urls);
+    };
+
+    await runPipeline("p1", filters, { ...deps, dedupeClaims });
+
+    expect(detailCalls.map((urls) => urls.length)).toEqual([10]);
+    expect(saved).toHaveLength(10);
+  });
+
   it("opens a card whose car another site failed to save", async () => {
     const failed = Promise.reject(new Error("database is locked"));
     failed.catch(() => {});

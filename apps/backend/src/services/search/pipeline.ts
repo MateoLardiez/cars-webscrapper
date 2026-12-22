@@ -194,6 +194,7 @@ export async function runPipeline(
   const savedLinks = new Set<string>();
   const unreadable = new Set<string>(); // links whose page could not be read
   const missingData = new Set<string>(); // links skipped only for unknown data
+  const dedupeKeys = new Map<string, string | undefined>(); // dedupe key of each candidate link
   let saved = 0;
   let pageUrl: string | null = url;
   const readPages = new Set<string>();
@@ -220,6 +221,15 @@ export async function runPipeline(
   const requestDetails = (links: string[]) => {
     deps.emit({ type: "request", text: `Leyendo ${counted(links.length, "publicación", "publicaciones")}` });
     return deps.extractor.details(links);
+  };
+
+  // Drops the links whose car another site has saved since the card was listed
+  const unsavedLinks = async (links: string[]): Promise<string[]> => {
+    const kept: string[] = [];
+    for (const link of links) {
+      if (!(await savedElsewhere(dedupeKeys.get(link), deps.dedupeClaims))) kept.push(link);
+    }
+    return kept;
   };
 
   const warnedRates = new Set<string>();
@@ -257,9 +267,11 @@ export async function runPipeline(
   const retry = async (links: string[]): Promise<void> => {
     for (const batch of inBatches(links, batchSize)) {
       if (deps.signal?.aborted) return;
+      const pending = await unsavedLinks(batch);
+      if (pending.length === 0) continue;
       let details: DetailsResult;
       try {
-        details = await requestDetails(batch);
+        details = await requestDetails(pending);
       } catch (err) {
         deps.emit({ type: "detail", text: `Falló el reintento: ${failureReason(err, "Retry failed")}` });
         continue;
@@ -306,8 +318,10 @@ export async function runPipeline(
         const priceUsd = hasPriceFilter(filters) ? await priceInUsd(card.price, deps.toUsd) : null;
         if (!isCandidate({ ...card, priceUsd, color: null }, filters)) continue;
         if (card.listing) complete.push({ url: card.link, listing: card.listing });
-        // The car is already saved by another site: its details are not needed
-        else if (!(await savedElsewhere(card.dedupe_key, deps.dedupeClaims))) candidates.push(card.link);
+        else {
+          candidates.push(card.link);
+          dedupeKeys.set(card.link, card.dedupe_key);
+        }
       }
       deps.emit({
         type: "detail",
@@ -317,7 +331,9 @@ export async function runPipeline(
 
       for (const batch of inBatches(candidates, batchSize)) {
         if (deps.signal?.aborted) return cancelled();
-        const details = await requestDetails(batch);
+        const pending = await unsavedLinks(batch);
+        if (pending.length === 0) continue;
+        const details = await requestDetails(pending);
         if (!details.supported) return { kind: "unsupported" };
         if ("error" in details) return failed(adapterReason(details.error, "Could not read the details"));
         await saveResults(details.results);
