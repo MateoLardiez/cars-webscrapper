@@ -64,6 +64,37 @@ describe("createExtractor", () => {
     expect(await extractor.list("https://www.kavak.com/ar")).toEqual(page);
   });
 
+  it("keeps the whole car a card may carry", async () => {
+    const listing = {
+      name: "Ford Ka",
+      brand: "Ford",
+      model: "Ka",
+      year: 2018,
+      km: 75368,
+      price_original: 12140000,
+      currency_original: "ARS",
+      transmission: "Manual",
+      color: "Gris",
+      characteristics: "Hatchback, Nafta",
+      link: "https://a.com/1",
+    };
+    const card = {
+      name: "Ford Ka",
+      brand: "Ford",
+      model: "Ka",
+      link: "https://a.com/1",
+      year: 2018,
+      km: 75368,
+      transmission: "Manual",
+      price: 12140000,
+      currency: "ARS",
+      listing,
+    };
+    const page = { supported: true, url_used: "https://a.com", listings: [card], next_page_url: null };
+    const { extractor } = cliReturning(page);
+    expect(await extractor.list("https://a.com")).toEqual(page);
+  });
+
   it("parses details with a failing listing in the batch", async () => {
     const result = {
       supported: true,

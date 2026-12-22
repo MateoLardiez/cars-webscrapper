@@ -248,27 +248,22 @@ def is_results_page(text: str) -> bool:
 
 
 def parse_listing_cards(text: str, base_url: str) -> list[dict[str, Any]]:
-    """One card per car in a results answer."""
+    """One card per car in a results answer. The results query asks the same
+    fields as the car page's, so each card carries the whole car in `listing`."""
     cards = []
     for item in _items(text)[0]:
         if not item.get("url_key"):
             continue
         car = _car(item)
         del car["currency"]  # the service adds CARD_CURRENCY to every card
-        cards.append(car)
+        cards.append({**car, "listing": _listing(item)})
     return cards
 
 
-def parse_listing_details(text: str, url: str) -> dict[str, Any]:
-    """Fields of one car. A car no longer in stock is not in the answer."""
-    if is_results_page(text) and not _items(text)[0]:
-        raise ListingGone("Listing not available (not in stock)")
-    items = [i for i in _items(text)[0] if i.get("url_key")]
-    if not items:
-        raise ValueError("No car data in the API answer")
-    item = items[0]
+def _listing(item: dict[str, Any]) -> dict[str, Any]:
+    """The full fields of one car."""
     car = _car(item)
-    colors = [_display(c.get("name", "").strip()) for c in item.get("color_data") or [] if c.get("name", "").strip()]
+    names = [((c or {}).get("name") or "").strip() for c in item.get("color_data") or []]
     parts = [
         (item.get("carone_version_description") or "").strip() or None,
         _display(_label(item.get("carone_type_data"))),
@@ -283,10 +278,20 @@ def parse_listing_details(text: str, url: str) -> dict[str, Any]:
         "price_original": car["price"],
         "currency_original": car["currency"],
         "transmission": car["transmission"],
-        "color": ", ".join(c for c in colors if c) or None,
+        "color": ", ".join(_display(n) for n in names if n) or None,
         "characteristics": ", ".join(p for p in parts if p) or None,
         "link": car["link"],
     }
+
+
+def parse_listing_details(text: str, url: str) -> dict[str, Any]:
+    """Fields of one car. A car no longer in stock is not in the answer."""
+    if is_results_page(text) and not _items(text)[0]:
+        raise ListingGone("Listing not available (not in stock)")
+    items = [i for i in _items(text)[0] if i.get("url_key")]
+    if not items:
+        raise ValueError("No car data in the API answer")
+    return _listing(items[0])
 
 
 def next_page_url(text: str, current_url: str) -> str | None:
