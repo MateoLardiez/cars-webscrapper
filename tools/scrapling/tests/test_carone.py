@@ -78,6 +78,17 @@ def test_details_of_one_car():
     }
 
 
+@pytest.mark.parametrize("colors", [[{"name": None}], [None]])
+def test_a_car_with_a_broken_color_does_not_break_the_results_page(colors):
+    answer = json.loads(fixture("carone_list.json"))
+    answer["products"]["items"][0]["color_data"] = colors
+
+    cards = parse_listing_cards(json.dumps(answer), START)
+
+    assert len(cards) == 4
+    assert cards[0]["listing"]["color"] is None
+
+
 def test_car_out_of_stock_is_not_a_listing():
     empty = json.dumps({"products": {"page_info": {}, "items": []}})
     with pytest.raises(ValueError, match="not available"):

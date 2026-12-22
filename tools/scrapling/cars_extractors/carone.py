@@ -263,7 +263,7 @@ def parse_listing_cards(text: str, base_url: str) -> list[dict[str, Any]]:
 def _listing(item: dict[str, Any]) -> dict[str, Any]:
     """The full fields of one car."""
     car = _car(item)
-    colors = [_display(c.get("name", "").strip()) for c in item.get("color_data") or [] if c.get("name", "").strip()]
+    names = [((c or {}).get("name") or "").strip() for c in item.get("color_data") or []]
     parts = [
         (item.get("carone_version_description") or "").strip() or None,
         _display(_label(item.get("carone_type_data"))),
@@ -278,7 +278,7 @@ def _listing(item: dict[str, Any]) -> dict[str, Any]:
         "price_original": car["price"],
         "currency_original": car["currency"],
         "transmission": car["transmission"],
-        "color": ", ".join(c for c in colors if c) or None,
+        "color": ", ".join(_display(n) for n in names if n) or None,
         "characteristics": ", ".join(p for p in parts if p) or None,
         "link": car["link"],
     }
