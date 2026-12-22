@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
+import { counted } from "@/lib/counted";
 import { isAtBottom, type Feed } from "@/lib/activityFeed";
 import { cn } from "@/lib/utils";
 import { describeDoneSite, describeFailureDetail, isPartialSite } from "@/lib/searchStatus";
@@ -119,6 +120,6 @@ function getText(e: FeedEvent): string {
     case "extraction_failed":
       return e.reason;
     case "done":
-      return `${e.carsFound} autos · ${(e.durationMs / 1000).toFixed(1)} s`;
+      return `${counted(e.carsFound, "auto", "autos")} · ${(e.durationMs / 1000).toFixed(1)} s`;
   }
 }
