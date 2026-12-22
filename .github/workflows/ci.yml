@@ -42,6 +42,9 @@ jobs:
       - name: Typecheck factory UI
         run: npx tsc --noEmit -p tools/factory/ui
 
+      - name: Typecheck factory
+        run: npx tsc --noEmit -p tools/factory
+
       # Lint and build go last: a failure here does not skip the tests or typechecks above.
       - name: Lint
         run: npm run lint -- --max-warnings=0

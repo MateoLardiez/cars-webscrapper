@@ -1,0 +1,25 @@
+{
+  "compilerOptions": {
+    "module": "nodenext",
+    "target": "esnext",
+    "types": ["node"],
+    // The sources import each other with their `.ts` extension, and tsx runs them as they are.
+    "allowImportingTsExtensions": true,
+    // Only type checking: tsx runs the TypeScript directly, nothing is emitted.
+    "noEmit": true,
+
+    // Stricter Typechecking Options
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+
+    // Recommended Options
+    "strict": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "noUncheckedSideEffectImports": true,
+    "moduleDetection": "force",
+    "skipLibCheck": true
+  },
+  "include": ["dispatcher.ts", "lib"],
+  "exclude": ["ui", "node_modules"]
+}

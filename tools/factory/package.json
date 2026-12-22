@@ -2,12 +2,15 @@
   "name": "@cars-webscrapper/factory",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "scripts": {
     "dispatch": "tsx dispatcher.ts",
     "test": "vitest run --dir lib"
   },
   "devDependencies": {
+    "@types/node": "^25.6.0",
     "tsx": "^4.23.15",
+    "typescript": "^6.0.3",
     "vitest": "^5.1.0"
   }
 }
