@@ -930,26 +930,27 @@
           "name": "Serie 2",
           "aliases": [
             "Serie2"
-          ]
+          ],
+          "pattern": "m?2[1-4]\\d(?:i|d)?"
         },
         {
           "name": "Serie 3",
           "aliases": [
-            "Serie3",
-            "323i",
-            "325i",
-            "330"
-          ]
+            "Serie3"
+          ],
+          "pattern": "m?3[1-4]\\d(?:i|d|ti)?"
         },
         {
           "name": "Serie 4",
           "aliases": [
             "Serie4"
-          ]
+          ],
+          "pattern": "m?4[1-4]\\d(?:i|d)?"
         },
         {
           "name": "Serie M",
-          "aliases": []
+          "aliases": [],
+          "pattern": "m[2-8]"
         },
         {
           "name": "X2",
@@ -1166,11 +1167,13 @@
         },
         {
           "name": "NX",
-          "aliases": []
+          "aliases": [],
+          "pattern": "nx ?\\d{3}h?"
         },
         {
           "name": "RC",
-          "aliases": []
+          "aliases": [],
+          "pattern": "rc ?\\d{3}h?"
         }
       ]
     },
@@ -1227,43 +1230,51 @@
         },
         {
           "name": "EQA",
-          "aliases": []
+          "aliases": [],
+          "pattern": "eqa ?\\d{2,3}[a-z]?"
         },
         {
           "name": "GL",
           "aliases": [
             "Clase GL"
-          ]
+          ],
+          "pattern": "gl ?\\d{2,3}[a-z]?"
         },
         {
           "name": "GLA",
           "aliases": [
             "Clase GLA"
-          ]
+          ],
+          "pattern": "gla ?\\d{2,3}[a-z]?"
         },
         {
           "name": "GLB",
           "aliases": [
             "Clase GLB"
-          ]
+          ],
+          "pattern": "glb ?\\d{2,3}[a-z]?"
         },
         {
           "name": "GLE",
           "aliases": [
             "Clase GLE"
-          ]
+          ],
+          "pattern": "gle ?\\d{2,3}[a-z]?"
         },
         {
           "name": "GT",
-          "aliases": []
+          "aliases": [],
+          "pattern": "gt ?\\d{2,3}[a-z]?"
         },
         {
           "name": "SL",
-          "aliases": []
+          "aliases": [],
+          "pattern": "sl ?\\d{2,3}[a-z]?"
         },
         {
           "name": "SLK",
-          "aliases": []
+          "aliases": [],
+          "pattern": "slk ?\\d{2,3}[a-z]?"
         }
       ]
     },
