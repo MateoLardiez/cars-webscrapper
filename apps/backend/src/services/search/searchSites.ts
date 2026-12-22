@@ -43,7 +43,7 @@ async function searchSite(
 
   let outcome: SiteOutcome;
   try {
-    const result = await runPipeline(site.start_url, filters, {
+    const result = await runPipeline(site, filters, {
       ...deps,
       saveCar: (car) => deps.saveCar({ ...car, site: site.id }),
       emit: tagged(site.id, deps.emit),

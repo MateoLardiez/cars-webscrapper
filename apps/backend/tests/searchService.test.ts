@@ -63,7 +63,6 @@ describe("runSearch", () => {
     mocks.searches.markDone.mockResolvedValue({ id: 7, carsFound: 3 });
     mocks.extractor = {
       sites: async () => ({ sites: [{ id: "alpha", start_url: "start", currency: "USD" }] }),
-      site: async () => ({ supported: true, currency: "USD" }),
       list: async () => ({ supported: true, url_used: "start", listings: [], next_page_url: null }),
       details: async () => ({ supported: true, results: [] }),
     };

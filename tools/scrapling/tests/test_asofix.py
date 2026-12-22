@@ -7,7 +7,7 @@ import pytest
 from cars_extractors import asofix, grupoquijada, http
 from cars_extractors.asofix import AsofixSite, price_and_currency
 from cars_extractors.registry import get_adapter
-from cars_extractors.service import get_listing_details, list_listings, site_info
+from cars_extractors.service import get_listing_details, list_listings
 
 FIXTURES = Path(__file__).parent / "fixtures"
 SITE = grupoquijada.SITE
@@ -230,7 +230,6 @@ def test_registered_by_hostname():
     assert get_adapter(START) is grupoquijada
     assert get_adapter(CAR_URL) is grupoquijada
     assert get_adapter("https://grupoquijada.com.ar/") is None
-    assert site_info(START) == {"supported": True, "currency": "ARS"}
 
 
 def test_service_uses_the_adapter_fetch(monkeypatch):

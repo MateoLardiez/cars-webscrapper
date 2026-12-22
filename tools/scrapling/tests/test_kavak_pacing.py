@@ -100,10 +100,9 @@ def test_a_second_network_error_is_reported(monkeypatch):
 
 
 def test_kavak_tells_the_backend_its_limits():
-    assert service.site_info(LIST_URL) == {
-        "supported": True,
-        "currency": "ARS",
-        "max_pages": kavak.MAX_PAGES,
-        "details_batch": kavak.DETAILS_BATCH,
-    }
-    assert "max_pages" not in service.site_info("https://carone.com.ar/comprar")
+    kavak_entry = next(site for site in service.list_sites()["sites"] if site["id"] == "kavak")
+
+    assert kavak_entry["max_pages"] == kavak.MAX_PAGES
+    assert kavak_entry["details_batch"] == kavak.DETAILS_BATCH
+    carone_entry = next(site for site in service.list_sites()["sites"] if site["id"] == "carone")
+    assert "max_pages" not in carone_entry
