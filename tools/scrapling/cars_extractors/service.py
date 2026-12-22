@@ -1,7 +1,7 @@
 """Extraction operations shared by the CLI. All data is read with code, never by an LLM.
 
 Every result has `supported`: False means the site has no adapter, so the caller
-should fall back to the generic agent.
+reports the site as unsupported.
 """
 
 import time
@@ -64,22 +64,8 @@ def _fetcher(adapter: Any, fetch_html: FetchHtml | None) -> FetchHtml:
     return getattr(adapter, "fetch", _fetch_html)
 
 
-def site_info(url: str) -> dict[str, Any]:
-    """Whether the site has an adapter, the currency its result cards use and the
-    limits of a slow one: `max_pages` of a search, `details_batch` per call."""
-    adapter = get_adapter(url)
-    if adapter is None:
-        return dict(UNSUPPORTED)
-    limits = {"max_pages": "MAX_PAGES", "details_batch": "DETAILS_BATCH"}
-    return {
-        "supported": True,
-        "currency": getattr(adapter, "CARD_CURRENCY", None),
-        **{key: getattr(adapter, name) for key, name in limits.items() if hasattr(adapter, name)},
-    }
-
-
 def list_sites() -> dict[str, Any]:
-    """The sites with an adapter and the URL each search starts from."""
+    """The sites with an adapter, with the URL each search starts from and their limits."""
     return {"sites": registered_sites()}
 
 

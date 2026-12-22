@@ -1,9 +1,11 @@
 [project]
-name = "cars-scrapling-mcp"
+name = "cars-scrapling"
 version = "0.0.0"
-description = "Pinned Scrapling MCP server used by the car search agent"
+description = "Pinned Scrapling fetchers and the site adapters of the car search"
 requires-python = ">=3.10,<3.14"
-dependencies = ["scrapling[ai]==0.5.1"]
+# The fetchers extra is what the adapters import (Selector, FetcherSession, StealthyFetcher).
+# The ai extra adds LLM-agent packages, which nothing here imports
+dependencies = ["scrapling[fetchers]==0.5.1"]
 
 [dependency-groups]
 dev = ["pytest==8.4.2"]

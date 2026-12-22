@@ -43,9 +43,19 @@ def get_link_adapter(url: str) -> ModuleType | None:
     return get_adapter(url)
 
 
-def list_sites() -> list[dict[str, str | None]]:
-    """Every site a search can run on, with the URL its search starts from."""
+# Limits of a slow site, read by the backend with the rest of its entry
+_LIMIT_NAMES = {"max_pages": "MAX_PAGES", "details_batch": "DETAILS_BATCH"}
+
+
+def list_sites() -> list[dict[str, str | int | None]]:
+    """Every site a search can run on: the URL its search starts from, its card currency
+    and, when the adapter sets them, its limits (pages of a search, cars per details call)."""
     return [
-        {"id": module.SITE_ID, "start_url": module.START_URL, "currency": getattr(module, "CARD_CURRENCY", None)}
+        {
+            "id": module.SITE_ID,
+            "start_url": module.START_URL,
+            "currency": getattr(module, "CARD_CURRENCY", None),
+            **{key: getattr(module, name) for key, name in _LIMIT_NAMES.items() if hasattr(module, name)},
+        }
         for _, module in _ADAPTERS.values()
     ]

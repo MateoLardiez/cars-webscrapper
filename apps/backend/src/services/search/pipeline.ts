@@ -2,18 +2,20 @@ import { CANCELLED_REASON, type SseEvent } from "@cars-webscrapper/shared";
 import type { CreateCarInput } from "../../repositories/carRepository.js";
 import { canonicalColor } from "./colors.js";
 import { currencyByAmount, type ToUsd, type UsdRate } from "./currency.js";
-import type { DetailsResult, Extractor, ListingDetails, SiteFilters } from "./extractorClient.js";
+import type { DetailsResult, Extractor, ListingDetails, SiteEntry, SiteFilters } from "./extractorClient.js";
 import { adapterReason, failureReason } from "./failureReason.js";
 import { canonicalTransmission, isCandidate, matchesFilters, onlyLacksData, type SearchFilters } from "./filters.js";
 
 // Pages read per site. A broad search (see `isBroadSearch`) may be cut; any other
 // one must bring every car, so its limit only guards against endless pagination.
-// A site can set a lower page limit and smaller batches of details (see `SiteInfo`).
+// A site can set a lower page limit and smaller batches of details (see `SiteEntry`).
 export const BROAD_MAX_PAGES = 50;
 export const SAFETY_MAX_PAGES = 500;
 export const DETAILS_BATCH = 10;
 
 export type NewCar = Omit<CreateCarInput, "searchId">;
+
+export type DedupeClaims = Map<string, Promise<void>>;
 
 type DetailResult = Extract<DetailsResult, { results: unknown }>["results"][number];
 
@@ -25,7 +27,7 @@ export interface PipelineDeps {
   emit: (event: SseEvent) => void;
   // Save of each dedupe key claimed so far in this search (in progress or done),
   // shared by every site so the same car is saved once
-  dedupeClaims?: Map<string, Promise<void>>;
+  dedupeClaims?: DedupeClaims;
   // Once aborted, no new page or batch of details is requested
   signal?: AbortSignal;
 }
@@ -120,6 +122,19 @@ async function saveIfMatches(
   return "saved";
 }
 
+// Whether another site has saved the car of this key, or is saving it now. If that
+// save fails the car is not saved, so this site has to read it.
+async function savedElsewhere(key: string | undefined, claims: DedupeClaims | undefined): Promise<boolean> {
+  const pending = key === undefined ? undefined : claims?.get(key);
+  if (pending === undefined) return false;
+  try {
+    await pending;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function toNewCar(listing: ListingDetails, priceUsd: number | null): NewCar {
   return {
     name: listing.name ?? listing.model ?? "Sin nombre",
@@ -171,7 +186,7 @@ function counted(count: number, singular: string, plural: string): string {
 // Deterministic search: list results, pre-filter the cards, open the
 // candidates and save the ones that match. No LLM involved.
 export async function runPipeline(
-  url: string,
+  site: SiteEntry,
   filters: SearchFilters,
   deps: PipelineDeps
 ): Promise<PipelineResult> {
@@ -179,8 +194,9 @@ export async function runPipeline(
   const savedLinks = new Set<string>();
   const unreadable = new Set<string>(); // links whose page could not be read
   const missingData = new Set<string>(); // links skipped only for unknown data
+  const dedupeKeys = new Map<string, string | undefined>(); // dedupe key of each candidate link
   let saved = 0;
-  let pageUrl: string | null = url;
+  let pageUrl: string | null = site.start_url;
   const readPages = new Set<string>();
   let maxPages = isBroadSearch(filters) ? BROAD_MAX_PAGES : SAFETY_MAX_PAGES;
   let batchSize = DETAILS_BATCH;
@@ -205,6 +221,17 @@ export async function runPipeline(
   const requestDetails = (links: string[]) => {
     deps.emit({ type: "request", text: `Leyendo ${counted(links.length, "publicación", "publicaciones")}` });
     return deps.extractor.details(links);
+  };
+
+  // Drops the links whose car another site has saved since the card was listed. Such a
+  // link is not unreadable anymore, even if an earlier read of it failed.
+  const unsavedLinks = async (links: string[]): Promise<string[]> => {
+    const kept: string[] = [];
+    for (const link of links) {
+      if (await savedElsewhere(dedupeKeys.get(link), deps.dedupeClaims)) unreadable.delete(link);
+      else kept.push(link);
+    }
+    return kept;
   };
 
   const warnedRates = new Set<string>();
@@ -242,9 +269,11 @@ export async function runPipeline(
   const retry = async (links: string[]): Promise<void> => {
     for (const batch of inBatches(links, batchSize)) {
       if (deps.signal?.aborted) return;
+      const pending = await unsavedLinks(batch);
+      if (pending.length === 0) continue;
       let details: DetailsResult;
       try {
-        details = await requestDetails(batch);
+        details = await requestDetails(pending);
       } catch (err) {
         deps.emit({ type: "detail", text: `Falló el reintento: ${failureReason(err, "Retry failed")}` });
         continue;
@@ -259,8 +288,6 @@ export async function runPipeline(
 
   try {
     if (deps.signal?.aborted) return cancelled();
-    const site = await deps.extractor.site(url);
-    if (!site.supported) return { kind: "unsupported" };
     maxPages = Math.min(maxPages, site.max_pages ?? maxPages);
     batchSize = Math.min(batchSize, site.details_batch ?? batchSize);
     const siteFilters = await toSiteFilters(filters, site.currency, deps.usdRate);
@@ -291,7 +318,10 @@ export async function runPipeline(
         const priceUsd = hasPriceFilter(filters) ? await priceInUsd(card.price, deps.toUsd) : null;
         if (!isCandidate({ ...card, priceUsd, color: null }, filters)) continue;
         if (card.listing) complete.push({ url: card.link, listing: card.listing });
-        else candidates.push(card.link);
+        else {
+          candidates.push(card.link);
+          dedupeKeys.set(card.link, card.dedupe_key);
+        }
       }
       deps.emit({
         type: "detail",
@@ -301,7 +331,9 @@ export async function runPipeline(
 
       for (const batch of inBatches(candidates, batchSize)) {
         if (deps.signal?.aborted) return cancelled();
-        const details = await requestDetails(batch);
+        const pending = await unsavedLinks(batch);
+        if (pending.length === 0) continue;
+        const details = await requestDetails(pending);
         if (!details.supported) return { kind: "unsupported" };
         if ("error" in details) return failed(adapterReason(details.error, "Could not read the details"));
         await saveResults(details.results);
@@ -312,7 +344,7 @@ export async function runPipeline(
   } catch (err) {
     // The abort kills the request in progress, which then throws
     if (deps.signal?.aborted) return cancelled();
-    return failed(failureReason(err, `Search of ${url} failed`));
+    return failed(failureReason(err, `Search of ${site.start_url} failed`));
   }
   // An abort during the last batch or retry of the last page has no later check to stop it
   if (deps.signal?.aborted) return cancelled();

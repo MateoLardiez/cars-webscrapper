@@ -7,17 +7,23 @@ import type {
   ListingCard,
   ListingDetails,
   ListResult,
+  SiteEntry,
   SiteFilters,
-  SiteInfo,
 } from "../src/services/search/extractorClient.js";
 import type { SearchFilters } from "../src/services/search/filters.js";
 import {
   BROAD_MAX_PAGES,
-  runPipeline,
+  runPipeline as runSitePipeline,
   SAFETY_MAX_PAGES,
   toSiteFilters,
   type NewCar,
+  type PipelineDeps,
 } from "../src/services/search/pipeline.js";
+
+// Every test reads a site whose cards are in ARS. `limits` sets the ones a slow site declares
+type SiteLimits = Pick<SiteEntry, "max_pages" | "details_batch">;
+const runPipeline = (url: string, filters: SearchFilters, deps: PipelineDeps, limits: SiteLimits = {}) =>
+  runSitePipeline({ id: "test", start_url: url, currency: "ARS", ...limits }, filters, deps);
 
 const BASE = "https://www.kavak.com/ar/venta";
 const ARS_PER_USD = 1000;
@@ -71,7 +77,6 @@ function listing(id: number, overrides: Partial<ListingDetails> = {}): ListingDe
 interface FakeSite {
   pages: Record<string, ListResult>;
   listings: Record<string, ListingDetails>;
-  info?: SiteInfo;
 }
 
 function setup(site: FakeSite) {
@@ -82,9 +87,6 @@ function setup(site: FakeSite) {
   const extractor: Extractor = {
     async sites() {
       return { sites: [] };
-    },
-    async site() {
-      return site.info ?? { supported: true, currency: "ARS" };
     },
     async list(url, filters) {
       listCalls.push({ url, filters });
@@ -122,12 +124,11 @@ function page(cards: ListingCard[], next: string | null = null): ListResult {
 describe("runPipeline", () => {
   it("reports unsupported sites so the agent can take over", async () => {
     const { deps, listCalls } = setup({
-      pages: {},
+      pages: { start: { supported: false, error: "No adapter" } },
       listings: {},
-      info: { supported: false, error: "No adapter" },
     });
     expect(await runPipeline("start", filters, deps)).toEqual({ kind: "unsupported" });
-    expect(listCalls).toEqual([]);
+    expect(listCalls.map((call) => call.url)).toEqual(["start"]);
   });
 
   it("finishes a site with no results as done, without opening any listing", async () => {
@@ -202,6 +203,83 @@ describe("runPipeline", () => {
     expect(detailCalls).toEqual([[`${BASE}/3`]]);
     expect(saved.map((car) => car.link)).toEqual([`${BASE}/1`, `${BASE}/3`]);
     expect(result).toEqual({ kind: "done", saved: 2, unreadable: 0, missingData: 0 });
+  });
+
+  it("does not open a card whose car another site already saved", async () => {
+    const dedupeClaims = new Map([["asofix:1", Promise.resolve()]]);
+    const { deps, detailCalls, saved } = setup({
+      pages: {
+        p1: page([card(1, { dedupe_key: "asofix:1" }), card(2, { dedupe_key: "asofix:2" })]),
+      },
+      listings: { [`${BASE}/1`]: listing(1), [`${BASE}/2`]: listing(2) },
+    });
+
+    const result = await runPipeline("p1", filters, { ...deps, dedupeClaims });
+
+    expect(detailCalls).toEqual([[`${BASE}/2`]]);
+    expect(saved.map((car) => car.link)).toEqual([`${BASE}/2`]);
+    expect(result).toEqual({ kind: "done", saved: 1, unreadable: 0, missingData: 0 });
+  });
+
+  it("checks the saved cars again before each batch of details", async () => {
+    const dedupeClaims = new Map<string, Promise<void>>();
+    const cards = Array.from({ length: 11 }, (_, i) => card(i + 1, { dedupe_key: `asofix:${i + 1}` }));
+    const { deps, detailCalls, saved } = setup({
+      pages: { p1: page(cards) },
+      listings: Object.fromEntries(cards.map((_, i) => [`${BASE}/${i + 1}`, listing(i + 1)])),
+    });
+    const extractor = deps.extractor;
+    const details = extractor.details.bind(extractor);
+    // The other site saves car 11 while the first batch of details is being read
+    extractor.details = async (urls) => {
+      if (detailCalls.length === 0) dedupeClaims.set("asofix:11", Promise.resolve());
+      return details(urls);
+    };
+
+    await runPipeline("p1", filters, { ...deps, dedupeClaims });
+
+    expect(detailCalls.map((urls) => urls.length)).toEqual([10]);
+    expect(saved).toHaveLength(10);
+  });
+
+  it("opens a card whose car another site failed to save", async () => {
+    const failed = Promise.reject(new Error("database is locked"));
+    failed.catch(() => {});
+    const { deps, detailCalls, saved } = setup({
+      pages: { p1: page([card(1, { dedupe_key: "asofix:1" })]) },
+      listings: { [`${BASE}/1`]: listing(1) },
+    });
+
+    const result = await runPipeline("p1", filters, { ...deps, dedupeClaims: new Map([["asofix:1", failed]]) });
+
+    expect(detailCalls).toEqual([[`${BASE}/1`]]);
+    expect(saved.map((car) => car.link)).toEqual([`${BASE}/1`]);
+    expect(result).toEqual({ kind: "done", saved: 1, unreadable: 0, missingData: 0 });
+  });
+
+  it("does not count as unreadable a car another site saved after its first read failed", async () => {
+    const dedupeClaims = new Map<string, Promise<void>>();
+    const { deps, detailCalls, saved } = setup({
+      pages: { p1: page([card(1, { dedupe_key: "asofix:1" })]) },
+      listings: { [`${BASE}/1`]: listing(1) },
+    });
+    const extractor = deps.extractor;
+    const details = extractor.details.bind(extractor);
+    let reads = 0;
+    // The first read fails, and the other site saves the car before the retry
+    extractor.details = async (urls) => {
+      reads += 1;
+      if (reads > 1) return details(urls);
+      detailCalls.push(urls);
+      dedupeClaims.set("asofix:1", Promise.resolve());
+      return { supported: true, results: urls.map((url) => ({ url, error: "RuntimeError: HTTP 500" })) };
+    };
+
+    const result = await runPipeline("p1", filters, { ...deps, dedupeClaims });
+
+    expect(detailCalls).toEqual([[`${BASE}/1`]]);
+    expect(saved).toEqual([]);
+    expect(result).toEqual({ kind: "done", saved: 0, unreadable: 0, missingData: 0 });
   });
 
   it("reads a small amount shown in pesos as dollars, on the card and in the details", async () => {
@@ -423,10 +501,9 @@ describe("runPipeline", () => {
   });
 
   it("cuts even a narrow search at the site's own page limit", async () => {
-    const info: SiteInfo = { supported: true, currency: "ARS", max_pages: 2 };
-    const { deps, listCalls, events } = setup({ pages: chain(3), listings: {}, info });
+    const { deps, listCalls, events } = setup({ pages: chain(3), listings: {} });
 
-    expect(await runPipeline("p0", filters, deps)).toEqual({ kind: "done", saved: 0, unreadable: 0, missingData: 0, truncated: true });
+    expect(await runPipeline("p0", filters, deps, { max_pages: 2 })).toEqual({ kind: "done", saved: 0, unreadable: 0, missingData: 0, truncated: true });
     expect(listCalls).toHaveLength(2);
     expect(events).toContainEqual({
       type: "detail",
@@ -437,10 +514,9 @@ describe("runPipeline", () => {
   it("requests details in the batch size of the site", async () => {
     const cards = [card(1), card(2), card(3)];
     const listings = Object.fromEntries(cards.map((c, i) => [c.link, listing(i + 1)]));
-    const info: SiteInfo = { supported: true, currency: "ARS", details_batch: 1 };
-    const { deps, detailCalls } = setup({ pages: { start: page(cards) }, listings, info });
+    const { deps, detailCalls } = setup({ pages: { start: page(cards) }, listings });
 
-    await runPipeline("start", filters, deps);
+    await runPipeline("start", filters, deps, { details_batch: 1 });
 
     expect(detailCalls.map((batch) => batch.length)).toEqual([1, 1, 1]);
   });

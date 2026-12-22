@@ -91,6 +91,12 @@ describe("parseSearchRequest", () => {
     ["a color outside the palette to exclude", { excludeColors: ["dorado"] }],
     ["a year before 1900", { minYear: 1800 }],
     ["a year after next year", { maxYear: new Date().getFullYear() + 2 }],
+    ["a decimal year", { minYear: 2015.5 }],
+    ["a decimal km", { maxKm: 100000.5 }],
+    ["a price of 1e300", { minPriceUsd: 1e300 }],
+    ["a km of 1e300", { minKm: 1e300 }],
+    ["a km above the cap", { maxKm: 10_000_001 }],
+    ["a price above the cap", { maxPriceUsd: 100_000_001 }],
   ])("rejects %s", (_label, body) => {
     const result = parseSearchRequest(body);
     expect(result.ok).toBe(false);
@@ -111,9 +117,46 @@ describe("parseSearchRequest", () => {
   });
 
   it("turns color synonyms into palette names", () => {
-    expect(parseSearchRequest({ includeColors: ["plateado"], excludeColors: ["silver"] })).toMatchObject({
+    expect(parseSearchRequest({ includeColors: ["plateado"], excludeColors: ["negro"] })).toMatchObject({
       ok: true,
-      filters: { includeColors: ["plata"], excludeColors: ["plata"] },
+      filters: { includeColors: ["plata"], excludeColors: ["negro"] },
+    });
+  });
+
+  it("names the field in the messages for decimals and caps", () => {
+    expect(parseSearchRequest({ minYear: 2015.5 })).toEqual({ ok: false, error: "Año: debe ser un número entero" });
+    expect(parseSearchRequest({ minKm: 1e300 })).toEqual({
+      ok: false,
+      error: "Kilometraje: no puede ser mayor que 10.000.000",
+    });
+    expect(parseSearchRequest({ maxPriceUsd: 100_000_001 })).toEqual({
+      ok: false,
+      error: "Precio: no puede ser mayor que 100.000.000",
+    });
+  });
+
+  it("stores a repeated color once", () => {
+    expect(parseSearchRequest({ includeColors: ["rojo", "roja", "rojo"] })).toMatchObject({
+      ok: true,
+      filters: { includeColors: ["rojo"] },
+    });
+  });
+
+  it("rejects a color that is both included and excluded, and names it", () => {
+    expect(parseSearchRequest({ includeColors: ["rojo"], excludeColors: ["rojo"] })).toEqual({
+      ok: false,
+      error: "Colores incluidos y excluidos a la vez: rojo",
+    });
+    expect(parseSearchRequest({ includeColors: ["plateado"], excludeColors: ["silver"] })).toEqual({
+      ok: false,
+      error: "Colores incluidos y excluidos a la vez: plata",
+    });
+  });
+
+  it("accepts a decimal price", () => {
+    expect(parseSearchRequest({ maxPriceUsd: 12345.5 })).toMatchObject({
+      ok: true,
+      filters: { maxPriceUsd: 12345.5 },
     });
   });
 

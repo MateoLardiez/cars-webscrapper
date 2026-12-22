@@ -27,6 +27,19 @@ def test_year_comes_from_the_page_not_the_slug(detail_html):
     assert details["name"] == "Ford Ka 1.5 S Hatchback 2018"
 
 
+def test_json_ld_odometer_with_a_decimal_point_is_not_read_as_thousands(detail_html):
+    assert '"value":147320' in detail_html
+    html = detail_html.replace('"value":147320', '"value":147320.0')
+    assert parse_listing_details(html, SLUG_URL)["km"] == 147320
+
+
+def test_json_ld_odometer_is_always_a_whole_number(detail_html):
+    html = detail_html.replace('"value":147320', '"value":147320.5')
+    km = parse_listing_details(html, SLUG_URL)["km"]
+    assert km == 147320
+    assert isinstance(km, int)
+
+
 def test_detail_fields(detail_html):
     details = parse_listing_details(detail_html, SLUG_URL)
     assert details["km"] == 147320

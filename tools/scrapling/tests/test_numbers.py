@@ -1,6 +1,6 @@
 import pytest
 
-from cars_extractors.numbers import parse_es_ar_number, to_int, whole_number
+from cars_extractors.numbers import parse_es_ar_number, parse_machine_number, to_int, whole_number
 
 
 @pytest.mark.parametrize(
@@ -38,3 +38,24 @@ def test_to_int_reads_text_and_numbers(value, expected):
 )
 def test_whole_number_takes_json_numbers_only(value, expected):
     assert whole_number(value) == expected
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        ("12500000.00", 12500000),
+        ("146000.0", 146000),
+        ("1.5", 1.5),
+        ("2015", 2015),
+        (146000.0, 146000),
+        (146000, 146000),
+        (1.5, 1.5),
+    ],
+)
+def test_parses_machine_format(value, expected):
+    assert parse_machine_number(value) == expected
+
+
+@pytest.mark.parametrize("value", [None, "", "146.000 km", "$12.140.000", "1,5", "sin dato", True])
+def test_machine_parser_rejects_other_formats(value):
+    assert parse_machine_number(value) is None

@@ -231,6 +231,8 @@ class AsofixSite:
                 "km": to_int(item.get("kilometres")),
                 "transmission": _display(strip_text(item.get("car_transmission"))),
                 "price": price,
+                # Same key as the car's details, so the search can skip reading a car another site already saved
+                "dedupe_key": f"asofix:{item['id']}",
             })
         return cards
 

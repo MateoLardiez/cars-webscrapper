@@ -4,6 +4,7 @@ import re
 from typing import Any
 
 _NUMBER = re.compile(r"\d[\d.]*(?:,\d+)?")
+_MACHINE_NUMBER = re.compile(r"\d+(?:\.\d+)?")
 
 
 def parse_es_ar_number(text: str | None) -> int | float | None:
@@ -36,3 +37,20 @@ def whole_number(value: Any) -> int | None:
     """The int of a JSON number (not a string, not a bool). A float is truncated.
     None for anything else, text included."""
     return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def parse_machine_number(value: Any) -> int | float | None:
+    """Parse a number written by a machine (JSON-LD, an API), where the dot is
+    the decimal point: 146000, 146000.0 and "12500000.00" are all numbers.
+    Returns None for anything else, including booleans and text in es-AR format.
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, str):
+        value = value.strip()
+        if not _MACHINE_NUMBER.fullmatch(value):
+            return None
+        value = float(value)
+    if not isinstance(value, (int, float)):
+        return None
+    return int(value) if float(value).is_integer() else value

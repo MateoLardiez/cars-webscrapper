@@ -12,7 +12,7 @@ from cars_extractors import (
     sanblas, tutecars,
 )
 from cars_extractors.registry import get_link_adapter
-from cars_extractors.service import get_listing_details, list_listings, site_info
+from cars_extractors.service import get_listing_details, list_listings
 
 FIXTURES = Path(__file__).parent / "fixtures"
 LIST_URL = "https://www.kavak.com/ar/usados"
@@ -318,11 +318,6 @@ def test_cli_usage_error():
     assert "Usage" in cars_cli.run(["unknown"])["error"]
 
 
-def test_site_info():
-    assert site_info("https://carone.com.ar/comprar") == {"supported": True, "currency": "ARS"}
-    assert site_info("https://www.example.com")["supported"] is False
-
-
 def test_list_applies_filters_to_the_url():
     html = (FIXTURES / "kavak_list.html").read_text()
     requested: list[str] = []
@@ -348,7 +343,7 @@ def test_sites_lists_every_adapter_with_its_start_url():
 
     assert list_sites() == {
         "sites": [
-            {"id": "kavak", "start_url": "https://www.kavak.com/ar/usados", "currency": "ARS"},
+            {"id": "kavak", "start_url": "https://www.kavak.com/ar/usados", "currency": "ARS", "max_pages": 2, "details_batch": 1},
             {"id": "carone", "start_url": "https://carone.com.ar/comprar?carOptions=usados", "currency": "ARS"},
             {"id": "grupoquijada", "start_url": "https://grupoquijada.com.ar/usados", "currency": "ARS"},
             {"id": "avec", "start_url": "https://avec.com.ar/usados", "currency": "ARS"},

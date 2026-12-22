@@ -25,7 +25,7 @@ from .catalog import canonical_brand, canonical_model, normalize, split_brand_mo
 from .http import fetch as http_fetch
 from .http import read_body
 from .errors import ListingGone
-from .numbers import parse_es_ar_number
+from .numbers import parse_es_ar_number, parse_machine_number
 from .text import collapse_text, node_text
 from .transmission import transmission_kind
 from .urls import is_https_on
@@ -70,6 +70,12 @@ def _integer(value: Any) -> int | None:
     if isinstance(value, str):
         value = parse_es_ar_number(value)
     return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def _structured_integer(value: Any) -> int | None:
+    """A number from the JSON-LD of a car page, where the dot is the decimal point."""
+    number = parse_machine_number(value)
+    return int(number) if number is not None else None
 
 
 def parse_listing_cards(html: str, base_url: str) -> list[dict[str, Any]]:
@@ -128,13 +134,13 @@ def parse_listing_details(html: str, url: str) -> dict[str, Any]:
 
     raw_brand = collapse_text((car.get("brand") or {}).get("name")) or ""
     raw_model = collapse_text(car.get("model")) or ""
-    year = _integer(car.get("vehicleModelDate"))
+    year = _structured_integer(car.get("vehicleModelDate"))
     # "Ford FIESTA KD SE 1.6 16V 2015": the year has its own field
     name = (collapse_text(car.get("name")) or f"{raw_brand} {raw_model}").removesuffix(f" {year}")
     version = name.removeprefix(f"{raw_brand} {raw_model}").strip()
     brand = canonical_brand(raw_brand)
 
-    amount, currency = _integer(offer.get("price")), collapse_text(offer.get("priceCurrency"))
+    amount, currency = _structured_integer(offer.get("price")), collapse_text(offer.get("priceCurrency"))
     if not amount or amount <= 0 or not currency:
         amount, currency = None, None
     reserved = "Reservado" if page.css(".big-badge.reservado") else None
@@ -145,7 +151,7 @@ def parse_listing_details(html: str, url: str) -> dict[str, Any]:
         "brand": brand,
         "model": canonical_model(brand, raw_model),
         "year": year,
-        "km": _integer((car.get("mileageFromOdometer") or {}).get("value")),
+        "km": _structured_integer((car.get("mileageFromOdometer") or {}).get("value")),
         "price_original": amount,
         "currency_original": currency,
         "transmission": collapse_text(car.get("vehicleTransmission")) or _transmission(version),
