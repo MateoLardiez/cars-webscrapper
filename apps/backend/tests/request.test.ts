@@ -123,6 +123,18 @@ describe("parseSearchRequest", () => {
     });
   });
 
+  it("names the field in the messages for decimals and caps", () => {
+    expect(parseSearchRequest({ minYear: 2015.5 })).toEqual({ ok: false, error: "Año: debe ser un número entero" });
+    expect(parseSearchRequest({ minKm: 1e300 })).toEqual({
+      ok: false,
+      error: "Kilometraje: no puede ser mayor que 10.000.000",
+    });
+    expect(parseSearchRequest({ maxPriceUsd: 100_000_001 })).toEqual({
+      ok: false,
+      error: "Precio: no puede ser mayor que 100.000.000",
+    });
+  });
+
   it("stores a repeated color once", () => {
     expect(parseSearchRequest({ includeColors: ["rojo", "roja", "rojo"] })).toMatchObject({
       ok: true,

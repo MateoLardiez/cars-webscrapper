@@ -1,4 +1,4 @@
-import type { SearchFilters } from "@cars-webscrapper/shared";
+import { MAX_KM, MAX_PRICE_USD, type SearchFilters } from "@cars-webscrapper/shared";
 
 // The form keeps what the user typed as text, so a half-typed number is not lost
 export interface SearchForm {
@@ -143,8 +143,8 @@ export interface FormErrors {
 // Checks every group at once, so the user can fix all of them in one pass
 export function formErrors(form: SearchForm): FormErrors {
   return {
-    price: rangeError("Precio", form.minPrice, form.maxPrice),
-    km: rangeError("Kilometraje", form.minKm, form.maxKm),
+    price: rangeError("Precio", form.minPrice, form.maxPrice, MAX_PRICE_USD),
+    km: rangeError("Kilometraje", form.minKm, form.maxKm, MAX_KM),
     year: yearError(form.minYear, form.maxYear),
   };
 }
@@ -153,13 +153,17 @@ export function hasFormErrors(errors: FormErrors): boolean {
   return Object.values(errors).some((message) => message !== null);
 }
 
-function rangeError(label: string, minText: string, maxText: string): string | null {
+// `cap` is the largest value the API accepts; the year range has its own check, so it passes none
+function rangeError(label: string, minText: string, maxText: string, cap?: number): string | null {
   if (isInvalid(minText, toNumber) || isInvalid(maxText, toNumber)) {
     return `${label}: usá solo números, con punto para los miles (ej. 15.000)`;
   }
   const min = toNumber(minText);
   const max = toNumber(maxText);
   if ((min !== null && min < 0) || (max !== null && max < 0)) return `${label}: no puede ser negativo`;
+  if (cap !== undefined && ((min !== null && min > cap) || (max !== null && max > cap))) {
+    return `${label}: no puede ser mayor que ${cap.toLocaleString("es-AR")}`;
+  }
   if (min !== null && max !== null && min > max) return `${label}: el mínimo es mayor que el máximo`;
   return null;
 }
