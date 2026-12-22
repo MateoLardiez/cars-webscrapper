@@ -53,10 +53,12 @@ function transmissionVerdict(value: string | null, wanted: SearchFilters["transm
 
 // Both sides go through the palette: the listing may name several colors ("Blanco, Negro")
 // and the names asked for may be synonyms ("plateado").
+// Unlike the other fields, an unknown color passes: many sites never publish it, and the
+// UI marks those cars as unverified.
 function colorVerdict(value: string | null, include: string[], exclude: string[]): Verdict {
   if (include.length === 0 && exclude.length === 0) return "pass";
   const colors = canonicalColors(value);
-  if (colors === null) return "unknown";
+  if (colors === null) return "pass";
   const listed = (names: string[]) =>
     names.some((name) => {
       const color = canonicalColor(name);
@@ -90,7 +92,8 @@ export function onlyLacksData(facts: ListingFacts, filters: SearchFilters): bool
   return results.includes("unknown") && !results.includes("fail");
 }
 
-// Full listing: every filtered field must be known and pass. Better to skip than guess.
+// Full listing: every filtered field must pass, and all but the color must be known.
+// Better to skip than guess.
 export function matchesFilters(facts: ListingFacts, filters: SearchFilters): boolean {
   return verdicts(facts, filters).every((verdict) => verdict === "pass");
 }

@@ -81,7 +81,18 @@ describe("matchesFilters", () => {
 
   it("rejects a listing whose filtered field is unknown", () => {
     expect(matchesFilters({ ...goodCar, priceUsd: null }, exampleFilters)).toBe(false);
-    expect(matchesFilters({ ...goodCar, color: null }, exampleFilters)).toBe(false);
+  });
+
+  it.each([null, ""])("keeps a listing with unknown color %j, with include and exclude lists", (color) => {
+    const car = { ...goodCar, color };
+    expect(matchesFilters(car, { ...noFilters, includeColors: ["rojo"] })).toBe(true);
+    expect(matchesFilters(car, { ...noFilters, excludeColors: ["rojo"] })).toBe(true);
+    expect(matchesFilters(car, exampleFilters)).toBe(true);
+  });
+
+  it("still applies the other filters to a listing with unknown color", () => {
+    expect(matchesFilters({ ...goodCar, color: null, km: 100001 }, exampleFilters)).toBe(false);
+    expect(matchesFilters({ ...goodCar, color: null, transmission: null }, exampleFilters)).toBe(false);
   });
 
   it("applies year ranges", () => {

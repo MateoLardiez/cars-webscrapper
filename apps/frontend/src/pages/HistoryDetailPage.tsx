@@ -2,6 +2,7 @@ import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, RotateCcw, SearchX } from "lucide-react";
 import { useSearchDetail } from "../hooks/useSearchDetail.js";
 import { useDocumentTitle } from "../hooks/useDocumentTitle.js";
+import { filtersByColor } from "@/lib/colorColumn";
 import { searchDetailTitle } from "@/lib/pageTitle";
 import { repeatSearchState } from "@/lib/searchForm";
 import { parseSearchId } from "@/lib/searchId";
@@ -98,7 +99,7 @@ export default function HistoryDetailPage() {
       <section>
         <h2 className="text-sm font-semibold">Resultados</h2>
         <div className="mt-3">
-          <ResultsTable cars={data.cars} loading={running} />
+          <ResultsTable cars={data.cars} loading={running} colorFiltered={filtersByColor(data.filters)} />
         </div>
       </section>
     </div>
