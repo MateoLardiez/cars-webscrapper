@@ -12,29 +12,10 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { nextSort, sortCars, type Sort, type SortKey } from "@/lib/carSort";
 import { colorText, showsColorColumn } from "@/lib/colorColumn";
-
-type SortKey = "year" | "km" | "priceUsd";
-type SortDir = "asc" | "desc";
-interface Sort {
-  key: SortKey;
-  dir: SortDir;
-}
-
-function sortCars(cars: Car[], sort: Sort | null): Car[] {
-  if (!sort) return cars;
-  const { key, dir } = sort;
-  const factor = dir === "asc" ? 1 : -1;
-  // Los autos sin ese dato siempre van al final, sin importar la dirección.
-  return [...cars].sort((a, b) => {
-    const av = a[key];
-    const bv = b[key];
-    if (av == null && bv == null) return 0;
-    if (av == null) return 1;
-    if (bv == null) return -1;
-    return (av - bv) * factor;
-  });
-}
+import { describeRange, paginate } from "@/lib/pagination";
+import PageControls from "./PageControls.js";
 
 const money = (n: number) => n.toLocaleString("es-AR", { maximumFractionDigits: 0 });
 
@@ -57,8 +38,12 @@ interface Props {
 // Memoized: most events of a running search do not touch the cars
 export default memo(function ResultsTable({ cars, loading = false, colorFiltered }: Props) {
   const [sort, setSort] = useState<Sort | null>(null);
-  const rows = useMemo(() => sortCars(cars, sort), [cars, sort]);
+  const [requestedPage, setRequestedPage] = useState(1);
+  const sorted = useMemo(() => sortCars(cars, sort), [cars, sort]);
   const showColor = useMemo(() => showsColorColumn(cars, colorFiltered), [cars, colorFiltered]);
+  const page = paginate(sorted, requestedPage);
+  // A new search empties the cars: without this the old page would come back as they arrive
+  if (page.page !== requestedPage) setRequestedPage(page.page);
 
   if (cars.length === 0 && loading) return <ResultsSkeleton />;
 
@@ -76,35 +61,39 @@ export default memo(function ResultsTable({ cars, loading = false, colorFiltered
     );
   }
 
-  // Ciclo de clic: ascendente, descendente, orden original.
   function toggleSort(key: SortKey) {
-    setSort((prev) => {
-      if (!prev || prev.key !== key) return { key, dir: "asc" };
-      if (prev.dir === "asc") return { key, dir: "desc" };
-      return null;
-    });
+    setSort((prev) => nextSort(prev, key));
+    setRequestedPage(1);
   }
 
   return (
-    <div className="rounded-lg border bg-card">
-      <Table className="min-w-[640px]">
-        <TableHeader>
-          <TableRow>
-            <TableHead>Auto</TableHead>
-            <SortHead label="Precio" sortKey="priceUsd" sort={sort} onSort={toggleSort} />
-            <SortHead label="Año" sortKey="year" sort={sort} onSort={toggleSort} />
-            <SortHead label="Km" sortKey="km" sort={sort} onSort={toggleSort} />
-            <TableHead>Transmisión</TableHead>
-            <TableHead>Sitio</TableHead>
-            {showColor && <TableHead>Color</TableHead>}
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.map((car) => (
-            <CarRow key={car.id} car={car} showColor={showColor} colorFiltered={colorFiltered} />
-          ))}
-        </TableBody>
-      </Table>
+    <div className="space-y-3">
+      <div className="rounded-lg border bg-card">
+        <Table className="min-w-[640px]">
+          <TableHeader>
+            <TableRow>
+              <TableHead>Auto</TableHead>
+              <SortHead label="Precio" sortKey="priceUsd" sort={sort} onSort={toggleSort} />
+              <SortHead label="Año" sortKey="year" sort={sort} onSort={toggleSort} />
+              <SortHead label="Km" sortKey="km" sort={sort} onSort={toggleSort} />
+              <TableHead>Transmisión</TableHead>
+              <TableHead>Sitio</TableHead>
+              {showColor && <TableHead>Color</TableHead>}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {page.items.map((car) => (
+              <CarRow key={car.id} car={car} showColor={showColor} colorFiltered={colorFiltered} />
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">{describeRange(page)}</p>
+        {page.pageCount > 1 && (
+          <PageControls page={page.page} pageCount={page.pageCount} onChange={setRequestedPage} />
+        )}
+      </div>
     </div>
   );
 });
