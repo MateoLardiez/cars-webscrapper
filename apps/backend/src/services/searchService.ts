@@ -25,6 +25,20 @@ export async function failInterruptedSearches() {
   return searchRepository.markInterrupted("Interrumpida por un reinicio del servidor");
 }
 
+// Every search running in this process, with the promise that settles once its
+// response has ended. A shutdown aborts them and waits for those promises
+const activeSearches = new Map<AbortController, Promise<void>>();
+// Set by a shutdown: a search that starts after it is cancelled before reading any site
+let cancelling = false;
+
+// Aborting makes each search stop like a client disconnect: it is stored as cancelled
+// and its response ends. Resolves once every search has stored its final status
+export async function cancelRunningSearches() {
+  cancelling = true;
+  for (const abort of activeSearches.keys()) abort.abort();
+  await Promise.allSettled(activeSearches.values());
+}
+
 // Null when there is no such search
 export async function getSearchDetail(id: number) {
   const search = await searchRepository.findById(id);
@@ -61,9 +75,17 @@ async function createSearch(filters: SearchFilters) {
 }
 
 export async function runSearch(filters: SearchFilters, res: Response) {
+  const abort = new AbortController();
+  if (cancelling) abort.abort();
+  // Registered before the first `await` of searchFlow, so no shutdown can miss it
+  const finished = searchFlow(filters, res, abort);
+  activeSearches.set(abort, finished);
+  return finished;
+}
+
+async function searchFlow(filters: SearchFilters, res: Response, abort: AbortController) {
   // The client closing the stream cancels the search. Listen before the first
   // `await`: "close" is not emitted again for a late listener.
-  const abort = new AbortController();
   res.on("close", () => {
     if (!res.writableEnded) abort.abort();
   });
@@ -72,6 +94,7 @@ export async function runSearch(filters: SearchFilters, res: Response) {
   const search = await createSearch(filters);
   if (!search) {
     sendSseEvent(res, { type: "extraction_failed", reason: "No se pudo guardar la búsqueda en la base de datos" });
+    activeSearches.delete(abort);
     res.end();
     return;
   }
@@ -124,6 +147,7 @@ export async function runSearch(filters: SearchFilters, res: Response) {
     await closeSearch(search.id, () => searchRepository.markFailed(search.id, reason, durationMs, NO_USAGE));
     sendSseEvent(res, { type: "extraction_failed", reason });
   } finally {
+    activeSearches.delete(abort);
     res.end();
   }
 }
