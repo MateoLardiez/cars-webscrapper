@@ -24,8 +24,8 @@ def parse_es_ar_number(text: str | None) -> int | float | None:
 
 
 def to_int(value: Any) -> int | None:
-    """An int from any value that is, or contains, a plain integer: "42" gives 42.
-    None when the text is not a number."""
+    """An int from a value whose text is a plain integer: "42" and 42 give 42,
+    while "42 km" and 1.5 give None."""
     try:
         return int(str(value).strip())
     except (TypeError, ValueError):
