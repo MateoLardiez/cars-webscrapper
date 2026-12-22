@@ -204,6 +204,37 @@ describe("runPipeline", () => {
     expect(result).toEqual({ kind: "done", saved: 2, unreadable: 0, missingData: 0 });
   });
 
+  it("does not open a card whose car another site already saved", async () => {
+    const dedupeClaims = new Map([["asofix:1", Promise.resolve()]]);
+    const { deps, detailCalls, saved } = setup({
+      pages: {
+        p1: page([card(1, { dedupe_key: "asofix:1" }), card(2, { dedupe_key: "asofix:2" })]),
+      },
+      listings: { [`${BASE}/1`]: listing(1), [`${BASE}/2`]: listing(2) },
+    });
+
+    const result = await runPipeline("p1", filters, { ...deps, dedupeClaims });
+
+    expect(detailCalls).toEqual([[`${BASE}/2`]]);
+    expect(saved.map((car) => car.link)).toEqual([`${BASE}/2`]);
+    expect(result).toEqual({ kind: "done", saved: 1, unreadable: 0, missingData: 0 });
+  });
+
+  it("opens a card whose car another site failed to save", async () => {
+    const failed = Promise.reject(new Error("database is locked"));
+    failed.catch(() => {});
+    const { deps, detailCalls, saved } = setup({
+      pages: { p1: page([card(1, { dedupe_key: "asofix:1" })]) },
+      listings: { [`${BASE}/1`]: listing(1) },
+    });
+
+    const result = await runPipeline("p1", filters, { ...deps, dedupeClaims: new Map([["asofix:1", failed]]) });
+
+    expect(detailCalls).toEqual([[`${BASE}/1`]]);
+    expect(saved.map((car) => car.link)).toEqual([`${BASE}/1`]);
+    expect(result).toEqual({ kind: "done", saved: 1, unreadable: 0, missingData: 0 });
+  });
+
   it("reads a small amount shown in pesos as dollars, on the card and in the details", async () => {
     const { deps, detailCalls, saved } = setup({
       pages: {

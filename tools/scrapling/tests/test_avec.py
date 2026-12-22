@@ -45,6 +45,11 @@ def test_card_links_are_the_car_pages_of_the_site():
     assert [c["link"] for c in cards] == [f"{START}/027d0336-22d5-4635-b9e2-f6f6a65c1230", CAR_URL]
 
 
+def test_card_dedupe_key_is_the_one_of_the_details():
+    cards = SITE.parse_listing_cards(fixture("avec_list.json"), START)
+    assert [c["dedupe_key"] for c in cards] == [f"asofix:{c['link'].rsplit('/', 1)[-1]}" for c in cards]
+
+
 def test_car_details_are_read_from_the_car_page():
     urls: list[str] = []
     text = SITE.fetch(CAR_URL, get=answers(urls))

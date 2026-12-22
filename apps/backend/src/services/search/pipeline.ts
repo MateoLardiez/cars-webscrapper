@@ -15,6 +15,8 @@ export const DETAILS_BATCH = 10;
 
 export type NewCar = Omit<CreateCarInput, "searchId">;
 
+export type DedupeClaims = Map<string, Promise<void>>;
+
 type DetailResult = Extract<DetailsResult, { results: unknown }>["results"][number];
 
 export interface PipelineDeps {
@@ -25,7 +27,7 @@ export interface PipelineDeps {
   emit: (event: SseEvent) => void;
   // Save of each dedupe key claimed so far in this search (in progress or done),
   // shared by every site so the same car is saved once
-  dedupeClaims?: Map<string, Promise<void>>;
+  dedupeClaims?: DedupeClaims;
   // Once aborted, no new page or batch of details is requested
   signal?: AbortSignal;
 }
@@ -118,6 +120,19 @@ async function saveIfMatches(
     throw err;
   }
   return "saved";
+}
+
+// Whether another site has saved the car of this key, or is saving it now. If that
+// save fails the car is not saved, so this site has to read it.
+async function savedElsewhere(key: string | undefined, claims: DedupeClaims | undefined): Promise<boolean> {
+  const pending = key === undefined ? undefined : claims?.get(key);
+  if (pending === undefined) return false;
+  try {
+    await pending;
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function toNewCar(listing: ListingDetails, priceUsd: number | null): NewCar {
@@ -291,7 +306,8 @@ export async function runPipeline(
         const priceUsd = hasPriceFilter(filters) ? await priceInUsd(card.price, deps.toUsd) : null;
         if (!isCandidate({ ...card, priceUsd, color: null }, filters)) continue;
         if (card.listing) complete.push({ url: card.link, listing: card.listing });
-        else candidates.push(card.link);
+        // The car is already saved by another site: its details are not needed
+        else if (!(await savedElsewhere(card.dedupe_key, deps.dedupeClaims))) candidates.push(card.link);
       }
       deps.emit({
         type: "detail",
