@@ -52,7 +52,7 @@ export function describeDoneSite(
   const found = `${site.carsFound} autos`;
   const read = site.unreadable > 0 ? `${found}, ${site.unreadable} ${couldNotBeRead(site.unreadable)}` : found;
   const count = `${read}${describeMissingData(site.missingData)}`;
-  return isPartialSite(site) ? `${count} · resultados parciales` : count;
+  return isPartialSite(site) ? `${count} · resultados parciales: se cortó antes de leer todas las páginas` : count;
 }
 
 // What a failed or cancelled site left behind, to append after its reason. Empty if nothing.
