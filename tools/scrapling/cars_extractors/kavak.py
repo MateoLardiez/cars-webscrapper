@@ -142,12 +142,13 @@ def parse_listing_details(html: str, url: str) -> dict[str, Any]:
         raise ValueError("No cash price found in the page")
     brand = _brand(car)
     link = str(car.get("url") or "")
+    km = parse_machine_number(odometer.get("value"))
     return {
         "name": car.get("name"),
         "brand": brand,
         "model": canonical_model(brand, car.get("model")),
         "year": _to_int(car.get("vehicleModelDate")),
-        "km": parse_machine_number(odometer.get("value")),
+        "km": int(km) if km is not None else None,
         "price_original": cash_price,
         "currency_original": offers.get("priceCurrency"),
         "transmission": car.get("vehicleTransmission"),
