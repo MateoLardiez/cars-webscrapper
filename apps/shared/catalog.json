@@ -897,9 +897,9 @@
           "name": "Serie 1",
           "aliases": [
             "Serie1",
-            "M135i",
-            "120i"
-          ]
+            "M135i"
+          ],
+          "pattern": "1[1-4]\\d(?:i|d|ti)?"
         },
         {
           "name": "X1",
@@ -1184,32 +1184,35 @@
         {
           "name": "A",
           "aliases": [
-            "Clase A",
-            "A200"
-          ]
+            "Clase A"
+          ],
+          "pattern": "a ?\\d{2,3}[a-z]?"
         },
         {
           "name": "B",
           "aliases": [
-            "Clase B",
-            "B200"
-          ]
+            "Clase B"
+          ],
+          "pattern": "b ?\\d{2,3}[a-z]?"
         },
         {
           "name": "C",
           "aliases": [
             "Clase C"
-          ]
+          ],
+          "pattern": "c ?\\d{2,3}[a-z]?"
         },
         {
           "name": "GLC",
           "aliases": [
             "Clase GLC"
-          ]
+          ],
+          "pattern": "glc ?\\d{2,3}[a-z]?"
         },
         {
           "name": "ML",
-          "aliases": []
+          "aliases": [],
+          "pattern": "ml ?\\d{2,3}[a-z]?"
         },
         {
           "name": "Sprinter",
@@ -1218,9 +1221,9 @@
         {
           "name": "E",
           "aliases": [
-            "Clase E",
-            "E400"
-          ]
+            "Clase E"
+          ],
+          "pattern": "e ?\\d{2,3}[a-z]?"
         },
         {
           "name": "EQA",

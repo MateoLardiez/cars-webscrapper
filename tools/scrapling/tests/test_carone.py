@@ -46,6 +46,8 @@ class FakeApi:
 def test_cards_come_from_the_api_answer():
     cards = parse_listing_cards(fixture("carone_list.json"), START)
     assert len(cards) == 4
+    listing = cards[0].pop("listing")
+    assert listing == parse_listing_details(fixture("carone_detail.json"), CAR_URL)
     assert cards[0] == {
         "name": "Renault Logan II 1.6 16V LIFE",
         "brand": "Renault",
@@ -74,6 +76,17 @@ def test_details_of_one_car():
         "characteristics": "II 1.6 16V LIFE, Sedan, Nafta",
         "link": CAR_URL,
     }
+
+
+@pytest.mark.parametrize("colors", [[{"name": None}], [None]])
+def test_a_car_with_a_broken_color_does_not_break_the_results_page(colors):
+    answer = json.loads(fixture("carone_list.json"))
+    answer["products"]["items"][0]["color_data"] = colors
+
+    cards = parse_listing_cards(json.dumps(answer), START)
+
+    assert len(cards) == 4
+    assert cards[0]["listing"]["color"] is None
 
 
 def test_car_out_of_stock_is_not_a_listing():

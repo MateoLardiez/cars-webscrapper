@@ -40,13 +40,22 @@ def _starts_with_name(text: str, name: str) -> bool:
     return text == name or text.startswith(name + " ")
 
 
+def _version(entry: dict[str, Any], text: str) -> str | None:
+    """The version ("c250") that starts `text`, by the entry's `pattern`."""
+    pattern = entry.get("pattern")
+    found = re.match(rf"(?:{pattern})(?= |$)", text) if pattern else None
+    return found[0] if found else None
+
+
 def _match(entries: list[dict[str, Any]], text: str) -> tuple[dict[str, Any], str] | None:
-    """The entry whose longest name starts `text`, with that normalized name."""
+    """The entry whose longest name or version starts `text`, with that
+    normalized name."""
     best: tuple[dict[str, Any], str] | None = None
     for entry in entries:
-        for name in _names(entry):
-            n = normalize(name)
-            if _starts_with_name(text, n) and (best is None or len(n) > len(best[1])):
+        names = [n for n in map(normalize, _names(entry)) if _starts_with_name(text, n)]
+        version = _version(entry, text)
+        for n in [*names, *([version] if version else [])]:
+            if best is None or len(n) > len(best[1]):
                 best = (entry, n)
     return best
 
@@ -82,7 +91,7 @@ def model_from_slug(brand: str | None, slug: str) -> str | None:
     entry = _brand_entry(brand)
     # Names are slugified like the URL, so a hyphen in a name still matches
     models = [
-        {"name": m["name"], "aliases": [slugify(n).replace("-", " ") for n in _names(m)]}
+        {**m, "aliases": [slugify(n).replace("-", " ") for n in _names(m)]}
         for m in (entry["models"] if entry else [])
     ]
     found = _match(models, slug.replace("-", " "))
