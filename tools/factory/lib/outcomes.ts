@@ -199,8 +199,9 @@ async function runPr(
   try {
     return { url: await findOpenPr(repoRoot, branch) };
   } catch (error) {
-    // Without its run file (the agent never started) nothing would take it out of in-progress.
-    if (readRun(runsDirOf(repoRoot), task.number)?.taskId !== task.id) throw error;
+    // No run file: the agent never started, so it opened no PR. Waiting would not work either: nothing
+    // recovers it from in-progress, and left in to-do it would be picked again at once.
+    if (readRun(runsDirOf(repoRoot), task.number)?.taskId !== task.id) return { url: null };
     logError(task, `no pude buscar su PR, queda en ${IN_PROGRESS_STATUS} para el próximo poll`, error);
     await setStatus(apiKey, task, IN_PROGRESS_STATUS);
     return "deferred";

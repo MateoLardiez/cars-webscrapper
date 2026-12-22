@@ -532,15 +532,14 @@ describe("dispatcher: GitHub does not answer", { timeout: 30_000 }, () => {
     expect(statusWrites()).toEqual(["in-review", "done"]);
   });
 
-  it("with no run file to recover from: does not move the task to in-progress", async () => {
+  it("with no run file to recover from: hands the task to a human, so it is not picked again", async () => {
     setState({ prs: [], ghFails: true, agentLeavesNoRunFile: true });
 
     const { code, output } = await dispatch();
 
     expect(code, output).toBe(0);
-    expect(kaneo.tasks[0]!.status, output).toBe("to-do");
-    expect(kaneo.tasks[0]!.labels).toContain("agent-task");
-    expect(kaneo.comments).toEqual([]);
+    expect(statusWrites(), output).toEqual(["to-do"]);
+    expect(kaneo.tasks[0]!.labels).not.toContain("agent-task");
   });
 
   it.each([
