@@ -168,65 +168,74 @@ interface OpenPr {
   number: number;
 }
 
+/** Settles one task in in-review. Returns its PR if an agent has to work on it. */
+async function settleOpenPr(
+  apiKey: string,
+  repoRoot: string,
+  task: Task,
+  { dryRun, intervalSeconds }: Options,
+): Promise<OpenPr | null> {
+  let url = newestPrUrl(await fetchPrLinks(apiKey, task.id));
+  if (!url) {
+    // The agent may have opened the PR and died before reporting it: look it up by its branch.
+    url = await findOpenPr(repoRoot, `agent/CW-${task.number}-${slugify(task.title)}`);
+    if (url && !dryRun) {
+      await linkPullRequest(apiKey, task, url, "Pull request");
+      log(task, "info", `vinculé en Kaneo el PR de su rama, ${url}`);
+    }
+  }
+  const pr = url ? prNumberFromUrl(url) : null;
+  if (!url || pr === null) {
+    logChanged(task, "info", `en ${IN_REVIEW_STATUS} sin PR: la salteo`);
+    return null;
+  }
+  const state = await prState(repoRoot, pr);
+  if (state === "MERGED") {
+    if (dryRun) log(task, "info", `[dry-run] PR #${pr} ya mergeado, pasaría a ${DONE_STATUS}`);
+    else {
+      await closeDone(apiKey, repoRoot, task, pr, `El PR #${pr} se mergeó: la task pasa a ${DONE_STATUS}.`);
+      await removeHumanLabel(apiKey, task);
+    }
+    return null;
+  }
+  // Without `agent-task` the PR belongs to a human: no merge and no agent.
+  if (!isAgentTask(task)) return null;
+  if (state !== "OPEN") {
+    logChanged(task, "info", `el PR #${pr} está ${state}, lo dejo para un humano`);
+    return null;
+  }
+  if ((await prMergeable(repoRoot, pr)) === "CONFLICTING") {
+    logChanged(task, "wait", `PR #${pr}: conflictos con main`);
+    return { url, number: pr };
+  }
+  const action = decideReview(await cryskStatus(repoRoot, pr, false), false);
+  // Before a merge, mergePr says what happens: a second message would make both repeat on every poll.
+  if (action.kind !== "merge" || dryRun) {
+    logChanged(task, action.kind === "wait" ? "wait" : "info", `PR #${pr}: ${REVIEW_TEXT[action.kind]}`);
+  }
+  if (action.kind === "fix") return { url, number: pr };
+  if (action.kind === "wait" || dryRun) return null;
+  // A single run has no later poll to come back to a PR whose checks are still running.
+  const waitForChecks = intervalSeconds === null;
+  const result = await applyReviewAction(apiKey, repoRoot, task, pr, action, { canSendAgent: true, waitForChecks });
+  return result === "needs-agent" ? { url, number: pr } : null;
+}
+
 /**
  * Step 1: settle the PRs of agent tasks in in-review. Merges and closes happen here; PRs whose
  * findings need the agent are returned so the selection can give them priority. Tasks handed to a
- * human are only closed once their PR is merged.
+ * human are only closed once their PR is merged. A task that fails (e.g. GitHub does not answer) is
+ * skipped until the next poll.
  */
-async function settleOpenPrs(
-  apiKey: string,
-  repoRoot: string,
-  tasks: Task[],
-  { dryRun, intervalSeconds }: Options,
-): Promise<Map<string, OpenPr>> {
-  // A single run has no later poll to come back to a PR whose checks are still running.
-  const waitForChecks = intervalSeconds === null;
+async function settleOpenPrs(apiKey: string, repoRoot: string, tasks: Task[], options: Options): Promise<Map<string, OpenPr>> {
   const needsFix = new Map<string, OpenPr>();
   const inReview = tasks.filter((t) => t.status === IN_REVIEW_STATUS && (isAgentTask(t) || t.humanLabelId !== null));
   for (const task of inReview) {
-    let url = newestPrUrl(await fetchPrLinks(apiKey, task.id));
-    if (!url) {
-      // The agent may have opened the PR and died before reporting it: look it up by its branch.
-      url = await findOpenPr(repoRoot, `agent/CW-${task.number}-${slugify(task.title)}`);
-      if (url && !dryRun) {
-        await linkPullRequest(apiKey, task, url, "Pull request");
-        log(task, "info", `vinculé en Kaneo el PR de su rama, ${url}`);
-      }
-    }
-    const pr = url ? prNumberFromUrl(url) : null;
-    if (!url || pr === null) {
-      logChanged(task, "info", `en ${IN_REVIEW_STATUS} sin PR: la salteo`);
-      continue;
-    }
-    const state = await prState(repoRoot, pr);
-    if (state === "MERGED") {
-      if (dryRun) log(task, "info", `[dry-run] PR #${pr} ya mergeado, pasaría a ${DONE_STATUS}`);
-      else {
-        await closeDone(apiKey, repoRoot, task, pr, `El PR #${pr} se mergeó: la task pasa a ${DONE_STATUS}.`);
-        await removeHumanLabel(apiKey, task);
-      }
-      continue;
-    }
-    // Without `agent-task` the PR belongs to a human: no merge and no agent.
-    if (!isAgentTask(task)) continue;
-    if (state !== "OPEN") {
-      logChanged(task, "info", `el PR #${pr} está ${state}, lo dejo para un humano`);
-      continue;
-    }
-    if ((await prMergeable(repoRoot, pr)) === "CONFLICTING") {
-      logChanged(task, "wait", `PR #${pr}: conflictos con main`);
-      needsFix.set(task.id, { url, number: pr });
-      continue;
-    }
-    const action = decideReview(await cryskStatus(repoRoot, pr, false), false);
-    // Before a merge, mergePr says what happens: a second message would make both repeat on every poll.
-    if (action.kind !== "merge" || dryRun) {
-      logChanged(task, action.kind === "wait" ? "wait" : "info", `PR #${pr}: ${REVIEW_TEXT[action.kind]}`);
-    }
-    if (action.kind === "fix") needsFix.set(task.id, { url, number: pr });
-    else if (action.kind !== "wait" && !dryRun) {
-      const result = await applyReviewAction(apiKey, repoRoot, task, pr, action, { canSendAgent: true, waitForChecks });
-      if (result === "needs-agent") needsFix.set(task.id, { url, number: pr });
+    try {
+      const openPr = await settleOpenPr(apiKey, repoRoot, task, options);
+      if (openPr) needsFix.set(task.id, openPr);
+    } catch (error) {
+      logError(task, "no pude revisar su PR", error);
     }
   }
   return needsFix;
@@ -317,8 +326,8 @@ async function runJob(apiKey: string, repoRoot: string, task: Task, agentRun: Ag
     if (result.usageLimit) {
       pausedUntil = Date.now() + USAGE_LIMIT_PAUSE_MS;
       try {
-        await requeueAfterUsageLimit(apiKey, repoRoot, task, agentRun.branch, prUrl, existingPr === null);
-        rmSync(runFile(runsDir, task.number), { force: true });
+        const outcome = await requeueAfterUsageLimit(apiKey, repoRoot, task, agentRun.branch, prUrl, existingPr === null);
+        if (outcome === "settled") rmSync(runFile(runsDir, task.number), { force: true });
       } catch (error) {
         logError(task, "no pude devolverla a la cola", error);
       }
@@ -330,8 +339,8 @@ async function runJob(apiKey: string, repoRoot: string, task: Task, agentRun: Ag
     logError(task, failure);
   }
   try {
-    await afterAgent(apiKey, repoRoot, task, agentRun.branch, prUrl, existingPr === null, failure);
-    rmSync(runFile(runsDir, task.number), { force: true });
+    const outcome = await afterAgent(apiKey, repoRoot, task, agentRun.branch, prUrl, existingPr === null, failure);
+    if (outcome === "settled") rmSync(runFile(runsDir, task.number), { force: true });
   } catch (error) {
     logError(task, "error al cerrar", error);
   }
