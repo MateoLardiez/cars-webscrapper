@@ -25,6 +25,15 @@ export async function failInterruptedSearches() {
   return searchRepository.markInterrupted("Interrumpida por un reinicio del servidor");
 }
 
+// Every search running in this process, so a shutdown can cancel them all
+const activeSearches = new Set<AbortController>();
+
+// Aborting makes each search stop like a client disconnect: it is stored as cancelled
+// and its response ends, so the server can close
+export function cancelRunningSearches() {
+  for (const abort of activeSearches) abort.abort();
+}
+
 // Null when there is no such search
 export async function getSearchDetail(id: number) {
   const search = await searchRepository.findById(id);
@@ -64,6 +73,7 @@ export async function runSearch(filters: SearchFilters, res: Response) {
   // The client closing the stream cancels the search. Listen before the first
   // `await`: "close" is not emitted again for a late listener.
   const abort = new AbortController();
+  activeSearches.add(abort);
   res.on("close", () => {
     if (!res.writableEnded) abort.abort();
   });
@@ -72,6 +82,7 @@ export async function runSearch(filters: SearchFilters, res: Response) {
   const search = await createSearch(filters);
   if (!search) {
     sendSseEvent(res, { type: "extraction_failed", reason: "No se pudo guardar la búsqueda en la base de datos" });
+    activeSearches.delete(abort);
     res.end();
     return;
   }
@@ -124,6 +135,7 @@ export async function runSearch(filters: SearchFilters, res: Response) {
     await closeSearch(search.id, () => searchRepository.markFailed(search.id, reason, durationMs, NO_USAGE));
     sendSseEvent(res, { type: "extraction_failed", reason });
   } finally {
+    activeSearches.delete(abort);
     res.end();
   }
 }
