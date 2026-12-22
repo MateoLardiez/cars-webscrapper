@@ -21,6 +21,11 @@ export function showsFailureReason(search: {
   return search.failureReason !== fromSites;
 }
 
+// The count of a search is only saved when it closes, so a running one has nothing to show yet
+export function describeHistoryCarCount(search: { status: string; carsFound: number }): string {
+  return search.status === "running" ? "—" : String(search.carsFound);
+}
+
 // A site cut by the user is "failed" in the data, but it is not an error to show
 export function isCancelledSite(site: Pick<SiteStatus, "status" | "reason">): boolean {
   return site.status === "failed" && site.reason === CANCELLED_REASON;

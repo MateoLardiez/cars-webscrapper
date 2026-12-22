@@ -4,6 +4,7 @@ import { useSearchHistory } from "../hooks/useSearchHistory.js";
 import { useDocumentTitle } from "../hooks/useDocumentTitle.js";
 import LoadError from "../components/LoadError.js";
 import StatusBadge from "../components/StatusBadge.js";
+import { describeHistoryCarCount } from "../lib/searchStatus.js";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -74,7 +75,7 @@ export default function HistoryPage() {
                   <TableCell className="hidden text-muted-foreground sm:table-cell">
                     {new Date(s.createdAt).toLocaleString("es-AR")}
                   </TableCell>
-                  <TableCell className="text-right font-mono tabular-nums">{s.carsFound}</TableCell>
+                  <TableCell className="text-right font-mono tabular-nums">{describeHistoryCarCount(s)}</TableCell>
                   <TableCell>
                     <StatusBadge search={s} />
                   </TableCell>
