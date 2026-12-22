@@ -1,7 +1,7 @@
 """Extraction operations shared by the CLI. All data is read with code, never by an LLM.
 
 Every result has `supported`: False means the site has no adapter, so the caller
-should fall back to the generic agent.
+reports the site as unsupported.
 """
 
 import time

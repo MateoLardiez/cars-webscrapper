@@ -17,11 +17,10 @@ COPY apps/shared/package.json apps/shared/
 COPY tools/factory/package.json tools/factory/
 COPY tools/factory/ui/package.json tools/factory/ui/
 
-# Runtime npm dependencies. Optional ones are only the Claude binary of the agent
-# SDK (hundreds of MB), which no search uses. typescript is a devDependency here,
+# Runtime npm dependencies only. typescript is a devDependency here,
 # but npm still installs it because the frontend lists it as a dependency
 FROM node-base AS node-deps
-RUN npm ci --omit=dev --omit=optional --workspace @cars-webscrapper/backend \
+RUN npm ci --omit=dev --workspace @cars-webscrapper/backend \
   && rm -rf node_modules/typescript node_modules/.bin/tsc node_modules/.bin/tsserver \
   && mkdir -p apps/backend/node_modules
 

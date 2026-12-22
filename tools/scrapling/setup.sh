@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs the Scrapling MCP server inside this folder (no global install).
+# Installs Scrapling and its browsers inside this folder (no global install).
 # Requires: uv (https://docs.astral.sh/uv/). Safe to re-run.
 set -euo pipefail
 cd "$(dirname "$0")"
