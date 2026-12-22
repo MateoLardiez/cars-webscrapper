@@ -94,6 +94,9 @@ def list_listings(
     `filters` (min_km, max_km, min_price, max_price in the card currency,
     transmission) narrow the results when the adapter can put them in the URL.
     They only reduce the pages to read: the caller still checks every listing.
+
+    `currency` is the site's card currency, not always the one of `price`: a
+    card price may be in pesos or dollars.
     """
     adapter = get_adapter(url)
     if adapter is None:

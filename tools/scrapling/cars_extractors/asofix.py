@@ -219,8 +219,8 @@ class AsofixSite:
                 and isinstance(answer.get("pagination"), dict))
 
     def parse_listing_cards(self, text: str, base_url: str) -> list[dict[str, Any]]:
-        """One card per car in a results answer. A price in another currency
-        than CARD_CURRENCY is left out: the car page gives it with its currency."""
+        """One card per car in a results answer. The price is in pesos or
+        dollars: the caller tells them apart by the amount."""
         cards = []
         for item in json.loads(text).get("data") or []:
             raw_brand = _text(item.get("brand_name"))
@@ -230,7 +230,7 @@ class AsofixSite:
             year = _to_int(item.get("year"))
             brand = canonical_brand(raw_brand)
             model = canonical_model(brand, raw_model)
-            price, currency = price_and_currency((item.get("price") or {}).get("sale_price"))
+            price, _currency = price_and_currency((item.get("price") or {}).get("sale_price"))
             cards.append({
                 "name": _name(brand, raw_model, version),
                 "brand": brand,
@@ -239,7 +239,7 @@ class AsofixSite:
                 "year": year,
                 "km": _to_int(item.get("kilometres")),
                 "transmission": _display(_text(item.get("car_transmission"))),
-                "price": price if currency == CARD_CURRENCY else None,
+                "price": price,
             })
         return cards
 

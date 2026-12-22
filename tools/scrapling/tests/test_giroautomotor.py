@@ -62,8 +62,13 @@ def test_a_sold_card_is_left_out():
     assert [c["model"] for c in parse_listing_cards(html, BRAND_URL)] == ["Onix", "Cruze"]
 
 
-def test_a_price_in_another_currency_is_left_out_of_the_card():
+def test_a_price_in_dollars_is_kept_on_the_card():
     html = fixture("giroautomotor_brand.html").replace(">$ 25.700.000<", ">U$D 18.000<")
+    assert parse_listing_cards(html, BRAND_URL)[0]["price"] == 18000
+
+
+def test_a_price_in_another_currency_is_left_out_of_the_card():
+    html = fixture("giroautomotor_brand.html").replace(">$ 25.700.000<", ">€ 18.000<")
     assert parse_listing_cards(html, BRAND_URL)[0]["price"] is None
 
 

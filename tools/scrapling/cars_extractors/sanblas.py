@@ -135,8 +135,8 @@ def is_results_page(text: str) -> bool:
 
 
 def parse_listing_cards(text: str, base_url: str) -> list[dict[str, Any]]:
-    """One card per car in a results answer. A price in another currency than
-    CARD_CURRENCY is left out: the car answer gives it with its currency."""
+    """One card per car in a results answer. The price is in pesos or dollars:
+    the caller tells them apart by the amount."""
     cards = []
     for car in _answer(text).get("Articulos") or []:
         car_id = _positive_int(car.get("Id"))
@@ -144,7 +144,7 @@ def parse_listing_cards(text: str, base_url: str) -> list[dict[str, Any]]:
             continue
         name = _text(car.get("NombreWeb"))
         brand, model = split_brand_model(name or "")
-        price, currency = _price(car)
+        price, _currency = _price(car)
         cards.append({
             "name": name,
             "brand": brand,
@@ -153,7 +153,7 @@ def parse_listing_cards(text: str, base_url: str) -> list[dict[str, Any]]:
             "year": _integer(car.get("Año")),
             "km": _integer(car.get("Kms")),
             "transmission": _transmission(car),
-            "price": price if currency == CARD_CURRENCY else None,
+            "price": price,
         })
     return cards
 

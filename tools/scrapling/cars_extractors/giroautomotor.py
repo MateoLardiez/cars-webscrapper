@@ -43,8 +43,8 @@ _SLUG = r"[a-z0-9]+(?:-[a-z0-9]+)*"
 _BRAND_PATH = re.compile(rf"{PATH_PREFIX}/({_SLUG})")
 _CAR_PATH = re.compile(rf"{CAR_PREFIX}/{_SLUG}")
 _SITEMAP_BRAND = re.compile(rf"<loc>\s*{re.escape(BASE_URL)}{PATH_PREFIX}/({_SLUG})\s*</loc>")
-# Only a price in pesos: any other symbol is another currency
-_PESOS = re.compile(r"\$\s*\d[\d.]*")
+# A price in pesos ("$") or dollars ("U$D"): any other symbol is another currency
+_CARD_PRICE = re.compile(r"(?:U\$D|\$)\s*(\d[\d.]*)")
 _AUTOMATIC = re.compile(r"\b(?:\d?at|a/t|cvt|dsg|tiptronic|automatic[oa])\b")
 _MANUAL = re.compile(r"\b(?:\d?mt|m/t|manual)\b")
 
@@ -82,8 +82,8 @@ def _integer(value: Any) -> int | None:
 
 
 def parse_listing_cards(html: str, base_url: str) -> list[dict[str, Any]]:
-    """One card per car of a brand page. The sitemap has none. A price in another
-    currency than CARD_CURRENCY is left out: the car page gives it with its currency."""
+    """One card per car of a brand page. The sitemap has none. The price is in
+    pesos or dollars: the caller tells them apart by the amount."""
     # The sitemap is XML, which the HTML parser rejects
     if urlparse(base_url).path == SITEMAP_PATH:
         return []
@@ -96,7 +96,7 @@ def parse_listing_cards(html: str, base_url: str) -> list[dict[str, Any]]:
         brand, model = split_brand_model(title)
         name = " ".join(p for p in (title, _node_text(anchor.css(".version"))) if p)
         tags = [_text(str(tag.get_all_text())) or "" for tag in anchor.css(".tag")]
-        price = _node_text(anchor.css(".precio")) or ""
+        price = _CARD_PRICE.fullmatch(_node_text(anchor.css(".precio")) or "")
         cards.append({
             "name": name or None,
             "brand": brand,
@@ -105,7 +105,7 @@ def parse_listing_cards(html: str, base_url: str) -> list[dict[str, Any]]:
             "year": _integer(_node_text(anchor.css(".anio"))),
             "km": next((_integer(t) for t in tags if t.endswith(" km")), None),
             "transmission": None,
-            "price": _integer(price) if _PESOS.fullmatch(price) else None,
+            "price": _integer(price[1]) if price else None,
         })
     return cards
 

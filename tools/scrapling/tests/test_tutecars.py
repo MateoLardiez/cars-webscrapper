@@ -64,9 +64,14 @@ def test_card_fields():
         "transmission": "Manual",
         "price": 15800000,
     }
-    # A dollar price is left for the car page, and "Automatic" uses the shared word
-    assert (cards[1]["price"], cards[1]["transmission"]) == (None, "Automatico")
+    # A dollar price is kept, and "Automatic" uses the shared word
+    assert (cards[1]["price"], cards[1]["transmission"]) == (16500, "Automatico")
     assert [card["model"] for card in cards[3:]] == ["Fox", "HR-V"]
+
+
+def test_a_price_in_another_currency_is_left_out_of_the_card():
+    cards = tutecars.parse_listing_cards(results(ANSWER.replace('"currency":"USD"', '"currency":"EUR"')), LIST_URL)
+    assert cards[1]["price"] is None
 
 
 def test_unpublished_cars_and_motorcycle_brands_are_left_out():
