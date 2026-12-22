@@ -36,6 +36,9 @@ export interface SearchFilters {
 export interface CatalogModel {
   name: string;
   aliases: string[];
+  // Regex for the versions written instead of the name ("C250"), matched against
+  // the start of the normalized text
+  pattern?: string;
 }
 
 export interface CatalogBrand {
