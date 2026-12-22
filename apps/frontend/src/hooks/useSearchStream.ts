@@ -2,7 +2,7 @@ import { useState, useCallback, useRef } from "react";
 import type { Car, SearchFilters, SiteStatus } from "@cars-webscrapper/shared";
 import { EMPTY_FEED, MAX_FEED_EVENTS, appendCapped, type Feed } from "../lib/activityFeed.js";
 import { getSearch, streamSearch } from "../lib/api.js";
-import { CONNECTION_LOST_REASON, followSearch } from "../lib/followSearch.js";
+import { CONNECTION_LOST_REASON, followSearch, type Ending } from "../lib/followSearch.js";
 import { cancelSites, failUnfinishedSites } from "../lib/searchStatus.js";
 
 type Status = "idle" | "running" | "done" | "failed" | "cancelled";
@@ -31,41 +31,52 @@ export function useSearchStream() {
     setFailure(null);
     setSites([]);
 
-    const ending = await followSearch({
-      stream: (onEvent) => streamSearch(filters, onEvent, controller.signal),
-      load: getSearch,
-      signal: controller.signal,
-      onConnectionLost: () => setSites((prev) => failUnfinishedSites(prev, CONNECTION_LOST_REASON)),
-      onCancel: () => {
-        setSites((prev) => cancelSites(prev));
-        setStatus("cancelled");
-      },
-      onEvent: (event) => {
-        setFeed((prev) => appendCapped(prev, event, MAX_FEED_EVENTS));
-        if (event.type === "site_status") {
-          const { type: _type, ...status } = event;
-          setSites((prev) =>
-            prev.some((s) => s.site === status.site)
-              ? prev.map((s) => (s.site === status.site ? status : s))
-              : [...prev, status]
-          );
-        }
-        if (event.type === "car_saved") {
-          setCars((prev) => [...prev, event.car]);
-        }
-        if (event.type === "done") {
-          setSummary({
-            carsFound: event.carsFound,
-            durationMs: event.durationMs,
-          });
-          setStatus("done");
-        }
-        if (event.type === "extraction_failed") {
-          setFailure(event.reason);
-          setStatus("failed");
-        }
-      },
-    });
+    let ending: Ending | null;
+    try {
+      ending = await followSearch({
+        stream: (onEvent) => streamSearch(filters, onEvent, controller.signal),
+        load: getSearch,
+        signal: controller.signal,
+        onConnectionLost: () => setSites((prev) => failUnfinishedSites(prev, CONNECTION_LOST_REASON)),
+        onCancel: () => {
+          setSites((prev) => cancelSites(prev));
+          setStatus("cancelled");
+        },
+        onEvent: (event) => {
+          setFeed((prev) => appendCapped(prev, event, MAX_FEED_EVENTS));
+          if (event.type === "site_status") {
+            const { type: _type, ...status } = event;
+            setSites((prev) =>
+              prev.some((s) => s.site === status.site)
+                ? prev.map((s) => (s.site === status.site ? status : s))
+                : [...prev, status]
+            );
+          }
+          if (event.type === "car_saved") {
+            setCars((prev) => [...prev, event.car]);
+          }
+          if (event.type === "done") {
+            setSummary({
+              carsFound: event.carsFound,
+              durationMs: event.durationMs,
+            });
+            setStatus("done");
+          }
+          if (event.type === "extraction_failed") {
+            setFailure(event.reason);
+            setStatus("failed");
+          }
+        },
+      });
+    } catch (err) {
+      // An error while handling an event: show the search as failed instead of running forever
+      console.error(err);
+      controller.abort(); // closes the stream, which is no longer read
+      if (controllerRef.current !== controller) return;
+      setFailure("No se pudo mostrar un evento de la búsqueda");
+      setStatus("failed");
+      return;
+    }
 
     // Another search may have started while the stored one was being read
     if (!ending || controllerRef.current !== controller) return;

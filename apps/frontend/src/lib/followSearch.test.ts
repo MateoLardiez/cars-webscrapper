@@ -144,4 +144,22 @@ describe("followSearch", () => {
     });
     expect(onCancel).toHaveBeenCalledOnce();
   });
+
+  it("rethrows an error of onEvent instead of reading the search back", async () => {
+    const load = vi.fn();
+    const onEvent = vi.fn(() => {
+      throw new Error("boom");
+    });
+
+    await expect(follow({ stream: streamOf([started, done]), load, onEvent })).rejects.toThrow("boom");
+    expect(load).not.toHaveBeenCalled();
+  });
+
+  it("rethrows an error of onEvent for the final event too", async () => {
+    const onEvent = vi.fn((event: { type: string }) => {
+      if (event.type === "done") throw new Error("boom");
+    });
+
+    await expect(follow({ stream: streamOf([started, done]), onEvent })).rejects.toThrow("boom");
+  });
 });

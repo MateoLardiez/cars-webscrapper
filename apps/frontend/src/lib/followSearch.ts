@@ -34,6 +34,8 @@ export async function followSearch({
   let searchId: number | null = null;
   let finished = false;
   let failure = CONNECTION_LOST_REASON;
+  // Set when onEvent throws: that is a bug in the UI, not a lost connection, so it is not swallowed
+  const handler: { thrown: boolean; error: unknown } = { thrown: false, error: undefined };
 
   try {
     await stream((event) => {
@@ -43,9 +45,16 @@ export async function followSearch({
         return;
       }
       if (event.type === "done" || event.type === "extraction_failed") finished = true;
-      onEvent(event);
+      try {
+        onEvent(event);
+      } catch (error) {
+        handler.thrown = true;
+        handler.error = error;
+        throw error;
+      }
     });
   } catch (err) {
+    if (handler.thrown) throw handler.error;
     // A request the backend rejected says why. A TypeError is the network failing.
     if (searchId === null && err instanceof Error && !(err instanceof TypeError)) failure = err.message;
   }
