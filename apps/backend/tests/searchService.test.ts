@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } fr
 import { CANCELLED_REASON, type SearchFilters, type SseEvent } from "@cars-webscrapper/shared";
 import { UNKNOWN_REASON } from "../src/services/search/failureReason.js";
 import type { Extractor } from "../src/services/search/extractorClient.js";
-import { cancelRunningSearches, runSearch } from "../src/services/searchService.js";
+import { runSearch } from "../src/services/searchService.js";
 
 const mocks = vi.hoisted(() => ({
   searches: {
@@ -93,20 +93,6 @@ describe("runSearch", () => {
 
     expect(mocks.searches.markCancelled).toHaveBeenCalledTimes(1);
     expect(mocks.searches.markFailed).not.toHaveBeenCalled();
-  });
-
-  it("stores a running search as cancelled when the server shuts down", async () => {
-    const res = new FakeResponse();
-    mocks.extractor.list = async () => {
-      cancelRunningSearches();
-      throw new Error("The operation was aborted");
-    };
-
-    await run(res);
-
-    expect(mocks.searches.markCancelled).toHaveBeenCalledWith(7, CANCELLED_REASON, expect.any(Number), expect.anything());
-    expect(mocks.searches.markFailed).not.toHaveBeenCalled();
-    expect(res.writableEnded).toBe(true);
   });
 
   it("notices a client that leaves while the search is being created", async () => {

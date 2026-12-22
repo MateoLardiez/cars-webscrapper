@@ -28,6 +28,9 @@ const shutdown = createShutdown({
   exit: (code) => process.exit(code),
   // Under Docker's 10 s grace period, so the process exits on its own before SIGKILL
   forceExitAfterMs: 8_000,
+  // Ctrl+C reaches the backend twice under `npm run dev`: the terminal signals the whole
+  // process group and tsx watch relays the signal to its child
+  repeatWindowMs: 1_000,
 });
 const onSignal = (signal: NodeJS.Signals) => {
   console.log(`${signal} received, shutting down`);

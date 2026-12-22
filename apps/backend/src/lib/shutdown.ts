@@ -3,42 +3,51 @@
 export type ShutdownDeps = {
   // Stops accepting connections. The callback runs once the open ones have ended
   server: { close(callback: (error?: Error) => void): unknown };
-  cancelSearches: () => void;
+  // Resolves once every running search has stored its final status
+  cancelSearches: () => Promise<unknown>;
   disconnectDb: () => Promise<unknown>;
   exit: (code: number) => void;
   // Docker sends SIGKILL 10 s after SIGTERM by default, so this must stay below that
   forceExitAfterMs: number;
+  // A signal this soon after the first one is the same keypress, delivered twice
+  repeatWindowMs: number;
 };
 
 // Returns the handler for SIGTERM and SIGINT. The first signal shuts down in order.
-// A second signal, or running out of time, exits at once
+// A signal after the repeat window, while that is still running, exits at once
 export function createShutdown(deps: ShutdownDeps): () => void {
-  let shuttingDown = false;
+  let firstSignalAt: number | null = null;
 
-  return () => {
-    if (shuttingDown) {
-      deps.exit(1);
-      return;
-    }
-    shuttingDown = true;
-
+  const start = () => {
     const finish = (code: number) => {
       clearTimeout(timer);
       deps.exit(code);
     };
     const timer = setTimeout(() => finish(1), deps.forceExitAfterMs);
 
-    // Closing first, so no new search can start while the running ones are cancelled.
-    // Cancelling ends each response, which lets the server close
+    // Closing first, so no new connection arrives while the running searches are cancelled
     const closed = new Promise<void>((resolve) => {
       deps.server.close(() => resolve());
     });
-    deps.cancelSearches();
+    const cancelled = deps.cancelSearches();
 
-    // The database goes last: a cancelled search still writes its final status
-    closed.then(() => deps.disconnectDb()).then(
-      () => finish(0),
-      () => finish(1),
-    );
+    // The database goes last: every cancelled search must have written its final status
+    Promise.all([closed, cancelled])
+      .then(() => deps.disconnectDb())
+      .then(
+        () => finish(0),
+        () => finish(1),
+      );
+  };
+
+  return () => {
+    const now = Date.now();
+    if (firstSignalAt === null) {
+      firstSignalAt = now;
+      start();
+      return;
+    }
+    if (now - firstSignalAt < deps.repeatWindowMs) return;
+    deps.exit(1);
   };
 }

@@ -14,7 +14,7 @@ function setup(overrides: { disconnectDb?: () => Promise<unknown> } = {}) {
         onClosed = callback;
       }),
     },
-    cancelSearches: vi.fn(() => {
+    cancelSearches: vi.fn(async () => {
       steps.push("cancel");
     }),
     disconnectDb: vi.fn(async () => {
@@ -23,6 +23,7 @@ function setup(overrides: { disconnectDb?: () => Promise<unknown> } = {}) {
     }),
     exit: vi.fn(),
     forceExitAfterMs: 8_000,
+    repeatWindowMs: 1_000,
   };
   return { deps, steps, handler: createShutdown(deps), finishClosing: () => onClosed?.() };
 }
@@ -46,10 +47,24 @@ describe("createShutdown", () => {
     expect(steps).toEqual(["close", "cancel", "disconnect"]);
   });
 
-  it("exits at once with code 1 when a second signal arrives", () => {
+  it("ignores a repeat of the first signal inside the repeat window", () => {
+    vi.useFakeTimers();
     const { deps, handler } = setup();
 
     handler();
+    vi.advanceTimersByTime(999);
+    handler();
+
+    expect(deps.exit).not.toHaveBeenCalled();
+    expect(deps.cancelSearches).toHaveBeenCalledTimes(1);
+  });
+
+  it("exits at once with code 1 when a signal arrives after the repeat window", () => {
+    vi.useFakeTimers();
+    const { deps, handler } = setup();
+
+    handler();
+    vi.advanceTimersByTime(1_000);
     handler();
 
     expect(deps.exit).toHaveBeenCalledTimes(1);
