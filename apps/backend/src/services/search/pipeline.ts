@@ -223,11 +223,13 @@ export async function runPipeline(
     return deps.extractor.details(links);
   };
 
-  // Drops the links whose car another site has saved since the card was listed
+  // Drops the links whose car another site has saved since the card was listed. Such a
+  // link is not unreadable anymore, even if an earlier read of it failed.
   const unsavedLinks = async (links: string[]): Promise<string[]> => {
     const kept: string[] = [];
     for (const link of links) {
-      if (!(await savedElsewhere(dedupeKeys.get(link), deps.dedupeClaims))) kept.push(link);
+      if (await savedElsewhere(dedupeKeys.get(link), deps.dedupeClaims)) unreadable.delete(link);
+      else kept.push(link);
     }
     return kept;
   };

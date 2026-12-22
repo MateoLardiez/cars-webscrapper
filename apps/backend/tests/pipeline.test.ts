@@ -256,6 +256,31 @@ describe("runPipeline", () => {
     expect(result).toEqual({ kind: "done", saved: 1, unreadable: 0, missingData: 0 });
   });
 
+  it("does not count as unreadable a car another site saved after its first read failed", async () => {
+    const dedupeClaims = new Map<string, Promise<void>>();
+    const { deps, detailCalls, saved } = setup({
+      pages: { p1: page([card(1, { dedupe_key: "asofix:1" })]) },
+      listings: { [`${BASE}/1`]: listing(1) },
+    });
+    const extractor = deps.extractor;
+    const details = extractor.details.bind(extractor);
+    let reads = 0;
+    // The first read fails, and the other site saves the car before the retry
+    extractor.details = async (urls) => {
+      reads += 1;
+      if (reads > 1) return details(urls);
+      detailCalls.push(urls);
+      dedupeClaims.set("asofix:1", Promise.resolve());
+      return { supported: true, results: urls.map((url) => ({ url, error: "RuntimeError: HTTP 500" })) };
+    };
+
+    const result = await runPipeline("p1", filters, { ...deps, dedupeClaims });
+
+    expect(detailCalls).toEqual([[`${BASE}/1`]]);
+    expect(saved).toEqual([]);
+    expect(result).toEqual({ kind: "done", saved: 0, unreadable: 0, missingData: 0 });
+  });
+
   it("reads a small amount shown in pesos as dollars, on the card and in the details", async () => {
     const { deps, detailCalls, saved } = setup({
       pages: {
