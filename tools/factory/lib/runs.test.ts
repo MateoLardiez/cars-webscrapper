@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { isAgentRunning, readRun, runFile } from "./runs.ts";
+import { isAgentRunning, readRun, recordRunFailure, runFile } from "./runs.ts";
 import type { RunningAgent } from "../ui/src/lib/runningAgent.ts";
 
 let runsDir: string;
@@ -72,6 +72,23 @@ describe("readRun", () => {
 
   it("returns null for a file cut halfway", () => {
     writeFileSync(runFile(runsDir, 17), '{"taskNumber": 17,');
+
+    expect(readRun(runsDir, 17)).toBeNull();
+  });
+});
+
+describe("recordRunFailure", () => {
+  it("keeps the failure next to the agent recorded for the task", () => {
+    const recorded = agent(1234);
+    writeFileSync(runFile(runsDir, 17), JSON.stringify(recorded));
+
+    recordRunFailure(runsDir, 17, "claude was killed by SIGKILL");
+
+    expect(readRun(runsDir, 17)).toEqual({ ...recorded, failure: "claude was killed by SIGKILL" });
+  });
+
+  it("writes nothing when there is no run file", () => {
+    recordRunFailure(runsDir, 17, "claude was killed by SIGKILL");
 
     expect(readRun(runsDir, 17)).toBeNull();
   });

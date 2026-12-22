@@ -563,6 +563,38 @@ describe("dispatcher: GitHub does not answer", { timeout: 30_000 }, () => {
   });
 });
 
+describe("dispatcher: a failed run whose close waits for GitHub", { timeout: 30_000 }, () => {
+  beforeEach(() => {
+    kaneo.tasks[0]!.status = "to-do";
+  });
+
+  it.each([
+    ["with its PR open", [openPr], "in-review", "Necesita revisión humana"],
+    ["without a PR", [], "to-do", "Necesita humano"],
+  ])("%s: once GitHub answers, a human takes it, and nothing is merged", async (_, prs, status, comment) => {
+    // The agent is killed and GitHub is down when the run closes: the failure must be kept.
+    setState({ prs: [openPr], agentKilled: true, ghFails: true });
+    const first = await dispatch();
+    expect(first.code, first.output).toBe(0);
+    expect(kaneo.tasks[0]!.status).toBe("in-progress");
+    expect(JSON.parse(readFileSync(runFilePath(), "utf8")).failure).toContain("killed by SIGKILL");
+
+    setState({ prs, cryskFixed: true });
+    kaneo.writes = [];
+    const { code, output } = await dispatch();
+
+    expect(code, output).toBe(0);
+    expect(kaneo.tasks[0]!.status).toBe(status);
+    expect(kaneo.tasks[0]!.labels).not.toContain("agent-task");
+    expect(kaneo.comments.join("\n")).toContain(comment);
+    expect(statusWrites()).not.toContain("done");
+    expect(JSON.parse(readFileSync(stateFile(), "utf8")).prs.some((pr: { state: string }) => pr.state === "MERGED")).toBe(false);
+    // Only the failed run's agent: the second poll must not send another one.
+    expect(prompts()).toHaveLength(1);
+    expect(existsSync(runFilePath())).toBe(false);
+  });
+});
+
 describe("dispatcher: CI checks before merging", { timeout: 30_000 }, () => {
   beforeEach(() => {
     kaneo.tasks[0]!.status = "to-do";

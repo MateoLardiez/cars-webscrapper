@@ -13,7 +13,7 @@ import {
 import { log, logChanged, logError } from "./output.ts";
 import { needsHumanMerge } from "./profiles.ts";
 import { decideReview, prNumberFromUrl, type ReviewAction } from "./review.ts";
-import { readRun } from "./runs.ts";
+import { readRun, recordRunFailure } from "./runs.ts";
 import { AGENT_LABEL, DONE_STATUS, IN_PROGRESS_STATUS, IN_REVIEW_STATUS, READY_STATUS, type Task } from "./select.ts";
 import { run } from "./shell.ts";
 
@@ -29,7 +29,7 @@ export async function closeDone(apiKey: string, repoRoot: string, task: Task, pr
  * Escalates to a human: comment in Kaneo, task stays in in-review without `agent-task` (so no agent
  * takes it again), desktop notification and a mention on the PR.
  */
-async function escalate(apiKey: string, repoRoot: string, task: Task, pr: number | null, reason: string): Promise<void> {
+export async function escalate(apiKey: string, repoRoot: string, task: Task, pr: number | null, reason: string): Promise<void> {
   const prText = pr ? ` PR #${pr}.` : "";
   await comment(
     apiKey,
@@ -165,7 +165,7 @@ export async function applyReviewAction(
 }
 
 /** Old safety net: no PR at all. The task goes back to to-do without `agent-task`. */
-async function returnToReady(apiKey: string, task: Task, reason: string): Promise<void> {
+export async function returnToReady(apiKey: string, task: Task, reason: string): Promise<void> {
   await comment(
     apiKey,
     task,
@@ -229,7 +229,11 @@ export async function afterAgent(
 ): Promise<RunOutcome> {
   // An agent that was cut, or did not end with `PR_URL:`, may still have opened the PR.
   const found = await runPr(apiKey, repoRoot, task, branch, reportedPrUrl);
-  if (found === "deferred") return "deferred";
+  if (found === "deferred") {
+    // The next poll only knows the run failed if it is written down here: its PR decides how it ends.
+    if (failure) recordRunFailure(runsDirOf(repoRoot), task.number, failure);
+    return "deferred";
+  }
   const prUrl = found.url;
   const pr = prUrl ? prNumberFromUrl(prUrl) : null;
   if (prUrl && isNewPr) {

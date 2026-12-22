@@ -4,9 +4,45 @@ import { runsDirOf } from "./agentProcess.ts";
 import { fetchRunPrs } from "./github.ts";
 import { comment, fetchPrLinks, linkPullRequest, setStatus } from "./kaneo.ts";
 import { log, logChanged, logError } from "./output.ts";
-import { newestPrUrl, runPrUrl } from "./review.ts";
+import { escalate, returnToReady } from "./outcomes.ts";
+import { newestPrUrl, prNumberFromUrl, runPrUrl } from "./review.ts";
 import { isAgentRunning, readRun, runFile } from "./runs.ts";
-import { IN_PROGRESS_STATUS, IN_REVIEW_STATUS, READY_STATUS, isAgentTask, type Task } from "./select.ts";
+import { AGENT_LABEL, IN_PROGRESS_STATUS, IN_REVIEW_STATUS, READY_STATUS, isAgentTask, type Task } from "./select.ts";
+
+/**
+ * The run had failed and its close was left pending because GitHub did not answer. It ends as
+ * afterAgent would have ended it: with a PR, a human takes it; without one, back to to-do for a human.
+ * The returned task has no `agent-task`, so this poll does not merge it.
+ */
+async function failedRun(
+  apiKey: string,
+  repoRoot: string,
+  task: Task,
+  runsDir: string,
+  failure: string,
+  url: string | null,
+  links: string[],
+  dryRun: boolean,
+): Promise<Task> {
+  const pr = url ? prNumberFromUrl(url) : null;
+  const handed: Task = {
+    ...task,
+    status: url ? IN_REVIEW_STATUS : READY_STATUS,
+    labels: task.labels.filter((label) => label !== AGENT_LABEL),
+  };
+  if (dryRun) {
+    log(task, "info", `[dry-run] su agente había fallado, pasaría a ${handed.status} sin ${AGENT_LABEL}`);
+    return handed;
+  }
+  if (url) {
+    if (!links.includes(url)) await linkPullRequest(apiKey, task, url, `Pull request ${pr ?? ""}`.trim());
+    await escalate(apiKey, repoRoot, task, pr, failure);
+  } else {
+    await returnToReady(apiKey, task, failure);
+  }
+  rmSync(runFile(runsDir, task.number), { force: true });
+  return handed;
+}
 
 /**
  * A task only leaves in-progress when its agent or its dispatcher finishes. If both were cut, it
@@ -33,6 +69,7 @@ async function recoverTask(apiKey: string, repoRoot: string, task: Task, dryRun:
 
   const links = await fetchPrLinks(apiKey, task.id);
   const url = runPrUrl(await fetchRunPrs(repoRoot, agent.branch, newestPrUrl(links)), agent.startedAt);
+  if (agent.failure) return failedRun(apiKey, repoRoot, task, runsDir, agent.failure, url, links, dryRun);
   const status = url ? IN_REVIEW_STATUS : READY_STATUS;
   if (dryRun) {
     log(task, "info", `[dry-run] su agente se cortó, pasaría a ${status}`);
