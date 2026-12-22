@@ -44,17 +44,50 @@ function isBroadSearch(filters: SearchFilters): boolean {
   return [brand, minPriceUsd, maxPriceUsd, minKm, maxKm, minYear, maxYear].every((value) => value === null);
 }
 
+function hasPriceFilter({ minPriceUsd, maxPriceUsd }: SearchFilters): boolean {
+  return minPriceUsd !== null || maxPriceUsd !== null;
+}
+
 async function priceInUsd(amount: number | null, toUsd: ToUsd): Promise<number | null> {
   if (amount === null) return null;
   return toUsd(amount, currencyByAmount(amount));
 }
 
+type ListingPrice = (amount: number | null) => Promise<number | null>;
+
+// USD price of the listings of one batch. Only a price filter needs it: without one, a
+// missing exchange rate leaves the price unknown instead of failing the site.
+// `warned` holds the currencies already reported, once per site.
+function listingPrice(filters: SearchFilters, deps: PipelineDeps, warned: Set<string>): ListingPrice {
+  if (hasPriceFilter(filters)) return (amount) => priceInUsd(amount, deps.toUsd);
+  // A failed rate is not cached: asking again could wait for a timeout on every car,
+  // so it is asked once per batch, and the next batch picks up a recovered API
+  const unavailable = new Set<string>();
+  return async (amount) => {
+    if (amount === null) return null;
+    const currency = currencyByAmount(amount);
+    if (unavailable.has(currency)) return null;
+    try {
+      return await deps.toUsd(amount, currency);
+    } catch (err) {
+      unavailable.add(currency);
+      if (!warned.has(currency)) {
+        warned.add(currency);
+        const reason = failureReason(err, `No se pudo obtener la cotización de ${currency}`);
+        deps.emit({ type: "detail", text: `${reason}: los autos en ${currency} pueden quedar sin precio en USD.` });
+      }
+      return null;
+    }
+  };
+}
+
 async function saveIfMatches(
   listing: ListingDetails,
   filters: SearchFilters,
-  deps: PipelineDeps
+  deps: PipelineDeps,
+  toPriceUsd: ListingPrice
 ): Promise<"saved" | "skipped" | "missing-data"> {
-  const priceUsd = await priceInUsd(listing.price_original, deps.toUsd);
+  const priceUsd = await toPriceUsd(listing.price_original);
   const facts = { ...listing, priceUsd };
   if (!matchesFilters(facts, filters)) return onlyLacksData(facts, filters) ? "missing-data" : "skipped";
 
@@ -112,7 +145,8 @@ export async function toSiteFilters(
   currency: string | null,
   usdRate: UsdRate
 ): Promise<SiteFilters> {
-  const rate = currency === null ? null : await usdRate(currency);
+  // Without a price filter the rate is not needed, so its API being down does not matter
+  const rate = currency === null || !hasPriceFilter(filters) ? null : await usdRate(currency);
   const local = (usd: number | null, round: (n: number) => number) =>
     usd === null || rate === null ? null : round(usd / rate);
   return {
@@ -173,9 +207,12 @@ export async function runPipeline(
     return deps.extractor.details(links);
   };
 
+  const warnedRates = new Set<string>();
+
   // Saves the matches of a batch. A link that could not be read stays in
   // `unreadable` until a later read of it works.
   const saveResults = async (results: DetailResult[]): Promise<void> => {
+    const toPriceUsd = listingPrice(filters, deps, warnedRates);
     for (const result of results) {
       if (!("listing" in result)) {
         // A listing that no longer exists is skipped, not a failure of the search
@@ -190,7 +227,7 @@ export async function runPipeline(
       unreadable.delete(result.url);
       // Two cards can point to the same canonical listing: save it once
       if (savedLinks.has(result.listing.link)) continue;
-      const outcome = await saveIfMatches(result.listing, filters, deps);
+      const outcome = await saveIfMatches(result.listing, filters, deps, toPriceUsd);
       if (outcome === "saved") {
         savedLinks.add(result.listing.link);
         saved += 1;
@@ -249,7 +286,8 @@ export async function runPipeline(
       for (const card of list.listings) {
         if (seen.has(card.link)) continue;
         seen.add(card.link);
-        const priceUsd = await priceInUsd(card.price, deps.toUsd);
+        // Cards are only converted to filter them by price
+        const priceUsd = hasPriceFilter(filters) ? await priceInUsd(card.price, deps.toUsd) : null;
         if (isCandidate({ ...card, priceUsd, color: null }, filters)) candidates.push(card.link);
       }
       deps.emit({
