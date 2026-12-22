@@ -70,15 +70,17 @@ export const searchRepository = {
     });
   },
 
+  // A failed search still counts the cars it saved before failing
   async markFailed(
     id: number,
     reason: string,
     durationMs: number,
     usage: UsageSummary | null = null
   ) {
+    const carsFound = await db.car.count({ where: { searchId: id } });
     return db.search.update({
       where: { id },
-      data: { status: "failed", failureReason: reason, durationMs, ...usage },
+      data: { status: "failed", failureReason: reason, durationMs, carsFound, ...usage },
     });
   },
 

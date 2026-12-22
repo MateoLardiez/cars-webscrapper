@@ -149,3 +149,19 @@ describe("searchRepository.markInterrupted", () => {
     expect(await searchRepository.findPage(50, null)).toEqual(before);
   });
 });
+
+describe("searchRepository.markFailed", () => {
+  it("fails the search and counts the cars it saved before failing", async () => {
+    const search = await searchRepository.create("partial", "");
+    await saveCar(search.id, "https://alpha.test/car/1");
+    await saveCar(search.id, "https://alpha.test/car/2");
+
+    await searchRepository.markFailed(search.id, "db locked", 40);
+
+    expect(await searchRepository.findById(search.id)).toMatchObject({
+      status: "failed",
+      failureReason: "db locked",
+      carsFound: 2,
+    });
+  });
+});
