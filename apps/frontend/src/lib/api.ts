@@ -55,12 +55,18 @@ export async function streamSearch(
     for (const chunk of chunks) {
       const line = chunk.trim();
       if (!line.startsWith("data:")) continue;
-      try {
-        const event = JSON.parse(line.slice(5).trim()) as SseEvent;
-        onEvent(event);
-      } catch {
-        // ignore malformed chunks
-      }
+      const event = parseEvent(line.slice(5).trim());
+      if (event) onEvent(event);
     }
+  }
+}
+
+// Returns null for a malformed chunk, so the caller skips it and keeps reading
+function parseEvent(data: string): SseEvent | null {
+  try {
+    return JSON.parse(data) as SseEvent;
+  } catch (err) {
+    console.warn("Se descartó un evento mal formado de la búsqueda", data, err);
+    return null;
   }
 }
