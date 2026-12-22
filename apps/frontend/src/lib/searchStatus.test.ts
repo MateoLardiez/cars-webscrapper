@@ -90,6 +90,12 @@ describe("describeDoneSite", () => {
     );
   });
 
+  it("uses the singular for a single car and the plural for zero or two", () => {
+    expect(describeDoneSite({ status: "done", carsFound: 1, unreadable: 0, missingData: 0 })).toBe("1 auto");
+    expect(describeDoneSite({ status: "done", carsFound: 0, unreadable: 0, missingData: 0 })).toBe("0 autos");
+    expect(describeDoneSite({ status: "done", carsFound: 2, unreadable: 0, missingData: 0 })).toBe("2 autos");
+  });
+
   it("says how many cars could not be read", () => {
     expect(describeDoneSite({ status: "done", carsFound: 120, unreadable: 3, missingData: 0 })).toBe("120 autos, 3 no se pudieron leer");
   });
@@ -130,6 +136,21 @@ describe("describeFailureDetail", () => {
   it("says how many cars were saved before the error", () => {
     expect(describeFailureDetail({ status: "failed", reason: "timeout", carsFound: 5, unreadable: 0, missingData: 0 })).toBe(
       " (5 autos guardados antes del error)"
+    );
+  });
+
+  it("agrees the saved participle with a single car", () => {
+    expect(describeFailureDetail({ status: "failed", reason: "timeout", carsFound: 1, unreadable: 0, missingData: 0 })).toBe(
+      " (1 auto guardado antes del error)"
+    );
+    expect(describeFailureDetail({ status: "failed", reason: "timeout", carsFound: 1, unreadable: 2, missingData: 0 })).toBe(
+      " (1 auto guardado antes del error, 2 no se pudieron leer)"
+    );
+  });
+
+  it("uses the singular for one car in a cancellation", () => {
+    expect(describeFailureDetail({ status: "failed", reason: CANCELLED_REASON, carsFound: 1, unreadable: 1, missingData: 0 })).toBe(
+      " (1 auto, 1 no se pudo leer)"
     );
   });
 

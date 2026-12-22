@@ -1,3 +1,5 @@
+import { counted } from "./counted";
+
 export const PAGE_SIZE = 50;
 
 export interface Page<T> {
@@ -20,6 +22,6 @@ export function paginate<T>(all: T[], requested: number): Page<T> {
 }
 
 export function describeRange({ pageCount, from, to, total }: Page<unknown>): string {
-  const cars = `${total} ${total === 1 ? "auto" : "autos"}`;
+  const cars = counted(total, "auto", "autos");
   return pageCount === 1 ? cars : `Mostrando ${from} a ${to} de ${cars}`;
 }

@@ -1,5 +1,6 @@
 import { Ban, CircleAlert, CircleCheck, LoaderCircle } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { counted } from "@/lib/counted";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -21,7 +22,7 @@ export default function StatusBanner({ status, summary, failure }: Props) {
     },
     done: {
       title: "Completado",
-      detail: summary ? `${summary.carsFound} autos · ${(summary.durationMs / 1000).toFixed(1)} s` : "",
+      detail: summary ? `${counted(summary.carsFound, "auto", "autos")} · ${(summary.durationMs / 1000).toFixed(1)} s` : "",
       Icon: CircleCheck,
       tone: "text-success",
       spin: false,

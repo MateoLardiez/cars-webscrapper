@@ -1,4 +1,5 @@
 import { CANCELLED_REASON, siteName, type SiteStatus } from "@cars-webscrapper/shared";
+import { counted } from "./counted";
 
 // The text of an activity line, with the name of its site in front when the event has one
 export function describeActivity(event: { text: string; site?: string }): string {
@@ -54,7 +55,7 @@ function describeMissingData(count: number): string {
 export function describeDoneSite(
   site: Pick<SiteStatus, "status" | "carsFound" | "unreadable" | "missingData" | "truncated">
 ): string {
-  const found = `${site.carsFound} autos`;
+  const found = counted(site.carsFound, "auto", "autos");
   const read = site.unreadable > 0 ? `${found}, ${site.unreadable} ${couldNotBeRead(site.unreadable)}` : found;
   const count = `${read}${describeMissingData(site.missingData)}`;
   return isPartialSite(site) ? `${count} · resultados parciales: se cortó antes de leer todas las páginas` : count;
@@ -72,15 +73,16 @@ function describeSavedAndUnreadable(
 ): string {
   const cancelled = isCancelledSite(site);
   // A cancelled site only needs the detail when some car could not be read
+  // The participle agrees with the count too: "1 auto guardado antes del error"
+  const savedBeforeError = `${counted(site.carsFound, "auto guardado", "autos guardados")} antes del error`;
   if (site.unreadable === 0) {
-    return cancelled || site.carsFound === 0 ? "" : ` (${site.carsFound} autos guardados antes del error)`;
+    return cancelled || site.carsFound === 0 ? "" : ` (${savedBeforeError})`;
   }
   // With no saved cars the unreadable count stands alone, so it has to name what it counts
   if (site.carsFound === 0) {
-    const noun = site.unreadable === 1 ? "auto" : "autos";
-    return ` (${site.unreadable} ${noun} ${couldNotBeRead(site.unreadable)})`;
+    return ` (${counted(site.unreadable, "auto", "autos")} ${couldNotBeRead(site.unreadable)})`;
   }
-  const saved = cancelled ? `${site.carsFound} autos` : `${site.carsFound} autos guardados antes del error`;
+  const saved = cancelled ? counted(site.carsFound, "auto", "autos") : savedBeforeError;
   return ` (${saved}, ${site.unreadable} ${couldNotBeRead(site.unreadable)})`;
 }
 
