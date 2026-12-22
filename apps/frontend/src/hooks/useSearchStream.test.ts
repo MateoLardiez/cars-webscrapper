@@ -163,6 +163,23 @@ describe("useSearchStream", () => {
     expect(result.current.cars).toEqual([car(1)]);
   });
 
+  it("marks the unfinished sites as failed when the connection drops without a final event", async () => {
+    const stream = controlledStream();
+    getSearchMock.mockResolvedValue({ ...cancelledSearch([]), failureReason: CONNECTION_LOST_REASON });
+    const { result } = renderHook(() => useSearchStream());
+    act(() => {
+      void result.current.run(FILTERS);
+    });
+    stream.emit({ type: "search_started", searchId: 7 });
+    stream.emit({ type: "site_status", site: "kavak", status: "running", carsFound: 0, unreadable: 0, missingData: 0, reason: null });
+
+    stream.end();
+
+    await waitFor(() => expect(result.current.status).toBe("failed"));
+    expect(result.current.sites).toMatchObject([{ site: "kavak", status: "failed", reason: CONNECTION_LOST_REASON }]);
+    expect(result.current.failure).toBe(CONNECTION_LOST_REASON);
+  });
+
   it("shows the error of a request the server rejected", async () => {
     streamSearchMock.mockRejectedValue(new Error("Los filtros no son válidos"));
     const { result } = renderHook(() => useSearchStream());
