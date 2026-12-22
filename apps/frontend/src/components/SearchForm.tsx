@@ -209,9 +209,8 @@ function RangeField(props: {
           aria-label={`${props.label}, mínimo`}
           aria-invalid={invalid}
           aria-describedby={describedBy}
-          type="number"
+          type="text"
           inputMode="numeric"
-          min={0}
           placeholder="Mínimo"
           value={props.min}
           disabled={props.disabled}
@@ -222,9 +221,8 @@ function RangeField(props: {
           aria-label={`${props.label}, máximo`}
           aria-invalid={invalid}
           aria-describedby={describedBy}
-          type="number"
+          type="text"
           inputMode="numeric"
-          min={0}
           placeholder="Máximo"
           value={props.max}
           disabled={props.disabled}
