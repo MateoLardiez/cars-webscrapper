@@ -3,18 +3,25 @@ import type { SearchFilters } from "@cars-webscrapper/shared";
 import { canonicalBrand, canonicalModel } from "./catalog.js";
 import { canonicalColor } from "./colors.js";
 
-const amount = z.number().nonnegative().nullable().default(null);
+// Caps far above any real car: 1e300 is a typo, not a search
+const MAX_PRICE_USD = 100_000_000;
+const MAX_KM = 10_000_000;
+
+// Prices can have cents; kilometers and years are whole numbers
+const price = z.number().nonnegative().max(MAX_PRICE_USD).nullable().default(null);
+const km = z.number().int().nonnegative().max(MAX_KM).nullable().default(null);
+const year = z.number().int().nullable().default(null);
 const colors = z.array(z.string().trim().min(1)).default([]);
 
 // Strict: a misspelled filter (maxPrice instead of maxPriceUsd) would otherwise be dropped and
 // the search would run unfiltered on every site
 const RequestSchema = z.strictObject({
-  minPriceUsd: amount,
-  maxPriceUsd: amount,
-  minKm: amount,
-  maxKm: amount,
-  minYear: amount,
-  maxYear: amount,
+  minPriceUsd: price,
+  maxPriceUsd: price,
+  minKm: km,
+  maxKm: km,
+  minYear: year,
+  maxYear: year,
   transmission: z.enum(["manual", "automatic"]).nullable().default(null),
   includeColors: colors,
   excludeColors: colors,
@@ -39,14 +46,15 @@ function yearRangeError(min: number | null, max: number | null): string | null {
 
 // Maps each color to its palette name ("plateado" becomes "plata"). A color outside the palette
 // would match no listing, so it is an error instead of a filter that silently does nothing.
+// A Set drops repeats, so "rojo" and "roja" are stored once.
 function paletteColors(names: string[]): { ok: true; colors: string[] } | { ok: false; error: string } {
-  const colors: string[] = [];
+  const colors = new Set<string>();
   for (const name of names) {
     const color = canonicalColor(name);
     if (color === null) return { ok: false, error: `Color desconocido: ${name}` };
-    colors.push(color);
+    colors.add(color);
   }
-  return { ok: true, colors };
+  return { ok: true, colors: [...colors] };
 }
 
 // Validates the body of POST /searches and turns brand, model and colors into catalog names
@@ -73,6 +81,11 @@ export function parseSearchRequest(body: unknown): SearchRequestResult {
   if (!include.ok) return include;
   const exclude = paletteColors(filters.excludeColors);
   if (!exclude.ok) return exclude;
+  // A car has one color, so a color both included and excluded matches nothing
+  const contradictory = include.colors.filter((color) => exclude.colors.includes(color));
+  if (contradictory.length > 0) {
+    return { ok: false, error: `Colores incluidos y excluidos a la vez: ${contradictory.join(", ")}` };
+  }
   filters.includeColors = include.colors;
   filters.excludeColors = exclude.colors;
 
