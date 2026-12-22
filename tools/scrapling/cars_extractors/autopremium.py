@@ -21,7 +21,8 @@ from .catalog import canonical_brand, canonical_model, split_brand_model
 from .errors import ListingGone
 from .http import fetch as http_fetch
 from .http import read_body
-from .numbers import parse_es_ar_number
+from .numbers import parse_es_ar_number, to_int
+from .text import node_text
 
 SITE_ID = "autopremium"
 HOSTNAME = "autopremium.com.ar"
@@ -91,18 +92,6 @@ def fetch(url: str, get: Get = _get) -> str:
     raise ValueError("Not an Autopremium results or car page")
 
 
-def _text(nodes: Any) -> str:
-    """The text of the first node, with single spaces. Empty without nodes."""
-    return " ".join(str(nodes[0].get_all_text()).split()) if nodes else ""
-
-
-def _to_int(value: str | None) -> int | None:
-    try:
-        return int(str(value).strip())
-    except (TypeError, ValueError):
-        return None
-
-
 def _price(text: str) -> tuple[int | float | None, str | None]:
     """The price as the site shows it: "USD 49.900"."""
     currency = next((code for prefix, code in _CURRENCIES.items() if text.startswith(prefix)), None)
@@ -136,18 +125,18 @@ def parse_listing_cards(html: str, base_url: str) -> list[dict[str, Any]]:
         if link is None or link in seen:
             continue
         seen.add(link)
-        name = _text(article.css(".card-body > p a"))
+        name = node_text(article.css(".card-body > p a"))
         # "2023 | 4000 km"
         rows = [" ".join(str(p.get_all_text()).split()) for p in article.css(".card-body > p")]
         year, _, km = next((row for row in rows if "|" in row), "").partition("|")
         brand, model = split_brand_model(name)
-        price, _currency = _price(_text(article.css(".precio_vehiculo")))
+        price, _currency = _price(node_text(article.css(".precio_vehiculo")))
         cards.append({
             "name": name or None,
             "brand": brand,
             "model": model,
             "link": link,
-            "year": _to_int(year),
+            "year": to_int(year),
             "km": parse_es_ar_number(km),
             "transmission": None,
             "price": price,
@@ -176,17 +165,17 @@ def parse_listing_details(html: str, url: str) -> dict[str, Any]:
         raise ValueError("No vehicle type on the car page")
     if vehicle_type != CAR_VEHICLE_TYPE:
         raise ListingGone(f"Not a car: {vehicle_type}")
-    name = _text(page.css("title")).removeprefix("Autopremium - ") or None
+    name = node_text(page.css("title")).removeprefix("Autopremium - ") or None
     title_brand, title_model = split_brand_model(name or "")
     brand = canonical_brand(fields.get("Marca")) or title_brand
     model = canonical_model(brand, fields["Modelo"]) if "Modelo" in fields else title_model
-    price, currency = _price(_text(page.css("h2.text-primary")))
+    price, currency = _price(node_text(page.css("h2.text-primary")))
     characteristics = ", ".join(v for v in (fields.get("Tipo de carrocería"), fields.get("Tipo de combustible")) if v)
     return {
         "name": name,
         "brand": brand,
         "model": model,
-        "year": _to_int(fields.get("Año")),
+        "year": to_int(fields.get("Año")),
         "km": parse_es_ar_number(fields.get("Kilómetros")),
         "price_original": price,
         "currency_original": currency,
