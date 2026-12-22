@@ -35,7 +35,7 @@ API_URL = f"https://{HOSTNAME}/wp-json/wc/store/v1/products"
 # The fields the adapter reads: the rest of a product is not sent
 FIELDS = "id,name,permalink,short_description,attributes"
 STOCK_LIMIT = 100  # WooCommerce's maximum per_page
-MAX_PAGES = 20  # a guard against an API that keeps answering full pages
+MAX_STOCK_PAGES = 20  # a guard against an API that keeps answering full pages
 
 # A motorcycle has this attribute; a car never does
 MOTORCYCLE_ATTRIBUTE = "Tipo de moto"
@@ -61,13 +61,13 @@ def _stock(send: Send, sleep: Callable[[float], None]) -> str:
     """Every product of the store, read page by page. A page with fewer than
     STOCK_LIMIT products is the last one: the answer is one JSON array of all."""
     products: list[dict[str, Any]] = []
-    for page in range(1, MAX_PAGES + 1):
+    for page in range(1, MAX_STOCK_PAGES + 1):
         query = urlencode({"per_page": STOCK_LIMIT, "page": page, "_fields": FIELDS})
         batch = _products(_get(send, f"{API_URL}?{query}", sleep))
         products.extend(batch)
         if len(batch) < STOCK_LIMIT:
             return json.dumps(products)
-    raise RuntimeError(f"More than {MAX_PAGES * STOCK_LIMIT} products in the store")
+    raise RuntimeError(f"More than {MAX_STOCK_PAGES * STOCK_LIMIT} products in the store")
 
 
 def fetch(url: str, send: Send = _send, sleep: Callable[[float], None] = time.sleep) -> str:
