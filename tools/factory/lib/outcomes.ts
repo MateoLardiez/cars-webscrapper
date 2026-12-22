@@ -201,7 +201,12 @@ async function runPr(
   } catch (error) {
     // No run file: the agent never started, so it opened no PR. Waiting would not work either: nothing
     // recovers it from in-progress, and left in to-do it would be picked again at once.
-    if (readRun(runsDirOf(repoRoot), task.number)?.taskId !== task.id) return { url: null };
+    if (readRun(runsDirOf(repoRoot), task.number)?.taskId !== task.id) {
+      // An earlier round's PR may still be open on the branch, so whoever takes the task must know.
+      logError(task, "no pude buscar un PR en su rama", error);
+      await comment(apiKey, task, `No pude consultar si la rama \`${branch}\` tiene un PR abierto porque \`gh\` falló. Revisalo a mano.`);
+      return { url: null };
+    }
     logError(task, `no pude buscar su PR, queda en ${IN_PROGRESS_STATUS} para el próximo poll`, error);
     await setStatus(apiKey, task, IN_PROGRESS_STATUS);
     return "deferred";

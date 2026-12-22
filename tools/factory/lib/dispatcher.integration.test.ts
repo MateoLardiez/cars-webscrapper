@@ -540,6 +540,8 @@ describe("dispatcher: GitHub does not answer", { timeout: 30_000 }, () => {
     expect(code, output).toBe(0);
     expect(statusWrites(), output).toEqual(["to-do"]);
     expect(kaneo.tasks[0]!.labels).not.toContain("agent-task");
+    expect(kaneo.comments.join("\n")).toContain("`gh` falló");
+    expect(output).toContain("could not resolve host");
   });
 
   it.each([
