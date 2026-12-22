@@ -92,9 +92,8 @@ Corré lo que aplique según lo que tocaste, y arreglá lo que falle:
 
 - `npm test` (vitest de backend y frontend).
 - `npm run build` (incluye el chequeo de tipos con `tsc`).
+- `npm run lint -- --max-warnings=0` (ESLint desde la raíz, igual que en el CI).
 - `cd tools/scrapling && uv run pytest` si tocaste Python.
-
-`npm run lint` no funciona en este repo (no hay config de ESLint), no lo uses.
 
 Si un test no se puede arreglar dentro del alcance, no lo ocultes: reportalo.
 
