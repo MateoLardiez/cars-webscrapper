@@ -2,10 +2,20 @@ import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { planAgentRun } from "./agentProcess.ts";
+import type { Task } from "./select.ts";
 import { CRYSK, PLAYWRIGHT_MCP } from "./versions.ts";
 
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
-const task = { id: "id", number: 1, title: "t", status: "to-do", priority: "low", labels: [] };
+const task: Task = {
+  id: "id",
+  number: 1,
+  title: "t",
+  status: "to-do",
+  priority: "low",
+  labels: [],
+  agentLabelId: null,
+  humanLabelId: null,
+};
 
 describe("pinned packages", () => {
   it("are exact versions", () => {
