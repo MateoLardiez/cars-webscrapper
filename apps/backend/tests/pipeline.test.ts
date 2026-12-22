@@ -185,6 +185,25 @@ describe("runPipeline", () => {
     expect(saved[0]).toMatchObject({ priceOriginal: 9_000_000, currencyOriginal: "ARS", priceUsd: 9000 });
   });
 
+  it("saves a card that carries the whole car without opening its page", async () => {
+    const { deps, detailCalls, saved } = setup({
+      pages: {
+        p1: page([
+          card(1, { listing: listing(1) }),
+          card(2, { listing: listing(2, { color: "Verde" }) }),
+          card(3),
+        ]),
+      },
+      listings: { [`${BASE}/3`]: listing(3) },
+    });
+
+    const result = await runPipeline("p1", filters, deps);
+
+    expect(detailCalls).toEqual([[`${BASE}/3`]]);
+    expect(saved.map((car) => car.link)).toEqual([`${BASE}/1`, `${BASE}/3`]);
+    expect(result).toEqual({ kind: "done", saved: 2, unreadable: 0, missingData: 0 });
+  });
+
   it("reads a small amount shown in pesos as dollars, on the card and in the details", async () => {
     const { deps, detailCalls, saved } = setup({
       pages: {

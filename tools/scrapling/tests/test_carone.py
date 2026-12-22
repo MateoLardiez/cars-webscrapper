@@ -46,6 +46,8 @@ class FakeApi:
 def test_cards_come_from_the_api_answer():
     cards = parse_listing_cards(fixture("carone_list.json"), START)
     assert len(cards) == 4
+    listing = cards[0].pop("listing")
+    assert listing == parse_listing_details(fixture("carone_detail.json"), CAR_URL)
     assert cards[0] == {
         "name": "Renault Logan II 1.6 16V LIFE",
         "brand": "Renault",

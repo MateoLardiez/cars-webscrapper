@@ -158,8 +158,9 @@ def is_results_page(text: str) -> bool:
 
 
 def parse_listing_cards(text: str, base_url: str) -> list[dict[str, Any]]:
-    """One card per car. A price in another currency than CARD_CURRENCY is left
-    out: the car page gives it with its currency. Motorcycles are not cars."""
+    """One card per car. Its price is left out when it is in another currency than
+    CARD_CURRENCY: `listing`, the whole car (the stock asks the same fields as a
+    product page), gives it with its currency. Motorcycles are not cars."""
     cards = []
     for product in _products(text):
         if MOTORCYCLE_ATTRIBUTE in _attributes(product):
@@ -174,6 +175,7 @@ def parse_listing_cards(text: str, base_url: str) -> list[dict[str, Any]]:
             "km": car["km"],
             "transmission": car["transmission"],
             "price": car["price_original"] if car["currency_original"] == CARD_CURRENCY else None,
+            "listing": car,
         })
     return cards
 
@@ -189,10 +191,7 @@ def parse_listing_details(text: str, url: str) -> dict[str, Any]:
     car = _car(product)
     if not car["link"]:
         raise ValueError("No car data in the API answer")
-    return {key: car[key] for key in (
-        "name", "brand", "model", "year", "km", "price_original", "currency_original",
-        "transmission", "color", "characteristics", "link",
-    )}
+    return car
 
 
 def next_page_url(text: str, current_url: str) -> None:

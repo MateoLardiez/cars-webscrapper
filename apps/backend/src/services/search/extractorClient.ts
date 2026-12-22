@@ -6,18 +6,6 @@ import { SafeError } from "./failureReason.js";
 
 const execFileAsync = promisify(execFile);
 
-const CardSchema = z.object({
-  name: z.string().nullable(),
-  brand: z.string().nullable(),
-  model: z.string().nullable(),
-  link: z.string(),
-  year: z.number().nullable(),
-  km: z.number().nullable(),
-  transmission: z.string().nullable(),
-  price: z.number().nullable(),
-  currency: z.string().nullable(),
-});
-
 const ListingSchema = z.object({
   name: z.string().nullable(),
   brand: z.string().nullable(),
@@ -32,6 +20,20 @@ const ListingSchema = z.object({
   link: z.string(),
   // Same value for the same car on different sites. Sites without one leave it out
   dedupe_key: z.string().optional(),
+});
+
+const CardSchema = z.object({
+  name: z.string().nullable(),
+  brand: z.string().nullable(),
+  model: z.string().nullable(),
+  link: z.string(),
+  year: z.number().nullable(),
+  km: z.number().nullable(),
+  transmission: z.string().nullable(),
+  price: z.number().nullable(),
+  currency: z.string().nullable(),
+  // The whole car, on sites whose results already give every field of the car page
+  listing: ListingSchema.optional(),
 });
 
 const UnsupportedSchema = z.object({ supported: z.literal(false), error: z.string() });

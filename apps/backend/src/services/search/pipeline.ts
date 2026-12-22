@@ -245,17 +245,21 @@ export async function runPipeline(
       if (!list.supported) return { kind: "unsupported" };
       if ("error" in list) return failed(adapterReason(list.error, `Could not list ${pageUrl}`));
 
-      const candidates: string[] = [];
+      const candidates: string[] = []; // links whose page has to be read
+      const complete: DetailResult[] = []; // candidates whose card carries the whole car
       for (const card of list.listings) {
         if (seen.has(card.link)) continue;
         seen.add(card.link);
         const priceUsd = await priceInUsd(card.price, deps.toUsd);
-        if (isCandidate({ ...card, priceUsd, color: null }, filters)) candidates.push(card.link);
+        if (!isCandidate({ ...card, priceUsd, color: null }, filters)) continue;
+        if (card.listing) complete.push({ url: card.link, listing: card.listing });
+        else candidates.push(card.link);
       }
       deps.emit({
         type: "detail",
-        text: `Página ${page}: ${counted(list.listings.length, "publicación", "publicaciones")}, ${counted(candidates.length, "candidata", "candidatas")}.`,
+        text: `Página ${page}: ${counted(list.listings.length, "publicación", "publicaciones")}, ${counted(candidates.length + complete.length, "candidata", "candidatas")}.`,
       });
+      await saveResults(complete);
 
       for (const batch of inBatches(candidates, batchSize)) {
         if (deps.signal?.aborted) return cancelled();

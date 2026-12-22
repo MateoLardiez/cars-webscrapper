@@ -83,6 +83,8 @@ def test_cards_are_the_cars_of_the_stock_in_their_currency():
     assert [card["name"] for card in cards] == [
         "Honda Fit 1.4", "Nissan Sentra 1.8", "Honda HR-V 1.8 Ex", "Honda CR-V 1.5T Blanca",
     ]
+    listing = cards[0].pop("listing")
+    assert listing == caballito.parse_listing_details(DETAIL_TEXT, FIT_URL)
     assert cards[0] == {
         "name": "Honda Fit 1.4",
         "brand": "Honda",
@@ -106,6 +108,7 @@ def test_a_card_in_dollars_has_no_price():
     crv = caballito.parse_listing_cards(LIST_TEXT, caballito.START_URL)[3]
 
     assert crv["price"] is None
+    assert (crv["listing"]["price_original"], crv["listing"]["currency_original"]) == (36500, "USD")
 
 
 def test_details_of_a_car():
