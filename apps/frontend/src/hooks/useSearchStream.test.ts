@@ -26,6 +26,8 @@ const FILTERS: SearchFilters = {
   model: null,
 };
 
+const STORED_FAILURE = "kavak: la página no respondió";
+
 // The search as the backend stores it once the user cancels it
 function cancelledSearch(cars: Car[]): SavedSearch {
   return {
@@ -165,7 +167,8 @@ describe("useSearchStream", () => {
 
   it("marks the unfinished sites as failed when the connection drops without a final event", async () => {
     const stream = controlledStream();
-    getSearchMock.mockResolvedValue({ ...cancelledSearch([]), failureReason: CONNECTION_LOST_REASON });
+    // The backend stores the failure as "site: reason", never the frontend's connection text
+    getSearchMock.mockResolvedValue({ ...cancelledSearch([]), failureReason: STORED_FAILURE });
     const { result } = renderHook(() => useSearchStream());
     act(() => {
       void result.current.run(FILTERS);
@@ -177,7 +180,7 @@ describe("useSearchStream", () => {
 
     await waitFor(() => expect(result.current.status).toBe("failed"));
     expect(result.current.sites).toMatchObject([{ site: "kavak", status: "failed", reason: CONNECTION_LOST_REASON }]);
-    expect(result.current.failure).toBe(CONNECTION_LOST_REASON);
+    expect(result.current.failure).toBe(STORED_FAILURE);
   });
 
   it("shows the error of a request the server rejected", async () => {
