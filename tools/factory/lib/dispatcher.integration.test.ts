@@ -106,6 +106,8 @@ interface Kaneo {
   comments: string[];
   /** How many labels fit in one related page, counted over all tasks. Unset: all in one page. */
   relatedPageSize?: number;
+  /** Fails the next write with this "METHOD /path", once, e.g. "DELETE /label/task-17-agent-task/task". */
+  failWrite?: string | undefined;
 }
 
 function fakeKaneo(kaneo: Kaneo): Server {
@@ -123,6 +125,11 @@ function fakeKaneo(kaneo: Kaneo): Server {
 
       if (request.method !== "GET") {
         kaneo.writes.push(`${request.method} ${path}${body.status ? ` ${body.status}` : ""}`);
+        if (kaneo.failWrite === `${request.method} ${path}`) {
+          kaneo.failWrite = undefined;
+          response.statusCode = 500;
+          return response.end("boom");
+        }
         if (path.startsWith("/task/status/")) kaneo.tasks.find((task) => task.id === id)!.status = body.status!;
         if (path.startsWith("/comment/")) kaneo.comments.push(body.content!);
         if (path.startsWith("/external-link/")) {
@@ -590,6 +597,43 @@ describe("dispatcher: a failed run whose close waits for GitHub", { timeout: 30_
     expect(statusWrites()).not.toContain("done");
     expect(JSON.parse(readFileSync(stateFile(), "utf8")).prs.some((pr: { state: string }) => pr.state === "MERGED")).toBe(false);
     // Only the failed run's agent: the second poll must not send another one.
+    expect(prompts()).toHaveLength(1);
+    expect(existsSync(runFilePath())).toBe(false);
+  });
+
+  it("with its PR merged by hand meanwhile: done, without a human escalation", async () => {
+    setState({ prs: [openPr], agentKilled: true, ghFails: true });
+    await dispatch();
+
+    setState({ prs: [{ ...openPr, state: "MERGED", closedAt: inAnHour() }] });
+    kaneo.writes = [];
+    const { code, output } = await dispatch();
+
+    expect(code, output).toBe(0);
+    expect(statusWrites()).toEqual(["done"]);
+    expect(kaneo.comments.join("\n")).not.toContain("Necesita");
+    expect(prompts()).toHaveLength(1);
+  });
+
+  it("when Kaneo fails halfway through the handover: the next poll finishes it, and nothing is merged", async () => {
+    setState({ prs: [openPr], agentKilled: true, ghFails: true });
+    await dispatch();
+
+    // The handover writes the status first, then removes agent-task: Kaneo fails on that removal.
+    setState({ prs: [openPr], cryskFixed: true });
+    kaneo.failWrite = "DELETE /label/task-17-agent-task/task";
+    await dispatch();
+    expect(kaneo.tasks[0]!.status).toBe("in-review");
+    expect(kaneo.tasks[0]!.labels).toContain("agent-task");
+    expect(existsSync(runFilePath())).toBe(true);
+
+    kaneo.writes = [];
+    const { code, output } = await dispatch();
+
+    expect(code, output).toBe(0);
+    expect(kaneo.tasks[0]!.labels).not.toContain("agent-task");
+    expect(statusWrites()).not.toContain("done");
+    expect(JSON.parse(readFileSync(stateFile(), "utf8")).prs[0].state).toBe("OPEN");
     expect(prompts()).toHaveLength(1);
     expect(existsSync(runFilePath())).toBe(false);
   });

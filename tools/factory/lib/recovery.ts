@@ -2,17 +2,27 @@
 import { rmSync } from "node:fs";
 import { runsDirOf } from "./agentProcess.ts";
 import { fetchRunPrs } from "./github.ts";
-import { comment, fetchPrLinks, linkPullRequest, setStatus } from "./kaneo.ts";
+import { comment, fetchPrLinks, linkPullRequest, removeHumanLabel, setStatus } from "./kaneo.ts";
 import { log, logChanged, logError } from "./output.ts";
-import { escalate, returnToReady } from "./outcomes.ts";
-import { newestPrUrl, prNumberFromUrl, runPrUrl } from "./review.ts";
+import { closeDone, escalate, returnToReady } from "./outcomes.ts";
+import { newestPrUrl, prNumberFromUrl, runPrUrl, type PrSummary } from "./review.ts";
+import type { RunningAgent } from "../ui/src/lib/runningAgent.ts";
 import { isAgentRunning, readRun, runFile } from "./runs.ts";
-import { AGENT_LABEL, IN_PROGRESS_STATUS, IN_REVIEW_STATUS, READY_STATUS, isAgentTask, type Task } from "./select.ts";
+import {
+  AGENT_LABEL,
+  DONE_STATUS,
+  IN_PROGRESS_STATUS,
+  IN_REVIEW_STATUS,
+  READY_STATUS,
+  isAgentTask,
+  type Task,
+} from "./select.ts";
 
 /**
  * The run had failed and its close was left pending because GitHub did not answer. It ends as
- * afterAgent would have ended it: with a PR, a human takes it; without one, back to to-do for a human.
- * The returned task has no `agent-task`, so this poll does not merge it.
+ * afterAgent would have ended it, by the state of its PR now: merged, the task is done; open, a human
+ * takes it; closed without a merge, or none, back to to-do for a human. The returned task has no
+ * `agent-task`, so this poll does not merge it.
  */
 async function failedRun(
   apiKey: string,
@@ -20,28 +30,48 @@ async function failedRun(
   task: Task,
   runsDir: string,
   failure: string,
-  url: string | null,
+  run: PrSummary | null,
   links: string[],
   dryRun: boolean,
 ): Promise<Task> {
-  const pr = url ? prNumberFromUrl(url) : null;
-  const handed: Task = {
-    ...task,
-    status: url ? IN_REVIEW_STATUS : READY_STATUS,
-    labels: task.labels.filter((label) => label !== AGENT_LABEL),
-  };
+  const found = run && run.state !== "CLOSED" ? run : null;
+  const pr = found ? prNumberFromUrl(found.url) : null;
+  const mergedPr = found?.state === "MERGED" ? pr : null;
+  const status = mergedPr !== null ? DONE_STATUS : found ? IN_REVIEW_STATUS : READY_STATUS;
+  const handed: Task = { ...task, status, labels: task.labels.filter((label) => label !== AGENT_LABEL) };
   if (dryRun) {
-    log(task, "info", `[dry-run] su agente había fallado, pasaría a ${handed.status} sin ${AGENT_LABEL}`);
+    log(task, "info", `[dry-run] su agente había fallado, pasaría a ${status} sin ${AGENT_LABEL}`);
     return handed;
   }
-  if (url) {
-    if (!links.includes(url)) await linkPullRequest(apiKey, task, url, `Pull request ${pr ?? ""}`.trim());
+  if (found && !links.includes(found.url)) {
+    await linkPullRequest(apiKey, task, found.url, `Pull request ${pr ?? ""}`.trim());
+  }
+  if (mergedPr !== null) {
+    await closeDone(apiKey, repoRoot, task, mergedPr, `El PR #${mergedPr} se mergeó: la task pasa a ${DONE_STATUS}.`);
+    await removeHumanLabel(apiKey, task);
+  } else if (found) {
     await escalate(apiKey, repoRoot, task, pr, failure);
   } else {
     await returnToReady(apiKey, task, failure);
   }
   rmSync(runFile(runsDir, task.number), { force: true });
   return handed;
+}
+
+/** A failed run's PR, looked up now, and how the run ends. */
+async function finishFailedRun(
+  apiKey: string,
+  repoRoot: string,
+  task: Task,
+  agent: RunningAgent,
+  failure: string,
+  dryRun: boolean,
+): Promise<Task> {
+  const links = await fetchPrLinks(apiKey, task.id);
+  const prs = await fetchRunPrs(repoRoot, agent.branch, newestPrUrl(links));
+  const url = runPrUrl(prs, agent.startedAt);
+  const run = prs.find((pr) => pr.url === url) ?? null;
+  return failedRun(apiKey, repoRoot, task, runsDirOf(repoRoot), failure, run, links, dryRun);
 }
 
 /**
@@ -61,6 +91,11 @@ async function recoverTask(apiKey: string, repoRoot: string, task: Task, dryRun:
     if (stuck) logChanged(task, "wait", `el agente de una corrida anterior sigue vivo (pid ${agent.pid})`);
     return task;
   }
+  // A failed run is finished here while its task still has agent-task, even if its handover was cut
+  // halfway (in-review with the label still on). Dropping it there would let a later poll merge its PR.
+  if (agent.failure && isAgentTask(task) && task.status !== DONE_STATUS) {
+    return finishFailedRun(apiKey, repoRoot, task, agent, agent.failure, dryRun);
+  }
   if (!stuck) {
     // Leftover of a run that ended on its own terms: drop it, so it cannot move the task later.
     if (!dryRun) rmSync(runFile(runsDir, task.number), { force: true });
@@ -69,7 +104,6 @@ async function recoverTask(apiKey: string, repoRoot: string, task: Task, dryRun:
 
   const links = await fetchPrLinks(apiKey, task.id);
   const url = runPrUrl(await fetchRunPrs(repoRoot, agent.branch, newestPrUrl(links)), agent.startedAt);
-  if (agent.failure) return failedRun(apiKey, repoRoot, task, runsDir, agent.failure, url, links, dryRun);
   const status = url ? IN_REVIEW_STATUS : READY_STATUS;
   if (dryRun) {
     log(task, "info", `[dry-run] su agente se cortó, pasaría a ${status}`);

@@ -55,7 +55,7 @@ import { afterAgent, applyReviewAction, closeDone, requeueAfterUsageLimit } from
 import { isArea } from "./lib/profiles.ts";
 import { recoverOrphans } from "./lib/recovery.ts";
 import { decideReview, newestPrUrl, prNumberFromUrl, type ReviewAction } from "./lib/review.ts";
-import { runFile } from "./lib/runs.ts";
+import { recordRunFailure, runFile } from "./lib/runs.ts";
 import {
   AGENT_LABEL,
   DONE_STATUS,
@@ -338,6 +338,8 @@ async function runJob(apiKey: string, repoRoot: string, task: Task, agentRun: Ag
     failure = `el agente no terminó (${error instanceof Error ? error.message : String(error)})`;
     logError(task, failure);
   }
+  // Written before anything else can fail: if the run's close is deferred or cut, a later poll must know it failed.
+  if (failure) recordRunFailure(runsDir, task.number, failure);
   try {
     const outcome = await afterAgent(apiKey, repoRoot, task, agentRun.branch, prUrl, existingPr === null, failure);
     if (outcome === "settled") rmSync(runFile(runsDir, task.number), { force: true });
