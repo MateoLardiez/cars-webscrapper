@@ -260,8 +260,8 @@ async function poll(apiKey: string, options: Options): Promise<void> {
   const current = dryRun ? tasks : await fetchAllTasks(apiKey);
   // A task whose failed run is not finished yet is not free: no new agent may take it before recovery ends it.
   const runsDir = runsDirOf(repoRoot);
-  const pendingFailure = current.filter((task) => hasPendingFailure(runsDir, task)).map((task) => task.id);
-  const plan = decide(current, blocks, new Set(needsFix.keys()), new Set([...inFlight.keys(), ...pendingFailure]), maxAgents);
+  const pendingFailure = new Set(current.filter((task) => hasPendingFailure(runsDir, task)).map((task) => task.id));
+  const plan = decide(current, blocks, new Set(needsFix.keys()), new Set(inFlight.keys()), maxAgents, pendingFailure);
 
   for (const { task, blockers } of plan.skipped) {
     logChanged(task, "info", `bloqueada por ${blockers.join(", ")}`);
