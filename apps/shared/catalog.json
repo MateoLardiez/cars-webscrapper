@@ -899,7 +899,7 @@
             "Serie1",
             "M135i"
           ],
-          "pattern": "1[1-4]\\d(?:i|d|ti)?"
+          "pattern": "m?1[1-4]\\d(?:ti|is|x?[ide])?"
         },
         {
           "name": "X1",
@@ -931,21 +931,21 @@
           "aliases": [
             "Serie2"
           ],
-          "pattern": "m?2[1-4]\\d(?:i|d)?"
+          "pattern": "m?2[1-4]\\d(?:ti|is|x?[ide])?"
         },
         {
           "name": "Serie 3",
           "aliases": [
             "Serie3"
           ],
-          "pattern": "m?3[1-4]\\d(?:i|d|ti)?"
+          "pattern": "m?3[1-4]\\d(?:ti|is|x?[ide])?"
         },
         {
           "name": "Serie 4",
           "aliases": [
             "Serie4"
           ],
-          "pattern": "m?4[1-4]\\d(?:i|d)?"
+          "pattern": "m?4[1-4]\\d(?:ti|is|x?[ide])?"
         },
         {
           "name": "Serie M",
@@ -1163,17 +1163,18 @@
       "models": [
         {
           "name": "RX",
-          "aliases": []
+          "aliases": [],
+          "pattern": "rx ?\\d{3}[ht]?"
         },
         {
           "name": "NX",
           "aliases": [],
-          "pattern": "nx ?\\d{3}h?"
+          "pattern": "nx ?\\d{3}[ht]?"
         },
         {
           "name": "RC",
           "aliases": [],
-          "pattern": "rc ?\\d{3}h?"
+          "pattern": "rc ?\\d{3}[ht]?"
         }
       ]
     },
@@ -1226,55 +1227,55 @@
           "aliases": [
             "Clase E"
           ],
-          "pattern": "e ?\\d{2,3}[a-z]?"
+          "pattern": "e ?\\d{2,3}[a-z]{0,2}"
         },
         {
           "name": "EQA",
           "aliases": [],
-          "pattern": "eqa ?\\d{2,3}[a-z]?"
+          "pattern": "eqa ?\\d{2,3}[a-z]{0,2}"
         },
         {
           "name": "GL",
           "aliases": [
             "Clase GL"
           ],
-          "pattern": "gl ?\\d{2,3}[a-z]?"
+          "pattern": "gl ?\\d{2,3}[a-z]{0,2}"
         },
         {
           "name": "GLA",
           "aliases": [
             "Clase GLA"
           ],
-          "pattern": "gla ?\\d{2,3}[a-z]?"
+          "pattern": "gla ?\\d{2,3}[a-z]{0,2}"
         },
         {
           "name": "GLB",
           "aliases": [
             "Clase GLB"
           ],
-          "pattern": "glb ?\\d{2,3}[a-z]?"
+          "pattern": "glb ?\\d{2,3}[a-z]{0,2}"
         },
         {
           "name": "GLE",
           "aliases": [
             "Clase GLE"
           ],
-          "pattern": "gle ?\\d{2,3}[a-z]?"
+          "pattern": "gle ?\\d{2,3}[a-z]{0,2}"
         },
         {
           "name": "GT",
           "aliases": [],
-          "pattern": "gt ?\\d{2,3}[a-z]?"
+          "pattern": "gt ?\\d{2,3}[a-z]{0,2}"
         },
         {
           "name": "SL",
           "aliases": [],
-          "pattern": "sl ?\\d{2,3}[a-z]?"
+          "pattern": "sl ?\\d{2,3}[a-z]{0,2}"
         },
         {
           "name": "SLK",
           "aliases": [],
-          "pattern": "slk ?\\d{2,3}[a-z]?"
+          "pattern": "slk ?\\d{2,3}[a-z]{0,2}"
         }
       ]
     },

@@ -216,6 +216,18 @@ def test_split_brand_model_from_a_title():
         ("Mercedes-Benz", "SLK350", "SLK"),
         ("Lexus", "NX300h", "NX"),
         ("Lexus", "RC350", "RC"),
+        # Hybrid, electric, all-wheel drive and M Performance spellings
+        ("BMW", "M140i", "Serie 1"),
+        ("BMW", "225xe", "Serie 2"),
+        ("BMW", "330e", "Serie 3"),
+        ("BMW", "325is", "Serie 3"),
+        ("BMW", "330xi", "Serie 3"),
+        ("BMW", "430xd", "Serie 4"),
+        ("Mercedes-Benz", "E300de", "E"),
+        ("Mercedes-Benz", "GLE350de", "GLE"),
+        ("Lexus", "NX200t", "NX"),
+        ("Lexus", "RX350", "RX"),
+        ("Lexus", "RX500h", "RX"),
     ],
 )
 def test_canonical_model_of_a_version(brand, raw, expected):
