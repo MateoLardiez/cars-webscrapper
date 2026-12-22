@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { isAgentRunning, readRun, runFile } from "./runs.ts";
+import { hasPendingFailure, isAgentRunning, readRun, recordRunFailure, runFile } from "./runs.ts";
 import type { RunningAgent } from "../ui/src/lib/runningAgent.ts";
 
 let runsDir: string;
@@ -74,5 +74,48 @@ describe("readRun", () => {
     writeFileSync(runFile(runsDir, 17), '{"taskNumber": 17,');
 
     expect(readRun(runsDir, 17)).toBeNull();
+  });
+});
+
+describe("recordRunFailure", () => {
+  it("keeps the failure next to the agent recorded for the task", () => {
+    const recorded = agent(1234);
+    writeFileSync(runFile(runsDir, 17), JSON.stringify(recorded));
+
+    recordRunFailure(runsDir, 17, "claude was killed by SIGKILL");
+
+    expect(readRun(runsDir, 17)).toEqual({ ...recorded, failure: "claude was killed by SIGKILL" });
+  });
+
+  it("writes nothing when there is no run file", () => {
+    recordRunFailure(runsDir, 17, "claude was killed by SIGKILL");
+
+    expect(readRun(runsDir, 17)).toBeNull();
+  });
+});
+
+describe("hasPendingFailure", () => {
+  const task = { id: "task-17", number: 17 };
+
+  it("is true for the task whose run failed", () => {
+    writeFileSync(runFile(runsDir, 17), JSON.stringify({ ...agent(1234), failure: "claude was killed by SIGKILL" }));
+
+    expect(hasPendingFailure(runsDir, task)).toBe(true);
+  });
+
+  it("is false for a run that did not fail", () => {
+    writeFileSync(runFile(runsDir, 17), JSON.stringify(agent(1234)));
+
+    expect(hasPendingFailure(runsDir, task)).toBe(false);
+  });
+
+  it("is false when there is no run file", () => {
+    expect(hasPendingFailure(runsDir, task)).toBe(false);
+  });
+
+  it("is false for another task's run file", () => {
+    writeFileSync(runFile(runsDir, 17), JSON.stringify({ ...agent(1234), taskId: "task-99", failure: "boom" }));
+
+    expect(hasPendingFailure(runsDir, task)).toBe(false);
   });
 });

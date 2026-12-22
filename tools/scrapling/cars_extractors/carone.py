@@ -20,6 +20,7 @@ from .catalog import canonical_brand, canonical_model, normalize
 from .errors import ListingGone
 from .http import post as http_post
 from .http import read_body
+from .numbers import to_int
 
 SITE_ID = "carone"
 # Every car is read from the one API endpoint: a 404 is the API failing
@@ -97,13 +98,6 @@ def _params(url: str) -> dict[str, str]:
     return {name: values[0] for name, values in parse_qs(urlparse(url).query).items()}
 
 
-def _to_int(value: Any) -> int | None:
-    try:
-        return int(str(value).strip())
-    except (TypeError, ValueError):
-        return None
-
-
 def _url_key(url: str) -> str | None:
     """The car's url_key when the URL is a car page."""
     path = urlparse(url).path
@@ -119,7 +113,7 @@ def _options(group: dict[str, Any] | None) -> list[dict[str, Any]]:
 
 def _range(low: str | None, high: str | None) -> dict[str, str] | None:
     """An API range filter (both ends inclusive). None without bounds."""
-    bounds = {"from": _to_int(low), "to": _to_int(high)}
+    bounds = {"from": to_int(low), "to": to_int(high)}
     return {end: str(value) for end, value in bounds.items() if value is not None} or None
 
 
@@ -183,7 +177,7 @@ def fetch(url: str, post: Post = _post_graphql) -> str:
     api_filter = listing_filter(params, post)
     if api_filter is None:
         return json.dumps(_NO_RESULTS)
-    page = _to_int(params.get("page")) or 1
+    page = to_int(params.get("page")) or 1
     variables = {"filter": api_filter, "page": page, "size": PAGE_SIZE}
     return json.dumps(post({"query": _PRODUCTS_QUERY, "variables": variables}))
 
@@ -230,8 +224,8 @@ def _car(item: dict[str, Any]) -> dict[str, Any]:
         "brand": brand,
         "model": model,
         "link": f"https://{HOSTNAME}{CAR_PATH}{item['url_key']}",
-        "year": _to_int(item.get("carone_year")),
-        "km": _to_int(item.get("carone_mileage")),
+        "year": to_int(item.get("carone_year")),
+        "km": to_int(item.get("carone_mileage")),
         "transmission": _display(_label(item.get("carone_transmission_data"))),
         "price": price.get("value"),
         "currency": price.get("currency"),
@@ -297,8 +291,8 @@ def parse_listing_details(text: str, url: str) -> dict[str, Any]:
 def next_page_url(text: str, current_url: str) -> str | None:
     """The results URL of the next page, if the answer says there is one."""
     page_info = _items(text)[1]
-    current = _to_int(page_info.get("current_page")) or 1
-    total = _to_int(page_info.get("total_pages")) or 1
+    current = to_int(page_info.get("current_page")) or 1
+    total = to_int(page_info.get("total_pages")) or 1
     if current >= total:
         return None
     parsed = urlparse(current_url)

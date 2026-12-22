@@ -24,6 +24,21 @@ def parse_es_ar_number(text: str | None) -> int | float | None:
     return int(value) if value.is_integer() else value
 
 
+def to_int(value: Any) -> int | None:
+    """An int from a value whose text is a plain integer: "42" and 42 give 42,
+    while "42 km" and 1.5 give None."""
+    try:
+        return int(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def whole_number(value: Any) -> int | None:
+    """The int of a JSON number (not a string, not a bool). A float is truncated.
+    None for anything else, text included."""
+    return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
 def parse_machine_number(value: Any) -> int | float | None:
     """Parse a number written by a machine (JSON-LD, an API), where the dot is
     the decimal point: 146000, 146000.0 and "12500000.00" are all numbers.

@@ -26,6 +26,8 @@ from .http import fetch as http_fetch
 from .http import read_body
 from .errors import ListingGone
 from .numbers import parse_es_ar_number, parse_machine_number
+from .text import collapse_text, node_text
+from .transmission import transmission_kind
 from .urls import is_https_on
 
 SITE_ID = "giroautomotor"
@@ -45,9 +47,6 @@ _CAR_PATH = re.compile(rf"{CAR_PREFIX}/{_SLUG}")
 _SITEMAP_BRAND = re.compile(rf"<loc>\s*{re.escape(BASE_URL)}{PATH_PREFIX}/({_SLUG})\s*</loc>")
 # A price in pesos ("$") or dollars ("U$D"): any other symbol is another currency
 _CARD_PRICE = re.compile(r"(?:U\$D|\$)\s*(\d[\d.]*)")
-_AUTOMATIC = re.compile(r"\b(?:\d?at|a/t|cvt|dsg|tiptronic|automatic[oa])\b")
-_MANUAL = re.compile(r"\b(?:\d?mt|m/t|manual)\b")
-
 Send = Callable[[str], tuple[int, bytes]]
 
 
@@ -66,16 +65,8 @@ def fetch(url: str, send: Send = _send, sleep: Callable[[float], None] = time.sl
     return read_body(lambda: send(url), sleep).decode("utf-8")
 
 
-def _text(value: Any) -> str | None:
-    return " ".join(value.split()) or None if isinstance(value, str) else None
-
-
-def _node_text(nodes: Any) -> str | None:
-    """The text of the first node, with single spaces. None without nodes."""
-    return _text(str(nodes[0].get_all_text())) if nodes else None
-
-
 def _integer(value: Any) -> int | None:
+    """Unlike numbers.whole_number, this reads es-AR text ("146.000 km"), so it stays here."""
     if isinstance(value, str):
         value = parse_es_ar_number(value)
     return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
@@ -98,17 +89,17 @@ def parse_listing_cards(html: str, base_url: str) -> list[dict[str, Any]]:
         href = anchor.attrib.get("href", "")
         if not _CAR_PATH.fullmatch(href) or anchor.css(".badge.vendido"):
             continue
-        title = _node_text(anchor.css("h3")) or ""
+        title = node_text(anchor.css("h3"))
         brand, model = split_brand_model(title)
-        name = " ".join(p for p in (title, _node_text(anchor.css(".version"))) if p)
-        tags = [_text(str(tag.get_all_text())) or "" for tag in anchor.css(".tag")]
-        price = _CARD_PRICE.fullmatch(_node_text(anchor.css(".precio")) or "")
+        name = " ".join(p for p in (title, node_text(anchor.css(".version"))) if p)
+        tags = [collapse_text(str(tag.get_all_text())) or "" for tag in anchor.css(".tag")]
+        price = _CARD_PRICE.fullmatch(node_text(anchor.css(".precio")))
         cards.append({
             "name": name or None,
             "brand": brand,
             "model": model,
             "link": urljoin(BASE_URL, href),
-            "year": _integer(_node_text(anchor.css(".anio"))),
+            "year": _integer(node_text(anchor.css(".anio"))),
             "km": next((_integer(t) for t in tags if t.endswith(" km")), None),
             "transmission": None,
             "price": _integer(price[1]) if price else None,
@@ -126,10 +117,10 @@ def _structured_car(page: Selector) -> dict[str, Any]:
 
 def _transmission(version: str) -> str | None:
     """For a car whose transmission the site left empty: its version may name it."""
-    text = normalize(version)
-    if _AUTOMATIC.search(text):
-        return "Automática"
-    return "Manual" if _MANUAL.search(text) else None
+    kind = transmission_kind(version)
+    if kind is None:
+        return None
+    return "Automática" if kind == "automatic" else "Manual"
 
 
 def parse_listing_details(html: str, url: str) -> dict[str, Any]:
@@ -141,19 +132,19 @@ def parse_listing_details(html: str, url: str) -> dict[str, Any]:
     if not str(offer.get("availability", "")).endswith("/InStock"):
         raise ListingGone("Listing not available (sold)")
 
-    raw_brand = _text((car.get("brand") or {}).get("name")) or ""
-    raw_model = _text(car.get("model")) or ""
+    raw_brand = collapse_text((car.get("brand") or {}).get("name")) or ""
+    raw_model = collapse_text(car.get("model")) or ""
     year = _structured_integer(car.get("vehicleModelDate"))
     # "Ford FIESTA KD SE 1.6 16V 2015": the year has its own field
-    name = (_text(car.get("name")) or f"{raw_brand} {raw_model}").removesuffix(f" {year}")
+    name = (collapse_text(car.get("name")) or f"{raw_brand} {raw_model}").removesuffix(f" {year}")
     version = name.removeprefix(f"{raw_brand} {raw_model}").strip()
     brand = canonical_brand(raw_brand)
 
-    amount, currency = _structured_integer(offer.get("price")), _text(offer.get("priceCurrency"))
+    amount, currency = _structured_integer(offer.get("price")), collapse_text(offer.get("priceCurrency"))
     if not amount or amount <= 0 or not currency:
         amount, currency = None, None
     reserved = "Reservado" if page.css(".big-badge.reservado") else None
-    parts = [version, _text(car.get("fuelType")), reserved]
+    parts = [version, collapse_text(car.get("fuelType")), reserved]
     link = str(offer.get("url", ""))
     return {
         "name": name.strip() or None,
@@ -163,8 +154,8 @@ def parse_listing_details(html: str, url: str) -> dict[str, Any]:
         "km": _structured_integer((car.get("mileageFromOdometer") or {}).get("value")),
         "price_original": amount,
         "currency_original": currency,
-        "transmission": _text(car.get("vehicleTransmission")) or _transmission(version),
-        "color": _text(car.get("color")),
+        "transmission": collapse_text(car.get("vehicleTransmission")) or _transmission(version),
+        "color": collapse_text(car.get("color")),
         "characteristics": ", ".join(p for p in parts if p) or None,
         # An old slug redirects to the current one: the link must match the data
         "link": link if is_https_on(link, HOSTNAME) and _CAR_PATH.fullmatch(urlparse(link).path) else url,

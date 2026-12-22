@@ -22,6 +22,8 @@ from .errors import ListingGone
 from .http import fetch as http_fetch
 from .http import read_body
 from .numbers import parse_es_ar_number
+from .text import strip_text
+from .transmission import transmission_kind
 
 SITE_ID = "kansai"
 # Every car is read from the one API endpoint: a 404 is the API failing
@@ -40,9 +42,6 @@ _CAR_PATH = re.compile(rf"{CAR_PREFIX}/(\d+)/?")
 # The whole text must be a currency and an amount: anything else has no price
 _PRICE = re.compile(r"(?P<currency>u\$s|u\$d|us\$|usd|\$)\s*(?P<amount>\d[\d.]*(?:,\d+)?)")
 _CURRENCIES = {"u$s": "USD", "u$d": "USD", "us$": "USD", "usd": "USD", "$": "ARS"}
-# "7A" is not here: on the site's SUVs it means seven seats
-_AUTOMATIC = re.compile(r"\b(?:\d?at|a/t|cvt|dsg|tiptronic|automatic[oa])\b")
-_MANUAL = re.compile(r"\b(?:\d?mt|m/t|manual)\b")
 
 Send = Callable[[str], tuple[int, bytes]]
 Get = Callable[[str], str]
@@ -94,17 +93,14 @@ def is_results_page(text: str) -> bool:
     return True
 
 
-def _text(value: Any) -> str | None:
-    return value.strip() if isinstance(value, str) and value.strip() else None
-
-
 def _integer(value: Any) -> int | None:
-    number = parse_es_ar_number(_text(value))
+    """Unlike numbers.whole_number, this reads es-AR text ("146.000 km"), so it stays here."""
+    number = parse_es_ar_number(strip_text(value))
     return number if isinstance(number, int) else None
 
 
 def _price(value: Any) -> tuple[int | None, str | None]:
-    match = _PRICE.fullmatch(normalize(_text(value) or ""))
+    match = _PRICE.fullmatch(normalize(strip_text(value) or ""))
     if match is None:
         return None, None
     amount = _integer(match.group("amount"))
@@ -112,10 +108,10 @@ def _price(value: Any) -> tuple[int | None, str | None]:
 
 
 def _transmission(version: str | None) -> str | None:
-    text = normalize(version or "")
-    if _AUTOMATIC.search(text):
-        return "Automático"
-    return "Manual" if _MANUAL.search(text) else None
+    kind = transmission_kind(version)
+    if kind is None:
+        return None
+    return "Automático" if kind == "automatic" else "Manual"
 
 
 def _model(brand: str | None, model: str | None, version: str | None) -> str | None:
@@ -133,9 +129,9 @@ def _is_active(car: dict[str, Any]) -> bool:
 
 def _common_fields(car: dict[str, Any]) -> dict[str, Any]:
     """The fields both the card and the car page give."""
-    brand = canonical_brand(_text(car.get("marca")))
-    raw_model = _text(car.get("modelo"))
-    version = _text(car.get("version_modelo"))
+    brand = canonical_brand(strip_text(car.get("marca")))
+    raw_model = strip_text(car.get("modelo"))
+    version = strip_text(car.get("version_modelo"))
     return {
         "name": " ".join(p for p in (brand, raw_model, version) if p) or None,
         "brand": brand,
@@ -155,7 +151,7 @@ def parse_listing_cards(text: str, base_url: str) -> list[dict[str, Any]]:
     tells them apart by the amount."""
     cards = []
     for car in _cars(text):
-        car_id = _text(car.get("id"))
+        car_id = strip_text(car.get("id"))
         if car_id is None or not _is_active(car):
             continue
         price, _currency = _price(car.get("precio"))
@@ -174,8 +170,8 @@ def parse_listing_details(text: str, url: str) -> dict[str, Any]:
         raise ListingGone("Listing not available (removed or inactive)")
     car = cars[0]
     price, currency = _price(car.get("precio"))
-    color = _text(car.get("color"))
-    parts = [_text(car.get("version_modelo")), _text(car.get("descripcion"))]
+    color = strip_text(car.get("color"))
+    parts = [strip_text(car.get("version_modelo")), strip_text(car.get("descripcion"))]
     return {
         **_common_fields(car),
         "price_original": price,

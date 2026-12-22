@@ -26,6 +26,8 @@ from .errors import ListingGone
 from .http import BROWSER_LIMITS
 from .http import fetch as http_fetch
 from .http import read_body
+from .numbers import whole_number
+from .text import strip_text
 
 SITE_ID = "tutecars"
 HOSTNAME = "tutecars.com.ar"
@@ -147,16 +149,8 @@ def is_results_page(text: str) -> bool:
         return False
 
 
-def _text(value: Any) -> str | None:
-    return value.strip() if isinstance(value, str) and value.strip() else None
-
-
-def _number(value: Any) -> int | None:
-    return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
-
-
 def _price(car: dict[str, Any]) -> tuple[int | None, str | None]:
-    amount, currency = _number(car.get("price")), _text(car.get("currency"))
+    amount, currency = whole_number(car.get("price")), strip_text(car.get("currency"))
     return (amount, currency) if amount and amount > 0 and currency else (None, None)
 
 
@@ -165,21 +159,21 @@ def _is_listed_car(car: dict[str, Any]) -> bool:
     return (
         bool(car.get("published"))
         and car.get("vehicleType") != "motorcycle"
-        and normalize(_text(car.get("brand")) or "") not in _MOTORCYCLE_BRANDS
+        and normalize(strip_text(car.get("brand")) or "") not in _MOTORCYCLE_BRANDS
     )
 
 
 def _common_fields(car: dict[str, Any]) -> dict[str, Any]:
     """The fields both the card and the car page give."""
-    brand = canonical_brand(_text(car.get("brand")))
-    raw_model = _text(car.get("model"))
-    transmission = _text(car.get("transmission"))
+    brand = canonical_brand(strip_text(car.get("brand")))
+    raw_model = strip_text(car.get("model"))
+    transmission = strip_text(car.get("transmission"))
     return {
-        "name": " ".join(p for p in (brand, raw_model, _text(car.get("version"))) if p) or None,
+        "name": " ".join(p for p in (brand, raw_model, strip_text(car.get("version"))) if p) or None,
         "brand": brand,
         "model": canonical_model(brand, raw_model),
-        "year": _number(car.get("year")),
-        "km": _number(car.get("mileage")),
+        "year": whole_number(car.get("year")),
+        "km": whole_number(car.get("mileage")),
         "transmission": _TRANSMISSIONS.get(transmission or "", transmission),
     }
 
@@ -193,7 +187,7 @@ def parse_listing_cards(text: str, base_url: str) -> list[dict[str, Any]]:
     left out): the caller tells them apart by the amount."""
     cards = []
     for car in json.loads(text)["cars"]:
-        if not _text(car.get("id")) or not _is_listed_car(car):
+        if not strip_text(car.get("id")) or not _is_listed_car(car):
             continue
         price, currency = _price(car)
         cards.append({
@@ -225,8 +219,8 @@ def parse_listing_details(html: str, url: str) -> dict[str, Any]:
     if not _is_listed_car(car):
         raise ListingGone("Listing not available (not a published car)")
     price, currency = _price(car)
-    fuel = _text(car.get("fuel"))
-    parts = [_text(car.get("version")), _text(car.get("motor")), _FUELS.get(fuel or "", fuel)]
+    fuel = strip_text(car.get("fuel"))
+    parts = [strip_text(car.get("version")), strip_text(car.get("motor")), _FUELS.get(fuel or "", fuel)]
     return {
         **_common_fields(car),
         "price_original": price,

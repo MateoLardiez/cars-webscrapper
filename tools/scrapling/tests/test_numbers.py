@@ -1,6 +1,6 @@
 import pytest
 
-from cars_extractors.numbers import parse_es_ar_number, parse_machine_number
+from cars_extractors.numbers import parse_es_ar_number, parse_machine_number, to_int, whole_number
 
 
 @pytest.mark.parametrize(
@@ -22,6 +22,22 @@ def test_parses_es_ar_format(text, expected):
 @pytest.mark.parametrize("text", [None, "", "sin dato", "$"])
 def test_returns_none_without_number(text):
     assert parse_es_ar_number(text) is None
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [(42, 42), ("42", 42), (" 42 ", 42), ("0", 0), (None, None), ("", None), ("abc", None), ("1.5", None)],
+)
+def test_to_int_reads_text_and_numbers(value, expected):
+    assert to_int(value) == expected
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [(42, 42), (42.9, 42), (0, 0), (True, None), (False, None), ("42", None), (None, None)],
+)
+def test_whole_number_takes_json_numbers_only(value, expected):
+    assert whole_number(value) == expected
 
 
 @pytest.mark.parametrize(

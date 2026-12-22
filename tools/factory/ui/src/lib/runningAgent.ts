@@ -7,6 +7,8 @@ export interface RunningAgent {
   worktree: string;
   pid: number;
   startedAt: string;
+  /** Why the run failed, kept when its PR could not be looked up at the end (GitHub down). */
+  failure?: string;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -36,6 +38,7 @@ export function parseRunningAgent(raw: unknown): RunningAgent | null {
     worktree: raw.worktree,
     pid: raw.pid,
     startedAt: raw.startedAt,
+    ...(typeof raw.failure === "string" ? { failure: raw.failure } : {}),
   };
 }
 

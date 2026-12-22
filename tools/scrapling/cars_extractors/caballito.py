@@ -20,6 +20,7 @@ from .catalog import canonical_brand, canonical_model, split_brand_model
 from .errors import ListingGone
 from .http import fetch as http_fetch
 from .http import read_body
+from .text import collapse_text
 
 SITE_ID = "caballito"
 # Every car is read from the one API endpoint: a 404 is the API failing
@@ -90,12 +91,9 @@ def _products(text: str) -> list[dict[str, Any]]:
     return [product for product in data if isinstance(product, dict)]
 
 
-def _text(value: Any) -> str | None:
-    return " ".join(value.split()) or None if isinstance(value, str) else None
-
-
 def _number(value: str | None) -> int | None:
-    """The digits of a text, as a number: "118.427 km" gives 118427."""
+    """The digits of a text, as a number: "118.427 km" gives 118427.
+    It keeps no decimal part, unlike numbers.parse_es_ar_number: "1,5" gives 15."""
     digits = re.sub(r"\D", "", value or "")
     return int(digits) if digits else None
 
@@ -106,9 +104,9 @@ def _attributes(product: dict[str, Any]) -> dict[str, str]:
     for attribute in product.get("attributes") or []:
         if not isinstance(attribute, dict):
             continue
-        name = _text(attribute.get("name"))
+        name = collapse_text(attribute.get("name"))
         terms = attribute.get("terms") or []
-        term = _text(terms[0].get("name")) if terms and isinstance(terms[0], dict) else None
+        term = collapse_text(terms[0].get("name")) if terms and isinstance(terms[0], dict) else None
         if name and term:
             values[name] = term
     return values
@@ -116,7 +114,7 @@ def _attributes(product: dict[str, Any]) -> dict[str, str]:
 
 def _price(product: dict[str, Any]) -> tuple[int | None, str | None]:
     """The price written in short_description, with its currency."""
-    text = _text(re.sub(r"<[^>]+>", " ", product.get("short_description") or "")) or ""
+    text = collapse_text(re.sub(r"<[^>]+>", " ", product.get("short_description") or "")) or ""
     match = _PRICE.search(text)
     if match is None:
         return None, None
@@ -127,7 +125,7 @@ def _price(product: dict[str, Any]) -> tuple[int | None, str | None]:
 def _car(product: dict[str, Any]) -> dict[str, Any]:
     """The fields of one car, as a details listing has them."""
     attributes = _attributes(product)
-    name = _text(product.get("name"))
+    name = collapse_text(product.get("name"))
     title_brand, title_model = split_brand_model(name or "")
     brand = canonical_brand(attributes.get("Marca")) or title_brand
     model = canonical_model(brand, attributes.get("Modelo")) or title_model
@@ -144,7 +142,7 @@ def _car(product: dict[str, Any]) -> dict[str, Any]:
         "transmission": attributes.get("Transmisión"),
         "color": attributes.get("Color"),
         "characteristics": characteristics or None,
-        "link": _text(product.get("permalink")) or "",
+        "link": collapse_text(product.get("permalink")) or "",
     }
 
 

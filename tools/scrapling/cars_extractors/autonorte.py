@@ -17,6 +17,8 @@ from typing import Any
 
 from .catalog import canonical_brand, canonical_model, normalize
 from .errors import ListingGone
+from .numbers import whole_number
+from .text import collapse_text
 
 SITE_ID = "autonorte"
 HOSTNAME = "autonortepilar.com.ar"
@@ -118,14 +120,6 @@ def _embedded(html: str, marker: re.Pattern[str]) -> tuple[bool, Any]:
     return True, _parse_value(html, match.end())[0]
 
 
-def _text(value: Any) -> str | None:
-    return " ".join(value.split()) or None if isinstance(value, str) else None
-
-
-def _to_int(value: Any) -> int | None:
-    return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
-
-
 def _squash(text: str) -> str:
     """Only letters and digits: "Hr-V" and "Hrv" are the same."""
     return re.sub(r"[^a-z0-9]", "", normalize(text))
@@ -133,8 +127,8 @@ def _squash(text: str) -> str:
 
 def _is_offered(car: dict[str, Any]) -> bool:
     """Whether the car is for sale and is not a motorcycle."""
-    brand = normalize(_text(car.get("marca")) or "")
-    model = _squash(_text(car.get("modelo")) or "")
+    brand = normalize(collapse_text(car.get("marca")) or "")
+    model = _squash(collapse_text(car.get("modelo")) or "")
     return (
         car.get("estado") == _AVAILABLE
         and brand not in _MOTORCYCLE_BRANDS
@@ -152,7 +146,7 @@ def _link(car: dict[str, Any]) -> str | None:
 
 
 def _price(car: dict[str, Any]) -> tuple[int | None, str | None]:
-    amount, currency = _to_int(car.get("precio")), car.get("moneda")
+    amount, currency = whole_number(car.get("precio")), car.get("moneda")
     if not amount or amount <= 0 or currency not in _CURRENCIES:
         return None, None
     return amount, currency
@@ -160,8 +154,8 @@ def _price(car: dict[str, Any]) -> tuple[int | None, str | None]:
 
 def _common_fields(car: dict[str, Any]) -> dict[str, Any]:
     """The fields a card and a car page share."""
-    raw_brand, raw_model = _text(car.get("marca")), _text(car.get("modelo"))
-    version = _text(car.get("version"))
+    raw_brand, raw_model = collapse_text(car.get("marca")), collapse_text(car.get("modelo"))
+    version = collapse_text(car.get("version"))
     brand = canonical_brand(raw_brand)
     # The version usually repeats the model ("Agile 1.4 Ls 5p")
     repeats = bool(raw_model and version and _squash(version).startswith(_squash(raw_model)))
@@ -170,9 +164,9 @@ def _common_fields(car: dict[str, Any]) -> dict[str, Any]:
         "name": name or None,
         "brand": brand,
         "model": canonical_model(brand, raw_model),
-        "year": _to_int(car.get("anio")),
-        "km": _to_int(car.get("km")),
-        "transmission": _text(car.get("caja")),
+        "year": whole_number(car.get("anio")),
+        "km": whole_number(car.get("km")),
+        "transmission": collapse_text(car.get("caja")),
     }
 
 
@@ -203,12 +197,12 @@ def parse_listing_details(html: str, url: str) -> dict[str, Any]:
     if car is None or not _is_offered(car):
         raise ListingGone("Listing not available (sold, removed or not a car)")
     price, currency = _price(car)
-    parts = [_text(car.get("version")), _text(car.get("combustible"))]
+    parts = [collapse_text(car.get("version")), collapse_text(car.get("combustible"))]
     return {
         **_common_fields(car),
         "price_original": price,
         "currency_original": currency,
-        "color": _text(car.get("color")),
+        "color": collapse_text(car.get("color")),
         "characteristics": ", ".join(p for p in parts if p) or None,
         "link": _link(car) or url,
     }

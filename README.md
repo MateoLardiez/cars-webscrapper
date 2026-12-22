@@ -23,7 +23,7 @@ The first build downloads Chromium and its system libraries. That layer is rebui
 
 ## Running locally
 
-Requirements: Node.js 20+, npm and [uv](https://docs.astral.sh/uv/) (for the Scrapling browser tools).
+Requirements: Node.js 24 (the version in `.nvmrc`, used by CI and the Docker images), npm and [uv](https://docs.astral.sh/uv/) (for the Scrapling browser tools).
 
 1. Install dependencies (from the repo root):
 

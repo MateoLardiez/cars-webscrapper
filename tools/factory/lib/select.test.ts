@@ -59,6 +59,11 @@ describe("decide with one slot", () => {
     const tasks = [task(7, "in-review"), task(8, "to-do")];
     expect(picked(decide(tasks, [], none, new Set(["t7"]), 1))).toEqual([]);
   });
+
+  it("does not pick a held task, and does not count it as occupied", () => {
+    const tasks = [task(1, "to-do"), task(2, "to-do")];
+    expect(picked(decide(tasks, [], none, none, 1, new Set(["t1"])))).toEqual(["implement:2"]);
+  });
 });
 
 describe("decide with several slots", () => {

@@ -29,7 +29,7 @@ export async function closeDone(apiKey: string, repoRoot: string, task: Task, pr
  * Escalates to a human: comment in Kaneo, task stays in in-review without `agent-task` (so no agent
  * takes it again), desktop notification and a mention on the PR.
  */
-async function escalate(apiKey: string, repoRoot: string, task: Task, pr: number | null, reason: string): Promise<void> {
+export async function escalate(apiKey: string, repoRoot: string, task: Task, pr: number | null, reason: string): Promise<void> {
   const prText = pr ? ` PR #${pr}.` : "";
   await comment(
     apiKey,
@@ -38,8 +38,14 @@ async function escalate(apiKey: string, repoRoot: string, task: Task, pr: number
       `${IN_REVIEW_STATUS} y le sacó \`${AGENT_LABEL}\`. Para que un agente la retome, volvé a ponérselo.`,
   );
   await setStatus(apiKey, task, IN_REVIEW_STATUS);
-  await removeAgentLabel(apiKey, task);
-  await addHumanLabel(apiKey, task);
+  // agent-task is removed even if adding the human label fails: otherwise the PR stays an agent's to fix
+  // and each poll would launch another round. The human label goes first, so a cut between the two
+  // writes leaves the task visible in review rather than with no label at all.
+  try {
+    await addHumanLabel(apiKey, task);
+  } finally {
+    await removeAgentLabel(apiKey, task);
+  }
   log(task, "fail", `necesita revisión humana: ${reason}`);
 
   const notify = await run("notify-send", ["--urgency=critical", `Factory: CW-${task.number} necesita revisión`, reason], repoRoot).catch(
@@ -165,7 +171,7 @@ export async function applyReviewAction(
 }
 
 /** Old safety net: no PR at all. The task goes back to to-do without `agent-task`. */
-async function returnToReady(apiKey: string, task: Task, reason: string): Promise<void> {
+export async function returnToReady(apiKey: string, task: Task, reason: string): Promise<void> {
   await comment(
     apiKey,
     task,

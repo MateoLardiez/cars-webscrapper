@@ -106,6 +106,8 @@ interface Kaneo {
   comments: string[];
   /** How many labels fit in one related page, counted over all tasks. Unset: all in one page. */
   relatedPageSize?: number;
+  /** Fails the next write with this "METHOD /path", once, e.g. "DELETE /label/task-17-agent-task/task". */
+  failWrite?: string | undefined;
 }
 
 function fakeKaneo(kaneo: Kaneo): Server {
@@ -123,6 +125,11 @@ function fakeKaneo(kaneo: Kaneo): Server {
 
       if (request.method !== "GET") {
         kaneo.writes.push(`${request.method} ${path}${body.status ? ` ${body.status}` : ""}`);
+        if (kaneo.failWrite === `${request.method} ${path}`) {
+          kaneo.failWrite = undefined;
+          response.statusCode = 500;
+          return response.end("boom");
+        }
         if (path.startsWith("/task/status/")) kaneo.tasks.find((task) => task.id === id)!.status = body.status!;
         if (path.startsWith("/comment/")) kaneo.comments.push(body.content!);
         if (path.startsWith("/external-link/")) {
@@ -560,6 +567,75 @@ describe("dispatcher: GitHub does not answer", { timeout: 30_000 }, () => {
     expect(kaneo.tasks[0]!.status).toBe("in-review");
     expect(prompts(), output).toHaveLength(1);
     expect(prompts()[0]).toContain("task-18");
+  });
+});
+
+describe("dispatcher: a failed run whose close waits for GitHub", { timeout: 30_000 }, () => {
+  beforeEach(() => {
+    kaneo.tasks[0]!.status = "to-do";
+  });
+
+  it.each([
+    ["with its PR open", [openPr], "in-review", "Necesita revisión humana"],
+    ["without a PR", [], "to-do", "Necesita humano"],
+  ])("%s: once GitHub answers, a human takes it, and nothing is merged", async (_, prs, status, comment) => {
+    // The agent is killed and GitHub is down when the run closes: the failure must be kept.
+    setState({ prs: [openPr], agentKilled: true, ghFails: true });
+    const first = await dispatch();
+    expect(first.code, first.output).toBe(0);
+    expect(kaneo.tasks[0]!.status).toBe("in-progress");
+    expect(JSON.parse(readFileSync(runFilePath(), "utf8")).failure).toContain("killed by SIGKILL");
+
+    setState({ prs, cryskFixed: true });
+    kaneo.writes = [];
+    const { code, output } = await dispatch();
+
+    expect(code, output).toBe(0);
+    expect(kaneo.tasks[0]!.status).toBe(status);
+    expect(kaneo.tasks[0]!.labels).not.toContain("agent-task");
+    expect(kaneo.comments.join("\n")).toContain(comment);
+    expect(statusWrites()).not.toContain("done");
+    expect(JSON.parse(readFileSync(stateFile(), "utf8")).prs.some((pr: { state: string }) => pr.state === "MERGED")).toBe(false);
+    // Only the failed run's agent: the second poll must not send another one.
+    expect(prompts()).toHaveLength(1);
+    expect(existsSync(runFilePath())).toBe(false);
+  });
+
+  it("with its PR merged by hand meanwhile: done, without a human escalation", async () => {
+    setState({ prs: [openPr], agentKilled: true, ghFails: true });
+    await dispatch();
+
+    setState({ prs: [{ ...openPr, state: "MERGED", closedAt: inAnHour() }] });
+    kaneo.writes = [];
+    const { code, output } = await dispatch();
+
+    expect(code, output).toBe(0);
+    expect(statusWrites()).toEqual(["done"]);
+    expect(kaneo.comments.join("\n")).not.toContain("Necesita");
+    expect(prompts()).toHaveLength(1);
+  });
+
+  it("when Kaneo fails halfway through the handover: the next poll finishes it, and nothing is merged", async () => {
+    setState({ prs: [openPr], agentKilled: true, ghFails: true });
+    await dispatch();
+
+    // The handover writes the status first, then removes agent-task: Kaneo fails on that removal.
+    setState({ prs: [openPr], cryskFixed: true });
+    kaneo.failWrite = "DELETE /label/task-17-agent-task/task";
+    await dispatch();
+    expect(kaneo.tasks[0]!.status).toBe("in-review");
+    expect(kaneo.tasks[0]!.labels).toContain("agent-task");
+    expect(existsSync(runFilePath())).toBe(true);
+
+    kaneo.writes = [];
+    const { code, output } = await dispatch();
+
+    expect(code, output).toBe(0);
+    expect(kaneo.tasks[0]!.labels).not.toContain("agent-task");
+    expect(statusWrites()).not.toContain("done");
+    expect(JSON.parse(readFileSync(stateFile(), "utf8")).prs[0].state).toBe("OPEN");
+    expect(prompts()).toHaveLength(1);
+    expect(existsSync(runFilePath())).toBe(false);
   });
 });
 
