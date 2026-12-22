@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { SearchDetail, Car } from "@cars-webscrapper/shared";
 import { getSearch } from "../lib/api.js";
 import { isMissingSearch } from "../lib/loadError.js";
+import { mergeCars } from "../lib/mergeCars.js";
 import { startPolling } from "../lib/polling.js";
 
 type SearchDetailState =
@@ -29,7 +30,14 @@ export function useSearchDetail(id: number | null): { state: SearchDetailState; 
     const load = async (searchId: number) => {
       const data = await getSearch(searchId);
       if (stale) return false;
-      setState({ status: "loaded", data });
+      // Cars already on screen keep their objects, so their rows are not repainted
+      setState((prev) => ({
+        status: "loaded",
+        data: {
+          ...data,
+          cars: mergeCars(prev.status === "loaded" ? prev.data.cars : [], data.cars),
+        },
+      }));
       return data.status === "running";
     };
     setState({ status: "loading" });
