@@ -2,13 +2,13 @@ import { CANCELLED_REASON, type SseEvent } from "@cars-webscrapper/shared";
 import type { CreateCarInput } from "../../repositories/carRepository.js";
 import { canonicalColor } from "./colors.js";
 import { currencyByAmount, type ToUsd, type UsdRate } from "./currency.js";
-import type { DetailsResult, Extractor, ListingDetails, SiteFilters } from "./extractorClient.js";
+import type { DetailsResult, Extractor, ListingDetails, SiteEntry, SiteFilters } from "./extractorClient.js";
 import { adapterReason, failureReason } from "./failureReason.js";
 import { canonicalTransmission, isCandidate, matchesFilters, onlyLacksData, type SearchFilters } from "./filters.js";
 
 // Pages read per site. A broad search (see `isBroadSearch`) may be cut; any other
 // one must bring every car, so its limit only guards against endless pagination.
-// A site can set a lower page limit and smaller batches of details (see `SiteInfo`).
+// A site can set a lower page limit and smaller batches of details (see `SiteEntry`).
 export const BROAD_MAX_PAGES = 50;
 export const SAFETY_MAX_PAGES = 500;
 export const DETAILS_BATCH = 10;
@@ -186,7 +186,7 @@ function counted(count: number, singular: string, plural: string): string {
 // Deterministic search: list results, pre-filter the cards, open the
 // candidates and save the ones that match. No LLM involved.
 export async function runPipeline(
-  url: string,
+  site: SiteEntry,
   filters: SearchFilters,
   deps: PipelineDeps
 ): Promise<PipelineResult> {
@@ -196,7 +196,7 @@ export async function runPipeline(
   const missingData = new Set<string>(); // links skipped only for unknown data
   const dedupeKeys = new Map<string, string | undefined>(); // dedupe key of each candidate link
   let saved = 0;
-  let pageUrl: string | null = url;
+  let pageUrl: string | null = site.start_url;
   const readPages = new Set<string>();
   let maxPages = isBroadSearch(filters) ? BROAD_MAX_PAGES : SAFETY_MAX_PAGES;
   let batchSize = DETAILS_BATCH;
@@ -288,8 +288,6 @@ export async function runPipeline(
 
   try {
     if (deps.signal?.aborted) return cancelled();
-    const site = await deps.extractor.site(url);
-    if (!site.supported) return { kind: "unsupported" };
     maxPages = Math.min(maxPages, site.max_pages ?? maxPages);
     batchSize = Math.min(batchSize, site.details_batch ?? batchSize);
     const siteFilters = await toSiteFilters(filters, site.currency, deps.usdRate);
@@ -346,7 +344,7 @@ export async function runPipeline(
   } catch (err) {
     // The abort kills the request in progress, which then throws
     if (deps.signal?.aborted) return cancelled();
-    return failed(failureReason(err, `Search of ${url} failed`));
+    return failed(failureReason(err, `Search of ${site.start_url} failed`));
   }
   // An abort during the last batch or retry of the last page has no later check to stop it
   if (deps.signal?.aborted) return cancelled();

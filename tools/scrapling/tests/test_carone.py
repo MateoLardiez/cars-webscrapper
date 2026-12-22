@@ -14,7 +14,7 @@ from cars_extractors.carone import (
     parse_listing_details,
 )
 from cars_extractors.registry import get_adapter
-from cars_extractors.service import get_listing_details, list_listings, site_info
+from cars_extractors.service import get_listing_details, list_listings
 
 FIXTURES = Path(__file__).parent / "fixtures"
 START = "https://carone.com.ar/comprar?carOptions=usados"
@@ -168,7 +168,6 @@ def test_registered_by_hostname():
     assert get_adapter(START) is carone
     assert get_adapter(CAR_URL) is carone
     assert get_adapter("https://carone.com.ar/") is None
-    assert site_info(START) == {"supported": True, "currency": "ARS"}
 
 
 def test_service_uses_the_adapter_fetch(monkeypatch):

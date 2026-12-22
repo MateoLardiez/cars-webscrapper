@@ -85,11 +85,8 @@ function setup(options: Options = {}) {
     async sites() {
       return { sites: options.sites ?? SITES };
     },
-    async site(url) {
-      if (options.broken?.includes(host(url))) throw new Error("spawn python ENOENT");
-      return { supported: true, currency: "USD" };
-    },
     async list(url): Promise<ListResult> {
+      if (options.broken?.includes(host(url))) throw new Error("spawn python ENOENT");
       running += 1;
       maxRunning = Math.max(maxRunning, running);
       await new Promise((resolve) => setTimeout(resolve, 5));

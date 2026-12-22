@@ -67,21 +67,13 @@ const DetailsResultSchema = z.union([
   }),
 ]);
 
-const SiteInfoSchema = z.union([
-  UnsupportedSchema,
-  z.object({
-    supported: z.literal(true),
-    currency: z.string().nullable(),
-    // Limits of a site that is slow to read: pages of a search, cars per details call
-    max_pages: z.number().int().positive().optional(),
-    details_batch: z.number().int().positive().optional(),
-  }),
-]);
-
 const SiteEntrySchema = z.object({
   id: z.string(),
   start_url: z.string(),
   currency: z.string().nullable(),
+  // Limits of a site that is slow to read: pages of a search, cars per details call
+  max_pages: z.number().int().positive().optional(),
+  details_batch: z.number().int().positive().optional(),
 });
 
 const SiteListSchema = z.object({ sites: z.array(SiteEntrySchema) });
@@ -92,7 +84,6 @@ export type ListingCard = z.infer<typeof CardSchema>;
 export type ListingDetails = z.infer<typeof ListingSchema>;
 export type ListResult = z.infer<typeof ListResultSchema>;
 export type DetailsResult = z.infer<typeof DetailsResultSchema>;
-export type SiteInfo = z.infer<typeof SiteInfoSchema>;
 
 // Filters the site can apply in its own results URL. Prices in the site's card currency.
 // They only narrow the pages to read: the pipeline still checks every listing.
@@ -108,9 +99,8 @@ export interface SiteFilters {
 }
 
 export interface Extractor {
-  /** The sites with an adapter and the URL each search starts from */
+  /** The sites with an adapter, the URL each search starts from and their limits */
   sites(): Promise<SiteList>;
-  site(url: string): Promise<SiteInfo>;
   list(url: string, filters?: SiteFilters): Promise<ListResult>;
   details(urls: string[]): Promise<DetailsResult>;
 }
@@ -166,9 +156,6 @@ export function createExtractor(runCli: RunCli = carsCli()): Extractor {
   return {
     async sites() {
       return parseOutput(SiteListSchema, await runCli(["sites"]));
-    },
-    async site(url) {
-      return parseOutput(SiteInfoSchema, await runCli(["site", url]));
     },
     async list(url, filters) {
       const args = filters ? ["list", url, JSON.stringify(filters)] : ["list", url];
