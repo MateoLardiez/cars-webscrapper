@@ -85,7 +85,7 @@ describe("describeDoneSite", () => {
 
   it("warns that the cars of a truncated site are partial", () => {
     expect(describeDoneSite({ status: "done", carsFound: 5, unreadable: 0, missingData: 0, truncated: true })).toBe(
-      "5 autos · resultados parciales"
+      "5 autos · resultados parciales: se cortó antes de leer todas las páginas"
     );
   });
 
@@ -99,7 +99,7 @@ describe("describeDoneSite", () => {
 
   it("keeps the unreadable count of a truncated site", () => {
     expect(describeDoneSite({ status: "done", carsFound: 5, unreadable: 2, missingData: 0, truncated: true })).toBe(
-      "5 autos, 2 no se pudieron leer · resultados parciales"
+      "5 autos, 2 no se pudieron leer · resultados parciales: se cortó antes de leer todas las páginas"
     );
   });
 });
@@ -110,7 +110,7 @@ describe("cars skipped for missing data", () => {
   it("adds their count to a done site", () => {
     expect(describeDoneSite(site)).toBe("7 autos · 9 descartados por falta de datos");
     expect(describeDoneSite({ ...site, missingData: 1, truncated: true })).toBe(
-      "7 autos · 1 descartado por falta de datos · resultados parciales"
+      "7 autos · 1 descartado por falta de datos · resultados parciales: se cortó antes de leer todas las páginas"
     );
   });
 
