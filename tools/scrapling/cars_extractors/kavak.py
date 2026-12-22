@@ -14,7 +14,7 @@ from scrapling.parser import Selector
 
 from .catalog import canonical_brand, canonical_model, normalize, slugify, split_brand_model
 from .errors import ListingGone
-from .numbers import parse_es_ar_number
+from .numbers import parse_es_ar_number, to_int
 from .urls import is_https_on
 
 SITE_ID = "kavak"
@@ -84,13 +84,6 @@ def _card_link(base_url: str, href: str) -> str | None:
     return link if href and _is_site_link(link) else None
 
 
-def _to_int(value: Any) -> int | None:
-    try:
-        return int(str(value).strip())
-    except (TypeError, ValueError):
-        return None
-
-
 def _brand(car: dict[str, Any]) -> str | None:
     """The page has no brand field: it is the first keyword ("Ford,Ka,2018,...")."""
     keywords = str(car.get("keywords") or "").split(",")
@@ -146,7 +139,7 @@ def parse_listing_details(html: str, url: str) -> dict[str, Any]:
         "name": car.get("name"),
         "brand": brand,
         "model": canonical_model(brand, car.get("model")),
-        "year": _to_int(car.get("vehicleModelDate")),
+        "year": to_int(car.get("vehicleModelDate")),
         "km": parse_es_ar_number(str(odometer["value"])) if "value" in odometer else None,
         "price_original": cash_price,
         "currency_original": offers.get("priceCurrency"),
@@ -262,7 +255,7 @@ def parse_listing_cards(html: str, base_url: str) -> list[dict[str, Any]]:
                 "brand": brand,
                 "model": model,
                 "link": link,
-                "year": _to_int(fields[0]) if fields else None,
+                "year": to_int(fields[0]) if fields else None,
                 "km": parse_es_ar_number(fields[1]) if len(fields) > 1 and "km" in fields[1] else None,
                 "transmission": fields[-1] if len(fields) > 3 else None,
                 "price": price if price is not None else _price(anchor, _CARD_AMOUNT_SELECTOR),
@@ -275,7 +268,7 @@ def next_page_url(html: str, current_url: str) -> str | None:
     """URL of the next results page, if the pagination links to it."""
     parsed = urlparse(current_url)
     query = parse_qs(parsed.query)
-    current = _to_int(query.get("page", ["0"])[0]) or 0
+    current = to_int(query.get("page", ["0"])[0]) or 0
     for anchor in Selector(html).css("a[href]"):
         href_query = parse_qs(urlparse(anchor.attrib["href"]).query)
         if href_query.get("page") == [str(current + 1)]:

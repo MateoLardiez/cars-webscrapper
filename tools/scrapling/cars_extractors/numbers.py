@@ -1,6 +1,7 @@
 """Number parsing for es-AR text. Never delegated to the LLM."""
 
 import re
+from typing import Any
 
 _NUMBER = re.compile(r"\d[\d.]*(?:,\d+)?")
 
@@ -20,3 +21,18 @@ def parse_es_ar_number(text: str | None) -> int | float | None:
     raw = match.group(0).rstrip(".").replace(".", "").replace(",", ".")
     value = float(raw)
     return int(value) if value.is_integer() else value
+
+
+def to_int(value: Any) -> int | None:
+    """An int from any value that is, or contains, a plain integer: "42" gives 42.
+    None when the text is not a number."""
+    try:
+        return int(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def whole_number(value: Any) -> int | None:
+    """The int of a JSON number (not a string, not a bool). A float is truncated.
+    None for anything else, text included."""
+    return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None

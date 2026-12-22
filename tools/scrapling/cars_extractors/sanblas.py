@@ -21,6 +21,8 @@ from .errors import ListingGone
 from .http import fetch as http_fetch
 from .http import post as http_post
 from .http import read_body
+from .numbers import whole_number
+from .text import collapse_text
 
 SITE_ID = "sanblas"
 # Every car is read from the one API endpoint: a 404 is the API failing
@@ -89,30 +91,22 @@ def _answer(text: str) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
-def _text(value: Any) -> str | None:
-    return " ".join(value.split()) or None if isinstance(value, str) else None
-
-
 def _display(value: Any) -> str | None:
     """The API writes names in capitals ("GRIS OSCURO")."""
-    text = _text(value)
+    text = collapse_text(value)
     return text.capitalize() if text else None
 
 
 def _named(value: Any, key: str = "Nombre") -> str | None:
     """The name of a nested object, which is null in a results answer."""
-    return _text(value.get(key)) if isinstance(value, dict) else None
-
-
-def _integer(value: Any) -> int | None:
-    return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+    return collapse_text(value.get(key)) if isinstance(value, dict) else None
 
 
 def _price(car: dict[str, Any]) -> tuple[int | None, str | None]:
     """The price the car page shows: the discounted one while a discount is active."""
     if car.get("MuestraPrecio") is not True:
         return None, None
-    amount = _integer(car.get("PrecioDescuento" if car.get("TieneDescuentoActivo") else "Precio"))
+    amount = whole_number(car.get("PrecioDescuento" if car.get("TieneDescuentoActivo") else "Precio"))
     currency = _CURRENCIES.get(_named(car.get("Moneda"), "Simbolo") or "")
     return (amount, currency) if amount and amount > 0 and currency else (None, None)
 
@@ -142,7 +136,7 @@ def parse_listing_cards(text: str, base_url: str) -> list[dict[str, Any]]:
         car_id = _positive_int(car.get("Id"))
         if car_id is None:
             continue
-        name = _text(car.get("NombreWeb"))
+        name = collapse_text(car.get("NombreWeb"))
         brand, model = split_brand_model(name or "")
         price, _currency = _price(car)
         cards.append({
@@ -150,8 +144,8 @@ def parse_listing_cards(text: str, base_url: str) -> list[dict[str, Any]]:
             "brand": brand,
             "model": model,
             "link": _link(car_id),
-            "year": _integer(car.get("Año")),
-            "km": _integer(car.get("Kms")),
+            "year": whole_number(car.get("Año")),
+            "km": whole_number(car.get("Kms")),
             "transmission": _transmission(car),
             "price": price,
         })
@@ -172,7 +166,7 @@ def parse_listing_details(text: str, url: str) -> dict[str, Any]:
     if car_id is None:
         raise ValueError("No car data in the API answer")
 
-    name = _text(car.get("NombreWeb"))
+    name = collapse_text(car.get("NombreWeb"))
     title_brand, title_model = split_brand_model(name or "")
     brand = canonical_brand(_named(car.get("Marca"))) or title_brand
     model = canonical_model(brand, _named(car.get("Modelo"))) or title_model
@@ -186,8 +180,8 @@ def parse_listing_details(text: str, url: str) -> dict[str, Any]:
         "name": name,
         "brand": brand,
         "model": model,
-        "year": _integer(car.get("Año")),
-        "km": _integer(car.get("Kms")),
+        "year": whole_number(car.get("Año")),
+        "km": whole_number(car.get("Kms")),
         "price_original": price,
         "currency_original": currency,
         "transmission": _transmission(car),
@@ -200,7 +194,7 @@ def parse_listing_details(text: str, url: str) -> dict[str, Any]:
 def next_page_url(text: str, current_url: str) -> str | None:
     """The results URL of the next page, if the answer says there is one."""
     current = _positive_int(_query(current_url).get("pagina")) or 1
-    total = _integer(_answer(text).get("Paginas")) or 1
+    total = whole_number(_answer(text).get("Paginas")) or 1
     if current >= total:
         return None
     parsed = urlparse(current_url)

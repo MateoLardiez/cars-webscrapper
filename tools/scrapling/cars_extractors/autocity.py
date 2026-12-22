@@ -24,7 +24,8 @@ from scrapling.parser import Selector
 from .catalog import canonical_brand, canonical_model, model_from_slug, slugify, split_brand_model
 from .http import fetch as http_fetch
 from .http import read_body
-from .numbers import parse_es_ar_number
+from .numbers import parse_es_ar_number, to_int
+from .text import node_text
 
 SITE_ID = "autocity"
 HOSTNAME = "autocity.com.ar"
@@ -172,18 +173,6 @@ def is_results_page(html: str) -> bool:
     return bool(Selector(html).css(".woocommerce-result-count"))
 
 
-def _text(nodes: Any) -> str:
-    """The text of the first node, with single spaces. Empty without nodes."""
-    return " ".join(str(nodes[0].get_all_text()).split()) if nodes else ""
-
-
-def _to_int(value: Any) -> int | None:
-    try:
-        return int(str(value).strip())
-    except (TypeError, ValueError):
-        return None
-
-
 def _price(text: str) -> tuple[int | float | None, str | None]:
     """The price as the site shows it: "$ 13.249.999" or "USD 54.900"."""
     amount = parse_es_ar_number(text)
@@ -212,14 +201,14 @@ def parse_listing_cards(html: str, base_url: str) -> list[dict[str, Any]]:
         if not href or link in seen or not _is_catalog_link(link):
             continue
         seen.add(link)
-        title = _text(anchor.css("h3"))
+        title = node_text(anchor.css("h3"))
         # The paragraph right before the specs: "Oportunidad" cards have another one first
-        version = _text(anchor.xpath(".//ul/preceding-sibling::p[1]"))
+        version = node_text(anchor.xpath(".//ul/preceding-sibling::p[1]"))
         items = [" ".join(str(li.get_all_text()).split()) for li in anchor.css("li")]
         # "2013 | 140.500 km"
         year, _, km = next((i for i in items if "|" in i), "").partition("|")
         transmission = next((i.partition(" ")[2] for i in items if i.startswith("Transmisión")), None)
-        price, _currency = _price(_text(anchor.css("h2")))
+        price, _currency = _price(node_text(anchor.css("h2")))
         brand, model = split_brand_model(title)
         cards.append(
             {
@@ -227,7 +216,7 @@ def parse_listing_cards(html: str, base_url: str) -> list[dict[str, Any]]:
                 "brand": brand,
                 "model": model,
                 "link": link,
-                "year": _to_int(year),
+                "year": to_int(year),
                 "km": parse_es_ar_number(km),
                 "transmission": transmission or None,
                 "price": price,
@@ -239,14 +228,14 @@ def parse_listing_cards(html: str, base_url: str) -> list[dict[str, Any]]:
 def _feature(page: Selector, title: str) -> str | None:
     """A value of the technical sheet, by its label."""
     for item in page.css(".feature-item"):
-        if _text(item.css(".feature-title")) == title:
-            return _text(item.css(".feature-detail")) or None
+        if node_text(item.css(".feature-title")) == title:
+            return node_text(item.css(".feature-detail")) or None
     return None
 
 
 def _summary_field(page: Selector, selector: str, index: int) -> str | None:
     """A "|" separated field of one of the two lines under the title."""
-    fields = [f.strip() for f in _text(page.css(selector)).split("|")]
+    fields = [f.strip() for f in node_text(page.css(selector)).split("|")]
     return fields[index] or None if len(fields) > index else None
 
 
@@ -260,10 +249,10 @@ def parse_listing_details(html: str, url: str) -> dict[str, Any]:
     raw_brand = data.get("data-brand", "").strip()
     raw_model = data.get("data-model", "").strip()
     brand = canonical_brand(raw_brand)
-    name = _text(main[0].css("h1")) or " ".join(p for p in (raw_brand, raw_model) if p) or None
+    name = node_text(main[0].css("h1")) or " ".join(p for p in (raw_brand, raw_model) if p) or None
     version = (name or "").removeprefix(f"{raw_brand} {raw_model}").strip()
     # The visible price: `data-price` holds dollar prices converted to pesos
-    price, currency = _price(_text(page.css(".ac-product-financia-price")))
+    price, currency = _price(node_text(page.css(".ac-product-financia-price")))
     # Redirects can answer with another car: the link must match the data
     canonical = page.css('link[rel="canonical"]')
     link = canonical[0].attrib.get("href", "") if canonical else ""
@@ -277,7 +266,7 @@ def parse_listing_details(html: str, url: str) -> dict[str, Any]:
         "name": name,
         "brand": brand,
         "model": canonical_model(brand, raw_model),
-        "year": _to_int(data.get("data-ano")),
+        "year": to_int(data.get("data-ano")),
         "km": parse_es_ar_number(data.get("data-kms")),
         "price_original": price,
         "currency_original": currency,

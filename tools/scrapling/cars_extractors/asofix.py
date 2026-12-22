@@ -32,7 +32,9 @@ from .catalog import canonical_brand, canonical_model, normalize, slugify
 from .errors import ListingGone
 from .http import fetch as http_fetch
 from .http import read_body
+from .numbers import to_int
 from .pacing import request_turn
+from .text import strip_text
 
 PATH_PREFIX = "/usados"
 CARD_CURRENCY = "ARS"
@@ -81,17 +83,6 @@ def _params(url: str) -> dict[str, str]:
     return {name: values[0] for name, values in parse_qs(urlparse(url).query).items()}
 
 
-def _to_int(value: Any) -> int | None:
-    try:
-        return int(str(value).strip())
-    except (TypeError, ValueError):
-        return None
-
-
-def _text(value: Any) -> str | None:
-    return value.strip() if isinstance(value, str) and value.strip() else None
-
-
 def _display(text: str | None) -> str | None:
     """The API writes labels in upper case ("AUTOMATICO", "NAFTA")."""
     return text.capitalize() if text else None
@@ -105,7 +96,7 @@ def _name(brand: str | None, raw_model: str | None, version: str | None) -> str 
 
 def price_and_currency(sale_price: Any) -> tuple[int | None, str | None]:
     """The price and its currency, read the way the site shows them."""
-    amount = _to_int(sale_price)
+    amount = to_int(sale_price)
     if not amount or amount <= 0:
         return None, None
     return amount, "USD" if amount < USD_PRICE_LIMIT else "ARS"
@@ -180,7 +171,7 @@ class AsofixSite:
             raise ValueError("Not a results or car page of the site")
         params = _params(url)
         query: dict[str, Any] = {
-            "page": str(_to_int(params.get("page")) or 1),
+            "page": str(to_int(params.get("page")) or 1),
             "per_page": str(PAGE_SIZE),
             "car_condition": "used",
             "only_available_stock": "true",
@@ -188,7 +179,7 @@ class AsofixSite:
         }
         if self.car_lot_ids:
             query["car_lot_id[]"] = list(self.car_lot_ids)
-        min_km, max_km = _to_int(params.get("min_km")), _to_int(params.get("max_km"))
+        min_km, max_km = to_int(params.get("min_km")), to_int(params.get("max_km"))
         if min_km is not None:
             query["from_kms"] = str(min_km)
         if max_km is not None:
@@ -223,11 +214,11 @@ class AsofixSite:
         dollars: the caller tells them apart by the amount."""
         cards = []
         for item in json.loads(text).get("data") or []:
-            raw_brand = _text(item.get("brand_name"))
+            raw_brand = strip_text(item.get("brand_name"))
             if not item.get("id") or self._excluded(raw_brand):
                 continue
-            raw_model, version = _text(item.get("model_name")), _text(item.get("version"))
-            year = _to_int(item.get("year"))
+            raw_model, version = strip_text(item.get("model_name")), strip_text(item.get("version"))
+            year = to_int(item.get("year"))
             brand = canonical_brand(raw_brand)
             model = canonical_model(brand, raw_model)
             price, _currency = price_and_currency((item.get("price") or {}).get("sale_price"))
@@ -237,8 +228,8 @@ class AsofixSite:
                 "model": model,
                 "link": self._link(item["id"], raw_brand, raw_model, version, year),
                 "year": year,
-                "km": _to_int(item.get("kilometres")),
-                "transmission": _display(_text(item.get("car_transmission"))),
+                "km": to_int(item.get("kilometres")),
+                "transmission": _display(strip_text(item.get("car_transmission"))),
                 "price": price,
             })
         return cards
@@ -253,27 +244,27 @@ class AsofixSite:
             raise ListingGone("Listing not available (not published)")
         if not car.get("published"):
             raise ValueError("The API answer does not say whether the car is published")
-        raw_brand, raw_model = _text(car.get("brand")), _text(car.get("model"))
-        version = _text(car.get("version"))
-        year = _to_int(car.get("año"))
+        raw_brand, raw_model = strip_text(car.get("brand")), strip_text(car.get("model"))
+        version = strip_text(car.get("version"))
+        year = to_int(car.get("año"))
         brand = canonical_brand(raw_brand)
         model = canonical_model(brand, raw_model)
         price, currency = price_and_currency(car.get("sale_price"))
         # The API gives each spec under two names (long and short code)
         parts = [
             version,
-            _display(_text(car.get("COMBUSTIBLE") or car.get("COMBU"))),
-            _text(car.get("SEGMENTO") or car.get("CLASI")),
+            _display(strip_text(car.get("COMBUSTIBLE") or car.get("COMBU"))),
+            strip_text(car.get("SEGMENTO") or car.get("CLASI")),
         ]
         return {
             "name": _name(brand, raw_model, version),
             "brand": brand,
             "model": model,
             "year": year,
-            "km": _to_int(car.get("kilometros")),
+            "km": to_int(car.get("kilometros")),
             "price_original": price,
             "currency_original": currency,
-            "transmission": _display(_text(car.get("TRANSMI") or car.get("CAJAV"))),
+            "transmission": _display(strip_text(car.get("TRANSMI") or car.get("CAJAV"))),
             "color": None,
             "characteristics": ", ".join(p for p in parts if p) or None,
             "link": self._link(car["id"], raw_brand, raw_model, version, year),
@@ -285,8 +276,8 @@ class AsofixSite:
     def next_page_url(self, text: str, current_url: str) -> str | None:
         """The results URL of the next page, if the answer says there is one."""
         pagination = json.loads(text).get("pagination") or {}
-        current = _to_int(pagination.get("page")) or 1
-        total = _to_int(pagination.get("pages")) or 1
+        current = to_int(pagination.get("page")) or 1
+        total = to_int(pagination.get("pages")) or 1
         if current >= total:
             return None
         parsed = urlparse(current_url)
