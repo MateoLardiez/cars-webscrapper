@@ -77,6 +77,7 @@ function unfinishedBlockers(task: Task, blocks: Block[], tasksById: Map<string, 
  * Fills up to `maxAgents` slots. Finishing open PRs comes before starting new tasks.
  * @param needsFix ids of in-review agent tasks whose PR has findings or conflicts the agent should fix.
  * @param inFlight ids of the tasks this dispatcher is already working on (agent running or waiting for Crysk).
+ * @param held ids of tasks no agent may take yet. Holding one takes no slot by itself: one in in-progress still does.
  */
 export function decide(
   tasks: Task[],
@@ -84,12 +85,13 @@ export function decide(
   needsFix: ReadonlySet<string>,
   inFlight: ReadonlySet<string>,
   maxAgents: number,
+  held: ReadonlySet<string> = new Set(),
 ): Plan {
   // An agent task in progress that is not ours (e.g. left by a killed dispatcher) still takes a slot.
   const occupied = tasks.filter((task) => inFlight.has(task.id) || (isAgentTask(task) && task.status === IN_PROGRESS_STATUS));
   let free = maxAgents - new Set([...inFlight, ...occupied.map((task) => task.id)]).size;
   const picks: Pick[] = [];
-  const available = (task: Task): boolean => isAgentTask(task) && !inFlight.has(task.id);
+  const available = (task: Task): boolean => isAgentTask(task) && !inFlight.has(task.id) && !held.has(task.id);
 
   const toReview = tasks
     .filter((task) => available(task) && task.status === IN_REVIEW_STATUS && needsFix.has(task.id))

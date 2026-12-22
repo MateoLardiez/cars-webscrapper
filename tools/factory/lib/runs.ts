@@ -3,7 +3,7 @@
  * it records is still that agent.
  */
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseRunningAgent, type RunningAgent } from "../ui/src/lib/runningAgent.ts";
 
@@ -21,6 +21,25 @@ export function readRun(runsDir: string, taskNumber: number): RunningAgent | nul
   } catch {
     return null;
   }
+}
+
+/**
+ * Keeps why the run failed, for when its PR cannot be checked now. Does nothing without a run file
+ * (the agent never started, so there is nothing to recover).
+ */
+export function recordRunFailure(runsDir: string, taskNumber: number, failure: string): void {
+  const agent = readRun(runsDir, taskNumber);
+  if (!agent) return;
+  writeFileSync(runFile(runsDir, taskNumber), JSON.stringify({ ...agent, failure }, null, 2));
+}
+
+/**
+ * True while the task's run failed and recovery has not ended it yet. Until then its PR must not be
+ * merged: the run failed, so recovery decides how it ends.
+ */
+export function hasPendingFailure(runsDir: string, task: { id: string; number: number }): boolean {
+  const agent = readRun(runsDir, task.number);
+  return agent?.taskId === task.id && Boolean(agent.failure);
 }
 
 /** Seconds the process has been running, or null if there is none with that pid. */
