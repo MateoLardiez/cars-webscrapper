@@ -72,6 +72,8 @@ function listingPrice(filters: SearchFilters, deps: PipelineDeps, warned: Set<st
     try {
       return await deps.toUsd(amount, currency);
     } catch (err) {
+      // A cancelled search is not a missing rate: the caller ends it as cancelled
+      if (deps.signal?.aborted) throw err;
       unavailable.add(currency);
       if (!warned.has(currency)) {
         warned.add(currency);

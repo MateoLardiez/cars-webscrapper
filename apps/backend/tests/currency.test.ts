@@ -87,6 +87,15 @@ describe("createUsdConverter", () => {
     await expect(usdRate("ARS")).rejects.toThrow("No se pudo obtener la cotización de ARS");
   });
 
+  it("stops waiting for a rate when its signal aborts, without waiting for the timeout", async () => {
+    const never: typeof fetch = () => new Promise(() => {});
+    const abort = new AbortController();
+    const { toUsd } = converter(never, { signal: abort.signal, timeoutMs: 60_000 });
+    const pending = toUsd(1000, "ARS");
+    abort.abort(new Error("search cancelled"));
+    await expect(pending).rejects.toThrow("search cancelled");
+  });
+
   describe("cache", () => {
     it("shares the rate between converters within the TTL", async () => {
       const { fn, urls } = fakeFetch([rates(0.001)]);
