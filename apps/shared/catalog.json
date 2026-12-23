@@ -938,7 +938,7 @@
           "aliases": [
             "Serie3"
           ],
-          "pattern": "m?3[1-4]\\d(?:ti|is|x?[ide])?"
+          "pattern": "m?3[1-4]\\d(?:ti|is|x?[ide]|ci)?"
         },
         {
           "name": "Serie 4",
@@ -1190,33 +1190,33 @@
           "aliases": [
             "Clase A"
           ],
-          "pattern": "a ?\\d{2,3}[a-z]?"
+          "pattern": "a ?\\d{2,3}[a-z]{0,2}"
         },
         {
           "name": "B",
           "aliases": [
             "Clase B"
           ],
-          "pattern": "b ?\\d{2,3}[a-z]?"
+          "pattern": "b ?\\d{2,3}[a-z]{0,2}"
         },
         {
           "name": "C",
           "aliases": [
             "Clase C"
           ],
-          "pattern": "c ?\\d{2,3}[a-z]?"
+          "pattern": "c ?\\d{2,3}[a-z]{0,2}"
         },
         {
           "name": "GLC",
           "aliases": [
             "Clase GLC"
           ],
-          "pattern": "glc ?\\d{2,3}[a-z]?"
+          "pattern": "glc ?\\d{2,3}[a-z]{0,2}"
         },
         {
           "name": "ML",
           "aliases": [],
-          "pattern": "ml ?\\d{2,3}[a-z]?"
+          "pattern": "ml ?\\d{2,3}[a-z]{0,2}"
         },
         {
           "name": "Sprinter",

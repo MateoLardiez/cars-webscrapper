@@ -228,6 +228,13 @@ def test_split_brand_model_from_a_title():
         ("Lexus", "NX200t", "NX"),
         ("Lexus", "RX350", "RX"),
         ("Lexus", "RX500h", "RX"),
+        # Two-letter suffixes (diesel plus hybrid or electric) and BMW "Ci" coupes
+        ("Mercedes-Benz", "C300de", "C"),
+        ("Mercedes-Benz", "GLC300de", "GLC"),
+        ("Mercedes-Benz", "A220d", "A"),
+        ("Mercedes-Benz", "ML350de", "ML"),
+        ("BMW", "330Ci", "Serie 3"),
+        ("BMW", "325Ci", "Serie 3"),
     ],
 )
 def test_canonical_model_of_a_version(brand, raw, expected):
@@ -243,6 +250,7 @@ def test_canonical_model_of_a_version(brand, raw, expected):
         ("BMW", "520i"),
         ("BMW", "1200"),
         ("BMW", "3200"),
+        ("Mercedes-Benz", "C2500de"),
     ],
 )
 def test_version_pattern_does_not_take_other_models(brand, raw):
