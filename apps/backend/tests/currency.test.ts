@@ -96,6 +96,13 @@ describe("createUsdConverter", () => {
     await expect(pending).rejects.toThrow("search cancelled");
   });
 
+  it("starts no request when the signal is already aborted", async () => {
+    const { fn, urls } = fakeFetch([]);
+    const { usdRate } = converter(fn, { signal: AbortSignal.abort(new Error("search cancelled")) });
+    await expect(usdRate("ARS")).rejects.toThrow("search cancelled");
+    expect(urls).toEqual([]);
+  });
+
   describe("cache", () => {
     it("shares the rate between converters within the TTL", async () => {
       const { fn, urls } = fakeFetch([rates(0.001)]);

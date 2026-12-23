@@ -51,10 +51,12 @@ export interface UsdConverterOptions {
 }
 
 // Rejects as soon as the signal aborts. Only the wait stops: the request keeps running,
-// because other searches may be waiting for the same rate
-function untilAborted<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
-  if (signal === undefined) return promise;
+// because other searches may be waiting for the same rate. An aborted signal starts no
+// request, so no promise is left without a handler
+function untilAborted<T>(start: () => Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (signal === undefined) return start();
   if (signal.aborted) return Promise.reject(signal.reason);
+  const promise = start();
   return new Promise<T>((resolve, reject) => {
     const onAbort = () => reject(signal.reason);
     signal.addEventListener("abort", onAbort, { once: true });
@@ -139,7 +141,7 @@ export function createUsdConverter(options: UsdConverterOptions = {}): UsdConver
     return rate;
   };
 
-  const usdRate: UsdRate = (currency) => untilAborted(rateOf(currency), signal);
+  const usdRate: UsdRate = (currency) => untilAborted(() => rateOf(currency), signal);
 
   const toUsd: ToUsd = async (amount, currency) =>
     Math.round(amount * (await usdRate(currency)) * 100) / 100;
