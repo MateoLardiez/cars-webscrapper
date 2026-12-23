@@ -17,11 +17,9 @@ COPY apps/shared/package.json apps/shared/
 COPY tools/factory/package.json tools/factory/
 COPY tools/factory/ui/package.json tools/factory/ui/
 
-# Runtime npm dependencies only. typescript is a devDependency here,
-# but npm still installs it because the frontend lists it as a dependency
+# Runtime npm dependencies only (typescript is a devDependency, so it is left out)
 FROM node-base AS node-deps
 RUN npm ci --omit=dev --workspace @cars-webscrapper/backend \
-  && rm -rf node_modules/typescript node_modules/.bin/tsc node_modules/.bin/tsserver \
   && mkdir -p apps/backend/node_modules
 
 # Compile to JavaScript. The tsconfig only checks types, so emission is turned on
