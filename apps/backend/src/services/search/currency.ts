@@ -46,6 +46,31 @@ export interface UsdConverterOptions {
   cache?: RateCache;
   timeoutMs?: number;
   ttlMs?: number;
+  // Aborting it stops every wait for a rate of this converter
+  signal?: AbortSignal;
+}
+
+// Rejects as soon as the signal aborts. Only the wait stops: the request keeps running,
+// because other searches may be waiting for the same rate. An aborted signal starts no
+// request, so no promise is left without a handler
+function untilAborted<T>(start: () => Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (signal === undefined) return start();
+  if (signal.aborted) return Promise.reject(signal.reason);
+  const promise = start();
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+    void promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (err: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(err);
+      },
+    );
+  });
 }
 
 export function createUsdConverter(options: UsdConverterOptions = {}): UsdConverter {
@@ -55,6 +80,7 @@ export function createUsdConverter(options: UsdConverterOptions = {}): UsdConver
     cache = sharedCache,
     timeoutMs = REQUEST_TIMEOUT_MS,
     ttlMs = RATE_TTL_MS,
+    signal,
   } = options;
 
   const pinnedRates = new Map<string, Promise<number>>();
@@ -97,7 +123,7 @@ export function createUsdConverter(options: UsdConverterOptions = {}): UsdConver
     return request;
   };
 
-  const usdRate: UsdRate = async (currency) => {
+  const rateOf = async (currency: string): Promise<number> => {
     const code = currency.toUpperCase();
     if (code === "USD") return 1;
     // A converter belongs to one search: it keeps the first rate it got, so the
@@ -114,6 +140,8 @@ export function createUsdConverter(options: UsdConverterOptions = {}): UsdConver
     rate.catch(() => pinnedRates.delete(code));
     return rate;
   };
+
+  const usdRate: UsdRate = (currency) => untilAborted(() => rateOf(currency), signal);
 
   const toUsd: ToUsd = async (amount, currency) =>
     Math.round(amount * (await usdRate(currency)) * 100) / 100;

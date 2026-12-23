@@ -102,7 +102,7 @@ async function searchFlow(filters: SearchFilters, res: Response, abort: AbortCon
   sendSseEvent(res, { type: "search_started", searchId: search.id });
 
   try {
-    const converter = createUsdConverter();
+    const converter = createUsdConverter({ signal: abort.signal });
     const outcomes = await searchSites(filters, {
       extractor: createExtractor(carsCli(abort.signal)),
       signal: abort.signal,

@@ -791,6 +791,42 @@ describe("runPipeline with an abort signal", () => {
 
     expect(await runPipeline("start", filters, { ...deps, signal: controller.signal })).toEqual(cancelled(0));
   });
+
+  it("reports cancelled when the abort cuts a wait for the exchange rate of the price filter", async () => {
+    const { deps, saved } = setup({ pages: { start: page([card(1)]) }, listings: { [`${BASE}/1`]: listing(1) } });
+    const controller = new AbortController();
+    // Like the converter: the wait rejects with the abort reason
+    const cutByAbort = () =>
+      new Promise<number>((_, reject) => {
+        controller.signal.addEventListener("abort", () => reject(controller.signal.reason));
+      });
+    const pending = runPipeline("start", filters, {
+      ...deps,
+      usdRate: cutByAbort,
+      toUsd: cutByAbort,
+      signal: controller.signal,
+    });
+    controller.abort(new Error("The operation was aborted"));
+
+    expect(await pending).toEqual(cancelled(0));
+    expect(saved).toHaveLength(0);
+  });
+
+  it("reports cancelled, not a missing rate, when the abort cuts the price of a listing", async () => {
+    const { deps, saved } = setup({ pages: { start: page([card(1)]) }, listings: { [`${BASE}/1`]: listing(1) } });
+    const controller = new AbortController();
+    const toUsd = async () => {
+      controller.abort();
+      throw new Error("The operation was aborted");
+    };
+    // Without a price filter, a failed rate would only leave the price unknown
+    const noPriceFilter: SearchFilters = { ...filters, minPriceUsd: null, maxPriceUsd: null };
+
+    expect(
+      await runPipeline("start", noPriceFilter, { ...deps, toUsd, signal: controller.signal }),
+    ).toEqual(cancelled(0));
+    expect(saved).toHaveLength(0);
+  });
 });
 
 describe("runPipeline without an exchange rate", () => {
