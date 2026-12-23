@@ -40,6 +40,9 @@ export default function SearchPage() {
             </Button>
           </div>
         )}
+        <p className="text-sm text-muted-foreground">
+          Todos los filtros son opcionales. Sin completar ninguno, se buscan todos los autos.
+        </p>
         <SearchForm
           catalog={catalog}
           running={running}
