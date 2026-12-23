@@ -41,7 +41,7 @@ export default function SearchPage() {
           </div>
         )}
         <p className="text-sm text-muted-foreground">
-          Todos los filtros son opcionales. Sin completar ninguno, se buscan todos los autos.
+          Todos los filtros son opcionales. Sin completar ninguno, se buscan todos los autos, aunque una búsqueda tan amplia puede cortarse y mostrar resultados parciales.
         </p>
         <SearchForm
           catalog={catalog}
