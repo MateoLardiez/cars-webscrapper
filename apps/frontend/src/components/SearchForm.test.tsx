@@ -102,4 +102,44 @@ describe("SearchForm", () => {
 
     expect(screen.queryByRole("button", { name: "Cancelar" })).toBeNull();
   });
+
+  it("sends a search without filters when every field is empty", () => {
+    const { onSubmit } = renderForm();
+
+    fireEvent.click(submitButton());
+
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        minPriceUsd: null,
+        maxPriceUsd: null,
+        minKm: null,
+        maxKm: null,
+        minYear: null,
+        maxYear: null,
+        transmission: null,
+        includeColors: [],
+        excludeColors: [],
+        brand: null,
+        model: null,
+      }),
+    );
+  });
+
+  it("sends only the one filter that was filled", () => {
+    const { onSubmit } = renderForm();
+
+    fireEvent.change(inputNamed("Kilometraje, máximo"), { target: { value: "100000" } });
+    fireEvent.click(submitButton());
+
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ maxKm: 100000, minKm: null, minPriceUsd: null, maxPriceUsd: null }),
+    );
+  });
+
+  it("marks each of the eight filters as optional", () => {
+    renderForm();
+
+    expect(screen.getAllByText("(opcional)")).toHaveLength(8);
+  });
 });

@@ -177,10 +177,18 @@ export default memo(function SearchForm({ catalog, running, initialForm, onSubmi
 // Same line height and label-to-control gap as `Field`, so controls in one row start at the same height
 const LEGEND_CLASS = "mb-2 text-sm leading-none font-medium";
 
+// Every filter is optional. Inside the label or legend, so screen readers announce it with the field name.
+function OptionalMark() {
+  return <span className="ml-1 font-normal text-muted-foreground">(opcional)</span>;
+}
+
 function Field({ label, htmlFor, children }: { label: string; htmlFor: string; children: React.ReactNode }) {
   return (
     <div className="space-y-2">
-      <Label htmlFor={htmlFor}>{label}</Label>
+      <Label htmlFor={htmlFor}>
+        {label}
+        <OptionalMark />
+      </Label>
       {children}
     </div>
   );
@@ -202,7 +210,10 @@ function RangeField(props: {
   const invalid = props.error === null ? undefined : true;
   return (
     <fieldset>
-      <legend className={LEGEND_CLASS}>{props.label}</legend>
+      <legend className={LEGEND_CLASS}>
+        {props.label}
+        <OptionalMark />
+      </legend>
       <div className="grid grid-cols-2 gap-2">
         <Input
           id={`${props.id}-min`}
@@ -246,7 +257,10 @@ function ColorGroup(props: {
 }) {
   return (
     <fieldset>
-      <legend className={LEGEND_CLASS}>{props.legend}</legend>
+      <legend className={LEGEND_CLASS}>
+        {props.legend}
+        <OptionalMark />
+      </legend>
       <div className="flex flex-wrap gap-x-4 gap-y-2">
         {PALETTE_COLORS.map((color) => {
           const id = `${props.name}-${color}`;
