@@ -39,25 +39,7 @@ git pull --ff-only origin main
 docker compose up -d --build --wait
 ```
 
-**Previous version:** database migrations are not undone, so back up first.
-
-```bash
-docker compose stop backend
-docker compose cp backend:/app/apps/backend/data ~/backup-$(date +%F-%H%M)
-git checkout <commit>
-docker compose up -d --build --wait
-```
-
-If the old code fails with the database, restore the backup (later searches are lost):
-
-```bash
-docker compose stop backend
-docker compose run --rm --no-deps --user root -v ~/backup-<date>:/backup:ro backend \
-  sh -c 'rm -f data/* && cp /backup/* data/ && chown app:app data/*'
-docker compose up -d --wait
-```
-
-The next deploy brings `main` back, so revert the bad change there first.
+**Previous version:** on the server, `git checkout <commit>` and `docker compose up -d --build --wait`. Database migrations are not undone, so older code may not work after one. The next deploy brings `main` back, so revert the bad change there first.
 
 ## Running locally
 
