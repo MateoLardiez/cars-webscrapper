@@ -2,6 +2,8 @@
  * Dispatcher of the software factory.
  *
  * Each run (once, or every --interval seconds):
+ * First, handovers to a human that failed halfway (runs/closes/) are finished. Until then their task
+ * gets no agent and its PR is not merged.
  * 0. Agent tasks left in `in-progress` by a run that was cut (suspend, power loss, second Ctrl+C):
  *    if the agent recorded in runs/ is gone, back to `in-review` (it has a PR) or `to-do`.
  * 1. Pull requests of agent tasks in `in-review` (with `agent-task`):
@@ -51,7 +53,15 @@ import {
 } from "./lib/kaneo.ts";
 import { formatLine, formatStatus, hhmm } from "./lib/log.ts";
 import { forgetMessage, log, logChanged, logError } from "./lib/output.ts";
-import { afterAgent, applyReviewAction, closeDone, requeueAfterUsageLimit } from "./lib/outcomes.ts";
+import {
+  afterAgent,
+  applyReviewAction,
+  closeDone,
+  completePendingCloses,
+  handOverUnrecorded,
+  requeueAfterUsageLimit,
+} from "./lib/outcomes.ts";
+import { readPendingClose } from "./lib/pendingClose.ts";
 import { isArea } from "./lib/profiles.ts";
 import { recoverOrphans } from "./lib/recovery.ts";
 import { decideReview, newestPrUrl, prNumberFromUrl, type ReviewAction } from "./lib/review.ts";
@@ -230,9 +240,8 @@ async function settleOpenPr(
 async function settleOpenPrs(apiKey: string, repoRoot: string, tasks: Task[], options: Options): Promise<Map<string, OpenPr>> {
   const needsFix = new Map<string, OpenPr>();
   const runsDir = runsDirOf(repoRoot);
-  // A failed run whose recovery did not finish keeps its PR out of the merge until recovery ends it.
   const inReview = tasks.filter(
-    (t) => t.status === IN_REVIEW_STATUS && (isAgentTask(t) || t.humanLabelId !== null) && !hasPendingFailure(runsDir, t),
+    (t) => t.status === IN_REVIEW_STATUS && (isAgentTask(t) || t.humanLabelId !== null) && !isHeld(runsDir, t),
   );
   for (const task of inReview) {
     try {
@@ -245,23 +254,35 @@ async function settleOpenPrs(apiKey: string, repoRoot: string, tasks: Task[], op
   return needsFix;
 }
 
-/** One poll: recover cut runs, settle open PRs, then launch agents for the free slots. Launched agents run in the background. */
+/**
+ * A failed run or a close that is not finished yet: until it is, no agent takes the task and its PR is
+ * not merged.
+ */
+function isHeld(runsDir: string, task: Task): boolean {
+  return hasPendingFailure(runsDir, task) || readPendingClose(runsDir, task) !== null;
+}
+
+/**
+ * One poll: finish pending closes, recover cut runs, settle open PRs, then launch agents for the free
+ * slots. Launched agents run in the background.
+ */
 async function poll(apiKey: string, options: Options): Promise<void> {
   const { dryRun, maxAgents, model } = options;
   const repoRoot = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
   // Here and not only in the agent command, which is printed only when there is a task to take.
   if (dryRun) log(null, "info", `[dry-run] paquetes npx: ${CRYSK}, ${PLAYWRIGHT_MCP}`);
   const [fetched, blocks] = await Promise.all([fetchAllTasks(apiKey), fetchBlocks(apiKey)]);
-  const tasks = await recoverOrphans(apiKey, repoRoot, fetched, dryRun, inFlight);
+  const closed = await completePendingCloses(apiKey, repoRoot, fetched, dryRun, inFlight);
+  const known = closed ? await fetchAllTasks(apiKey) : fetched;
+  const tasks = await recoverOrphans(apiKey, repoRoot, known, dryRun, inFlight);
 
   // Our own in-flight tasks are settled by their job (afterAgent), never here.
   const needsFix = await settleOpenPrs(apiKey, repoRoot, tasks.filter((task) => !inFlight.has(task.id)), options);
   // Merges and closes above may have changed statuses (and unblocked tasks), so read them again.
   const current = dryRun ? tasks : await fetchAllTasks(apiKey);
-  // A task whose failed run is not finished yet is not free: no new agent may take it before recovery ends it.
   const runsDir = runsDirOf(repoRoot);
-  const pendingFailure = new Set(current.filter((task) => hasPendingFailure(runsDir, task)).map((task) => task.id));
-  const plan = decide(current, blocks, new Set(needsFix.keys()), new Set(inFlight.keys()), maxAgents, pendingFailure);
+  const held = new Set(current.filter((task) => isHeld(runsDir, task)).map((task) => task.id));
+  const plan = decide(current, blocks, new Set(needsFix.keys()), new Set(inFlight.keys()), maxAgents, held);
 
   for (const { task, blockers } of plan.skipped) {
     logChanged(task, "info", `bloqueada por ${blockers.join(", ")}`);
@@ -351,6 +372,13 @@ async function runJob(apiKey: string, repoRoot: string, task: Task, agentRun: Ag
       recordRunFailure(runsDir, task.number, failure);
     } catch (error) {
       logError(task, "no pude guardar el fallo de la corrida", error);
+      try {
+        await handOverUnrecorded(apiKey, repoRoot, task, agentRun.branch, prUrl, existingPr === null, failure);
+        rmSync(runFile(runsDir, task.number), { force: true });
+      } catch (closeError) {
+        logError(task, "error al cerrar", closeError);
+      }
+      return;
     }
   }
   try {

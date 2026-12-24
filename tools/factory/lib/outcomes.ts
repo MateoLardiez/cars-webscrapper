@@ -1,4 +1,5 @@
 /** What happens to a task once its agent ran: merge, close, escalate to a human or requeue. */
+import { rmSync } from "node:fs";
 import { removeWorktree, runsDirOf } from "./agentProcess.ts";
 import { ciChecks, type ChecksOutcome } from "./checks.ts";
 import { cryskStatus, findOpenPr, prMergeable } from "./github.ts";
@@ -6,14 +7,16 @@ import {
   addHumanLabel,
   comment,
   fetchTaskStatus,
+  hasComment,
   linkPullRequest,
   removeAgentLabel,
   setStatus,
 } from "./kaneo.ts";
 import { log, logChanged, logError } from "./output.ts";
+import { dropPendingClose, readPendingClose, savePendingClose, type PendingClose } from "./pendingClose.ts";
 import { needsHumanMerge } from "./profiles.ts";
 import { decideReview, prNumberFromUrl, type ReviewAction } from "./review.ts";
-import { readRun } from "./runs.ts";
+import { readRun, runFile } from "./runs.ts";
 import { AGENT_LABEL, DONE_STATUS, IN_PROGRESS_STATUS, IN_REVIEW_STATUS, READY_STATUS, type Task } from "./select.ts";
 import { run } from "./shell.ts";
 
@@ -25,33 +28,69 @@ export async function closeDone(apiKey: string, repoRoot: string, task: Task, pr
   log(task, "ok", `PR #${pr} mergeado, la task pasó a ${DONE_STATUS}`);
 }
 
-/**
- * Escalates to a human: comment in Kaneo, task stays in in-review without `agent-task` (so no agent
- * takes it again), desktop notification and a mention on the PR.
- */
-export async function escalate(apiKey: string, repoRoot: string, task: Task, pr: number | null, reason: string): Promise<void> {
-  const prText = pr ? ` PR #${pr}.` : "";
-  await comment(
-    apiKey,
-    task,
-    `Necesita revisión humana: ${reason}.${prText} El dispatcher no mergeó, dejó la task en ` +
-      `${IN_REVIEW_STATUS} y le sacó \`${AGENT_LABEL}\`. Para que un agente la retome, volvé a ponérselo.`,
-  );
-  await setStatus(apiKey, task, IN_REVIEW_STATUS);
-  // agent-task is removed even if adding the human label fails: otherwise the PR stays an agent's to fix
-  // and each poll would launch another round. The human label goes first, so a cut between the two
-  // writes leaves the task visible in review rather than with no label at all.
-  try {
-    await addHumanLabel(apiKey, task);
-  } finally {
-    await removeAgentLabel(apiKey, task);
-  }
-  log(task, "fail", `necesita revisión humana: ${reason}`);
-
+async function notifyDesktop(repoRoot: string, task: Task, reason: string): Promise<void> {
   const notify = await run("notify-send", ["--urgency=critical", `Factory: CW-${task.number} necesita revisión`, reason], repoRoot).catch(
     (error: unknown) => ({ code: 1, stdout: "", stderr: String(error) }),
   );
   if (notify.code !== 0) logError(task, `notify-send falló: ${notify.stderr.trim()}`);
+}
+
+function closeComment({ kind, reason, pr }: PendingClose): string {
+  if (kind === "return") {
+    return (
+      `Necesita humano: ${reason}. El dispatcher la dejó en ${READY_STATUS} y le sacó el label ` +
+      `\`${AGENT_LABEL}\`. Para reintentar con el agente, volvé a ponérselo.`
+    );
+  }
+  const prText = pr ? ` PR #${pr}.` : "";
+  return (
+    `Necesita revisión humana: ${reason}.${prText} El dispatcher no mergeó, dejó la task en ` +
+    `${IN_REVIEW_STATUS} y le sacó \`${AGENT_LABEL}\`. Para que un agente la retome, volvé a ponérselo.`
+  );
+}
+
+/** Runs every step even if one fails, so as much as possible is applied, then throws the first error. */
+async function attemptAll(steps: (() => Promise<void>)[]): Promise<void> {
+  const errors: unknown[] = [];
+  for (const step of steps) {
+    try {
+      await step();
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+  if (errors.length > 0) throw errors[0];
+}
+
+/**
+ * The Kaneo writes of a close, then its notices. All writes can be repeated: status and labels are
+ * idempotent, and a retry does not post the comment again. The record is dropped only once all of them
+ * worked, and the notices go after that, so they are not repeated either.
+ */
+async function applyClose(apiKey: string, repoRoot: string, task: Task, close: PendingClose, isRetry: boolean): Promise<void> {
+  const { kind, reason, pr } = close;
+  const content = closeComment(close);
+  const postComment = async (): Promise<void> => {
+    // A minute of margin between this clock and Kaneo's.
+    if (isRetry && (await hasComment(apiKey, task, content, Date.parse(close.since) - 60_000))) return;
+    await comment(apiKey, task, content);
+  };
+  const addHuman = () => addHumanLabel(apiKey, task);
+  const removeAgent = () => removeAgentLabel(apiKey, task);
+  await attemptAll([
+    postComment,
+    () => setStatus(apiKey, task, kind === "escalate" ? IN_REVIEW_STATUS : READY_STATUS),
+    // In review the human label goes first: a cut between the two leaves the task labeled.
+    ...(kind === "escalate" ? [addHuman, removeAgent] : [removeAgent, addHuman]),
+  ]);
+  dropPendingClose(runsDirOf(repoRoot), task);
+
+  if (kind === "return") {
+    log(task, "fail", `necesita humano: ${reason}`);
+    return;
+  }
+  log(task, "fail", `necesita revisión humana: ${reason}`);
+  await notifyDesktop(repoRoot, task, reason);
 
   if (pr) {
     const user =
@@ -62,6 +101,95 @@ export async function escalate(apiKey: string, repoRoot: string, task: Task, pr:
     const posted = await run("gh", ["pr", "comment", String(pr), "--body", body], repoRoot);
     if (posted.code !== 0) logError(task, `no se pudo comentar el PR #${pr}: ${posted.stderr.trim()}`);
   }
+}
+
+/** Records the close before its first write, so a later poll finishes it if it fails halfway. */
+async function startClose(
+  apiKey: string,
+  repoRoot: string,
+  task: Task,
+  what: Pick<PendingClose, "kind" | "reason" | "pr">,
+): Promise<void> {
+  const close: PendingClose = { ...what, taskId: task.id, taskNumber: task.number, since: new Date().toISOString() };
+  try {
+    savePendingClose(runsDirOf(repoRoot), close);
+  } catch (error) {
+    logError(task, "no pude guardar el cierre pendiente", error);
+    await notifyDesktop(repoRoot, task, `no puedo escribir en runs/: ${close.reason}`);
+  }
+  await applyClose(apiKey, repoRoot, task, close, false);
+}
+
+/**
+ * Escalates to a human: comment in Kaneo, task stays in in-review without `agent-task` (so no agent
+ * takes it again), desktop notification and a mention on the PR.
+ */
+export async function escalate(apiKey: string, repoRoot: string, task: Task, pr: number | null, reason: string): Promise<void> {
+  await startClose(apiKey, repoRoot, task, { kind: "escalate", reason, pr });
+}
+
+/**
+ * Finishes the closes that failed halfway. A task someone moved to done is left as it is. True if any
+ * task changed, so the caller reads the tasks again.
+ */
+export async function completePendingCloses(
+  apiKey: string,
+  repoRoot: string,
+  tasks: Task[],
+  dryRun: boolean,
+  inFlight: ReadonlyMap<string, unknown>,
+): Promise<boolean> {
+  const runsDir = runsDirOf(repoRoot);
+  let changed = false;
+  for (const task of tasks) {
+    const close = inFlight.has(task.id) ? null : readPendingClose(runsDir, task);
+    if (!close) continue;
+    if (dryRun) {
+      log(task, "info", "[dry-run] completaría su cierre pendiente");
+      continue;
+    }
+    try {
+      if (task.status === DONE_STATUS) dropPendingClose(runsDir, task);
+      else await applyClose(apiKey, repoRoot, task, close, true);
+      // The run this close ended has nothing left to recover.
+      rmSync(runFile(runsDir, task.number), { force: true });
+      changed = true;
+    } catch (error) {
+      logError(task, "no pude completar su cierre, sigue pendiente", error);
+    }
+  }
+  return changed;
+}
+
+/**
+ * The run failed and that could not be written to runs/, so no later poll would know it. A human takes
+ * the task now, and nothing is merged.
+ */
+export async function handOverUnrecorded(
+  apiKey: string,
+  repoRoot: string,
+  task: Task,
+  branch: string,
+  reportedUrl: string | null,
+  isNewPr: boolean,
+  failure: string,
+): Promise<void> {
+  const reason = `${failure}, y no pude guardarlo en runs/`;
+  await notifyDesktop(repoRoot, task, reason);
+  const url =
+    reportedUrl ??
+    (await findOpenPr(repoRoot, branch).catch((error: unknown) => {
+      logError(task, "no pude buscar un PR en su rama", error);
+      return null;
+    }));
+  const pr = url ? prNumberFromUrl(url) : null;
+  if (url && isNewPr) {
+    await linkPullRequest(apiKey, task, url, `Pull request ${pr ?? ""}`.trim()).catch((error: unknown) => {
+      logError(task, "no pude vincular su PR", error);
+    });
+  }
+  if (pr === null) await returnToReady(apiKey, repoRoot, task, reason);
+  else await escalate(apiKey, repoRoot, task, pr, reason);
 }
 
 export interface MergeOptions {
@@ -171,17 +299,8 @@ export async function applyReviewAction(
 }
 
 /** Old safety net: no PR at all. The task goes back to to-do without `agent-task`. */
-export async function returnToReady(apiKey: string, task: Task, reason: string): Promise<void> {
-  await comment(
-    apiKey,
-    task,
-    `Necesita humano: ${reason}. El dispatcher la dejó en ${READY_STATUS} y le sacó el label ` +
-      `\`${AGENT_LABEL}\`. Para reintentar con el agente, volvé a ponérselo.`,
-  );
-  await setStatus(apiKey, task, READY_STATUS);
-  await removeAgentLabel(apiKey, task);
-  await addHumanLabel(apiKey, task);
-  log(task, "fail", `necesita humano: ${reason}`);
+export async function returnToReady(apiKey: string, repoRoot: string, task: Task, reason: string): Promise<void> {
+  await startClose(apiKey, repoRoot, task, { kind: "return", reason, pr: null });
 }
 
 /**
@@ -250,7 +369,7 @@ export async function afterAgent(
       (status === READY_STATUS
         ? "el agente frenó y devolvió la task (ver sus comentarios)"
         : `el agente terminó con la task en ${status} y sin PR`);
-    await returnToReady(apiKey, task, reason);
+    await returnToReady(apiKey, repoRoot, task, reason);
     return "settled";
   }
 
