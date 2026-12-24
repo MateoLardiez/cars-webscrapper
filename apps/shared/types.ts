@@ -51,14 +51,6 @@ export interface Catalog {
   brands: CatalogBrand[];
 }
 
-export interface UsageSummary {
-  inputTokens: number;
-  outputTokens: number;
-  cacheReadTokens: number;
-  cacheCreationTokens: number;
-  costUsd: number;
-}
-
 export interface Search {
   id: number;
   createdAt: string;
@@ -70,11 +62,6 @@ export interface Search {
   failureReason: string | null;
   durationMs: number | null;
   carsFound: number;
-  inputTokens: number | null;
-  outputTokens: number | null;
-  cacheReadTokens: number | null;
-  cacheCreationTokens: number | null;
-  costUsd: number | null;
 }
 
 /** One page of the history, newest first. `nextCursor` is the id to pass as `cursor` for the next page, or null on the last one. */
@@ -165,7 +152,7 @@ export type SseEvent =
   | { type: "car_saved"; car: Car }
   | ({ type: "site_status" } & SiteStatus)
   | { type: "extraction_failed"; reason: string }
-  | { type: "done"; carsFound: number; durationMs: number; usage: UsageSummary | null };
+  | { type: "done"; carsFound: number; durationMs: number };
 
 /** The events that are activity of a search, shown to the user. */
 export type FeedEvent = Exclude<SseEvent, { type: "search_started" }>;

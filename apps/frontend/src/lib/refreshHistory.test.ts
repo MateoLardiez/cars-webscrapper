@@ -12,11 +12,6 @@ function search(id: number, overrides: Partial<Search> = {}): Search {
     failureReason: null,
     durationMs: 1500,
     carsFound: 3,
-    inputTokens: 0,
-    outputTokens: 0,
-    cacheReadTokens: 0,
-    cacheCreationTokens: 0,
-    costUsd: 0,
     ...overrides,
   };
 }

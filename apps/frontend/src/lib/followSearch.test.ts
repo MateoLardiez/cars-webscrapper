@@ -12,18 +12,13 @@ const saved: SavedSearch = {
   failureReason: "Interrumpida por un reinicio del servidor",
   durationMs: null,
   carsFound: 2,
-  inputTokens: 0,
-  outputTokens: 0,
-  cacheReadTokens: 0,
-  cacheCreationTokens: 0,
-  costUsd: 0,
   filters: null,
   sites: [],
   cars: [],
 };
 
 const started: SseEvent = { type: "search_started", searchId: 7 };
-const done: SseEvent = { type: "done", carsFound: 2, durationMs: 10, usage: null };
+const done: SseEvent = { type: "done", carsFound: 2, durationMs: 10 };
 
 // A stream that sends these events and then closes, or fails with `error`
 function streamOf(events: SseEvent[], error?: Error) {

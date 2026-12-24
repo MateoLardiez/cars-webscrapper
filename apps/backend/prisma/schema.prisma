@@ -17,11 +17,6 @@ model Search {
   failureReason  String?
   durationMs     Int?
   carsFound      Int     @default(0)
-  inputTokens         Int?
-  outputTokens        Int?
-  cacheReadTokens     Int?
-  cacheCreationTokens Int?
-  costUsd             Float?
   // Filters used, as JSON. Null for searches saved before this field existed
   filters        String?
   cars           Car[]

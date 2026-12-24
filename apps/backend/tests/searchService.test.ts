@@ -77,7 +77,7 @@ describe("runSearch", () => {
 
     await run(res);
 
-    expect(mocks.searches.markCancelled).toHaveBeenCalledWith(7, CANCELLED_REASON, expect.any(Number), expect.anything());
+    expect(mocks.searches.markCancelled).toHaveBeenCalledWith(7, CANCELLED_REASON, expect.any(Number));
     expect(mocks.searches.markDone).not.toHaveBeenCalled();
     expect(mocks.searches.markFailed).not.toHaveBeenCalled();
   });

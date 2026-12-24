@@ -136,7 +136,7 @@ describe("searchRepository.markInterrupted", () => {
 
   it("leaves closed searches untouched", async () => {
     const done = await searchRepository.create("done", "");
-    await searchRepository.markDone(done.id, 10, null, "beta failed");
+    await searchRepository.markDone(done.id, 10, "beta failed");
     const failed = await searchRepository.create("failed", "");
     await searchRepository.markFailed(failed.id, "boom", 20);
     const cancelled = await searchRepository.create("cancelled", "");

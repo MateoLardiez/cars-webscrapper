@@ -77,7 +77,7 @@ describe("listSearches", () => {
 });
 
 describe("streamSearch", () => {
-  const done: SseEvent = { type: "done", carsFound: 2, durationMs: 10, usage: null };
+  const done: SseEvent = { type: "done", carsFound: 2, durationMs: 10 };
 
   it("skips a malformed event with a warning and keeps reading the next ones", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});

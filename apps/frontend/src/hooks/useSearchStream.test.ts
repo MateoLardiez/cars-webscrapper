@@ -39,11 +39,6 @@ function cancelledSearch(cars: Car[]): SavedSearch {
     failureReason: CANCELLED_REASON,
     durationMs: null,
     carsFound: cars.length,
-    inputTokens: null,
-    outputTokens: null,
-    cacheReadTokens: null,
-    cacheCreationTokens: null,
-    costUsd: null,
     filters: null,
     sites: [],
     cars,
@@ -118,7 +113,7 @@ describe("useSearchStream", () => {
     stream.emit({ type: "site_status", site: "kavak", status: "running", carsFound: 0, unreadable: 0, missingData: 0, reason: null });
     stream.emit({ type: "car_saved", car: car(1) });
     stream.emit({ type: "site_status", site: "kavak", status: "done", carsFound: 1, unreadable: 0, missingData: 0, reason: null });
-    stream.emit({ type: "done", carsFound: 1, durationMs: 500, usage: null });
+    stream.emit({ type: "done", carsFound: 1, durationMs: 500 });
 
     expect(result.current.status).toBe("done");
     expect(result.current.summary).toEqual({ carsFound: 1, durationMs: 500 });

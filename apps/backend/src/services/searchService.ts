@@ -1,5 +1,5 @@
 import type { Response } from "express";
-import { CANCELLED_REASON, type SearchFilters, type UsageSummary } from "@cars-webscrapper/shared";
+import { CANCELLED_REASON, type SearchFilters } from "@cars-webscrapper/shared";
 import { searchRepository } from "../repositories/searchRepository.js";
 import { carRepository } from "../repositories/carRepository.js";
 import { initSse, sendSseEvent } from "../lib/sse.js";
@@ -9,15 +9,6 @@ import { failureReason } from "./search/failureReason.js";
 import { describeFilters } from "./search/describe.js";
 import { searchSites, summarizeOutcomes, type SiteOutcome } from "./search/searchSites.js";
 import { toSearchDetail } from "./search/searchDetail.js";
-
-// Searches read the sites with code only: no LLM call, so no tokens and no cost
-const NO_USAGE: UsageSummary = {
-  inputTokens: 0,
-  outputTokens: 0,
-  cacheReadTokens: 0,
-  cacheCreationTokens: 0,
-  costUsd: 0,
-};
 
 // A search only lives inside the process that runs it: at startup, any search
 // still marked as running was cut off and nothing will ever close it
@@ -120,31 +111,27 @@ async function searchFlow(filters: SearchFilters, res: Response, abort: AbortCon
     const durationMs = Date.now() - startedAt;
     // A disconnect after the last site finished leaves a complete search: not cancelled
     if (outcomes.some((outcome) => outcome.reason === CANCELLED_REASON)) {
-      await closeSearch(search.id, () =>
-        searchRepository.markCancelled(search.id, CANCELLED_REASON, durationMs, NO_USAGE)
-      );
+      await closeSearch(search.id, () => searchRepository.markCancelled(search.id, CANCELLED_REASON, durationMs));
       return;
     }
     const { status, failureReason } = summarizeOutcomes(outcomes);
     if (status === "failed") {
       const reason = failureReason ?? "Error desconocido";
-      await closeSearch(search.id, () => searchRepository.markFailed(search.id, reason, durationMs, NO_USAGE));
+      await closeSearch(search.id, () => searchRepository.markFailed(search.id, reason, durationMs));
       sendSseEvent(res, { type: "extraction_failed", reason });
       return;
     }
-    const done = await searchRepository.markDone(search.id, durationMs, NO_USAGE, failureReason);
-    sendSseEvent(res, { type: "done", carsFound: done.carsFound, durationMs, usage: NO_USAGE });
+    const done = await searchRepository.markDone(search.id, durationMs, failureReason);
+    sendSseEvent(res, { type: "done", carsFound: done.carsFound, durationMs });
   } catch (err) {
     const durationMs = Date.now() - startedAt;
     // Reading the list of sites throws when the abort kills it
     if (abort.signal.aborted) {
-      await closeSearch(search.id, () =>
-        searchRepository.markCancelled(search.id, CANCELLED_REASON, durationMs, NO_USAGE)
-      );
+      await closeSearch(search.id, () => searchRepository.markCancelled(search.id, CANCELLED_REASON, durationMs));
       return;
     }
     const reason = failureReason(err, `Search ${search.id} failed`);
-    await closeSearch(search.id, () => searchRepository.markFailed(search.id, reason, durationMs, NO_USAGE));
+    await closeSearch(search.id, () => searchRepository.markFailed(search.id, reason, durationMs));
     sendSseEvent(res, { type: "extraction_failed", reason });
   } finally {
     activeSearches.delete(abort);
