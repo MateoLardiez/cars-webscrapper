@@ -182,7 +182,7 @@ npx tsx tools/factory/dispatcher.ts --interval 600 --max-agents 3  # up to 3 age
 npx tsx tools/factory/dispatcher.ts --model opus     # agents use Haiku by default; pick another model for a run
 ```
 
-To stop it safely, press **Ctrl+C once**: it takes no new task, lets the running agent finish (review and merge included) and then exits. A second Ctrl+C stops everything at once. `kill` (SIGTERM) behaves like the first Ctrl+C.
+To stop it safely, press **Ctrl+C once**: it takes no new task, lets the running agent finish (review and merge included) and then exits. A second Ctrl+C cuts the running work: every agent gets SIGTERM and, 2 seconds later, SIGKILL if it is still there. Do not press it a third time during those 2 seconds: `tsx` would kill the dispatcher before it sends the SIGKILL. `kill` (SIGTERM) behaves like Ctrl+C.
 
 The agent can take a long time (the dispatcher kills it after 180 minutes). To run it once a day, schedule the one-shot command instead of a long `--interval`, for example with cron (cron has a minimal `PATH`, so set it to include `node`, `claude`, `gh` and `uv`):
 

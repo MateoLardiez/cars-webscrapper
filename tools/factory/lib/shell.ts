@@ -41,6 +41,21 @@ export function killGroup(pid: number, graceMs: number = KILL_GRACE_MS): void {
   setTimeout(() => signalGroup(pid, "SIGKILL"), graceMs);
 }
 
+/** Time the groups get between SIGTERM and SIGKILL when the dispatcher is about to exit. */
+export const EXIT_GRACE_MS = 2 * 1000;
+
+/**
+ * `killGroup` for every group right before `process.exit`, which drops pending timers. The wait blocks
+ * the event loop on purpose: no callback runs, so the dispatcher never sees its agents end and does
+ * not close their tasks as failed.
+ */
+export function killGroupsBeforeExit(pids: ReadonlySet<number>): void {
+  if (pids.size === 0) return;
+  for (const pid of pids) signalGroup(pid, "SIGTERM");
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, EXIT_GRACE_MS);
+  for (const pid of pids) signalGroup(pid, "SIGKILL");
+}
+
 export interface RunOptions {
   /** After this long the group is killed and `run` rejects. */
   timeoutMs?: number;

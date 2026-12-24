@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 const DISPATCHER = fileURLToPath(new URL("../dispatcher.ts", import.meta.url));
 const AGENT_PROMPT = fileURLToPath(new URL("../agent-prompt.md", import.meta.url));
 const TSX = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
+const TSX_CLI = createRequire(import.meta.url).resolve("tsx/cli");
 
 const TITLE = "Crawl delay";
 const BRANCH = "agent/CW-17-crawl-delay";
@@ -77,6 +78,12 @@ fs.appendFileSync(process.env.FAKE_PROMPTS, JSON.stringify(prompt) + "\\n");
   await fetch(process.env.KANEO_URL + "/api/task/status/" + taskId, { method: "PUT", body: JSON.stringify({ status: "in-progress" }) });
   state = JSON.parse(fs.readFileSync(process.env.FAKE_STATE, "utf8"));
   if (state.agentHangs) return setTimeout(() => {}, 60000);
+  // Like an agent and an MCP server that do not end on SIGTERM. The file says both are ready for it.
+  if (state.agentIgnoresSigterm) {
+    process.on("SIGTERM", () => {});
+    require("child_process").spawn("sh", ["-c", "trap '' TERM; : > \\"$FAKE_STATE.ready\\"; sleep 30"], { stdio: "ignore" });
+    return setTimeout(() => {}, 30000);
+  }
   if (state.agentHitsLimit) {
     return console.log(JSON.stringify({ is_error: true, num_turns: 1, result: "You've hit your 5-hour limit" }));
   }
@@ -172,6 +179,8 @@ interface FakeState {
   prs: { url: string; branch: string; state: string; closedAt?: string }[];
   ghFails?: boolean;
   agentHangs?: boolean;
+  /** The agent hangs, and neither it nor its own child ends on SIGTERM. */
+  agentIgnoresSigterm?: boolean;
   /** The agent dies by a signal, like on its timeout. */
   agentKilled?: boolean;
   /** The agent's answer does not end with `PR_URL:`. */
@@ -247,9 +256,12 @@ afterEach(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
-function startDispatcher(...args: string[]) {
-  const child = spawn(process.execPath, ["--import", TSX, DISPATCHER, ...args], {
+/** `asInTerminal`: through the tsx CLI and in its own process group, so a signal to the group is a Ctrl+C. */
+function startDispatcher(args: string[] = [], { asInTerminal = false } = {}) {
+  const loader = asInTerminal ? [TSX_CLI] : ["--import", TSX];
+  const child = spawn(process.execPath, [...loader, DISPATCHER, ...args], {
     cwd: repo,
+    detached: asInTerminal,
     env: {
       PATH: `${join(root, "bin")}${delimiter}${process.env.PATH}`,
       HOME: join(root, "home"),
@@ -267,10 +279,10 @@ function startDispatcher(...args: string[]) {
   const done = new Promise<{ code: number | null; output: string }>((resolve) =>
     child.on("close", (code) => resolve({ code, output })),
   );
-  return { child, done };
+  return { child, done, output: () => output };
 }
 
-const dispatch = (...args: string[]) => startDispatcher(...args).done;
+const dispatch = (...args: string[]) => startDispatcher(args).done;
 
 function liveProcess(): number {
   const child = spawn("sleep", ["30"], { stdio: "ignore" });
@@ -469,6 +481,43 @@ describe("dispatcher: tasks left in-progress by a cut run", { timeout: 30_000 },
     await dispatch();
 
     expect(statusWrites()).toEqual(["in-review", "done"]);
+  });
+});
+
+/** Whether any process of the group is still there. */
+function groupAlive(pid: number): boolean {
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+describe("dispatcher: a second Ctrl+C", { timeout: 30_000 }, () => {
+  it("kills an agent that ignores SIGTERM and leaves its task for the next run", async () => {
+    kaneo.tasks[0]!.status = "to-do";
+    setState({ prs: [], agentIgnoresSigterm: true });
+    const { child, output } = startDispatcher([], { asInTerminal: true });
+    // Not "close": a surviving agent would keep the inherited stderr open.
+    const exited = new Promise<number | null>((resolve) => child.once("exit", resolve));
+    await waitFor(() => existsSync(`${stateFile()}.ready`) && existsSync(runFilePath()));
+    const { pid } = JSON.parse(readFileSync(runFilePath(), "utf8")) as { pid: number };
+    try {
+      process.kill(-child.pid!, "SIGINT");
+      await waitFor(() => output().includes("cerrando"));
+      process.kill(-child.pid!, "SIGINT");
+
+      expect(await exited, output()).toBe(130);
+      await waitFor(() => !groupAlive(pid));
+      expect(kaneo.tasks[0]!.status).toBe("in-progress");
+      expect(kaneo.tasks[0]!.labels).toContain("agent-task");
+      expect(kaneo.comments).toEqual([]);
+      expect(JSON.parse(readFileSync(runFilePath(), "utf8"))).not.toHaveProperty("failure");
+    } finally {
+      // Only left alive when the test fails.
+      for (const group of [pid, child.pid!]) if (groupAlive(group)) process.kill(-group, "SIGKILL");
+    }
   });
 });
 

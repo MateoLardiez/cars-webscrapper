@@ -20,6 +20,10 @@
  * (launching the agent), outcomes.ts (merge, escalate, requeue), recovery.ts (step 0).
  * This file keeps the arguments, the shutdown handling, the poll and the loop.
  *
+ * Shutdown: the first Ctrl+C (or SIGTERM) takes no new task and lets the running work finish. The
+ * second one sends SIGTERM to every child group, waits 2 seconds, sends SIGKILL and exits with 130.
+ * The tasks cut this way stay in `in-progress` with their run file, for step 0 of the next run.
+ *
  * Usage:
  *   npx tsx tools/factory/dispatcher.ts                 # run once and exit
  *   npx tsx tools/factory/dispatcher.ts --interval 90   # run every 90 seconds
@@ -67,7 +71,7 @@ import {
   isAgentTask,
   type Task,
 } from "./lib/select.ts";
-import { childGroups, killGroup, setChildEnv } from "./lib/shell.ts";
+import { childGroups, killGroupsBeforeExit, setChildEnv } from "./lib/shell.ts";
 import { CRYSK, PLAYWRIGHT_MCP } from "./lib/versions.ts";
 
 const ENV_FILE = join(homedir(), ".config", "factory", "kaneo.env");
@@ -125,7 +129,7 @@ function onStopSignal(): void {
   }
   console.log("");
   log(null, "fail", `corte inmediato: las tasks en curso quedan en ${IN_PROGRESS_STATUS}, la próxima corrida las recupera.`);
-  for (const pid of childGroups) killGroup(pid);
+  killGroupsBeforeExit(childGroups);
   process.exit(130);
 }
 
