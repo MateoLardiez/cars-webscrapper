@@ -21,6 +21,26 @@ Open http://localhost:8080 (published only on this machine). The backend applies
 
 The first build downloads Chromium and its system libraries. That layer is rebuilt only when the Python dependencies change.
 
+## Production
+
+AWS Lightsail (Ubuntu). `docker-compose.prod.yml` adds Caddy for HTTPS.
+
+**New server**
+
+1. Static IP, DNS `A` record to it, ports 80 and 443 open.
+2. [Install Docker](https://docs.docker.com/engine/install/ubuntu/), add `ubuntu` to the `docker` group and clone the repo into `~/cars-webscrapper`.
+3. Create `.env` with `DOMAIN=<domain>` and `COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml`, and `secrets/.htpasswd` as in [Running with Docker](#running-with-docker).
+4. For deploys from GitHub, authorize a deploy key on the server and set `DEPLOY_HOST`, `DEPLOY_SSH_KEY` and `DEPLOY_KNOWN_HOSTS` (`ssh-keyscan <host>`) in the `production` environment.
+
+**Deploy:** `gh workflow run deploy.yml`, or on the server:
+
+```bash
+git pull --ff-only origin main
+docker compose up -d --build --wait
+```
+
+**Previous version:** on the server, `git checkout <commit>` and `docker compose up -d --build --wait`. Database migrations are not undone, so older code may not work after one. The next deploy brings `main` back, so revert the bad change there first.
+
 ## Running locally
 
 Requirements: Node.js 24 (the version in `.nvmrc`, used by CI and the Docker images), npm and [uv](https://docs.astral.sh/uv/) (for the Scrapling browser tools).
