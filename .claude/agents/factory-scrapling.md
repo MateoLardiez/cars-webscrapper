@@ -27,7 +27,8 @@ hace falta, en `apps/shared` (por ejemplo `catalog.json`).
 1. Explorá el sitio real: descubrí la API o la estructura del HTML, y verificá filtros, ids y paginación.
 2. `cd <worktree>/tools/scrapling && uv run pytest`.
 3. Corré el adapter contra el sitio real con `uv run python cars_cli.py` (el docstring del archivo dice
-   cómo: `sites`, `site`, `list` con filtros JSON y `details`).
+   cómo: `sites`, `list` con filtros JSON y `details`). La moneda y los límites de cada sitio salen
+   de `sites`.
 4. Validá los datos, no solo que no falle: compará al menos 3 autos con la página real (precio, moneda,
    km, año, marca y modelo, URL) y revisá que los filtros devuelvan lo que piden. Si un campo no
    coincide, es un bug aunque los tests pasen.
