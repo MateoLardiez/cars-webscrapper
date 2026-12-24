@@ -67,9 +67,8 @@ async function sendNotices(repoRoot: string, task: Task, pr: number | null, reas
 }
 
 /**
- * The Kaneo writes of a close, then its notices. Every write runs even if another fails. Those that
- * worked are recorded, so a retry only repeats the failed ones. The record is dropped only once all of
- * them worked, and the notices go after that, so they are not repeated.
+ * The Kaneo writes of a close, then its notices. Every write runs even if another fails. What worked is
+ * recorded, so a retry only repeats the rest. The record is dropped only once everything is done.
  */
 async function applyClose(apiKey: string, repoRoot: string, task: Task, close: PendingClose, isRetry: boolean): Promise<void> {
   const { kind, reason, pr } = close;
@@ -79,17 +78,27 @@ async function applyClose(apiKey: string, repoRoot: string, task: Task, close: P
     if (isRetry && (await hasComment(apiKey, task, content, Date.parse(close.since) - 60_000))) return;
     await comment(apiKey, task, content);
   };
-  const writes: Record<CloseWrite, () => Promise<void>> = {
+  type KaneoWrite = Exclude<CloseWrite, "notices">;
+  const writes: Record<KaneoWrite, () => Promise<void>> = {
     comment: postComment,
     status: () => setStatus(apiKey, task, kind === "escalate" ? IN_REVIEW_STATUS : READY_STATUS),
     humanLabel: () => addHumanLabel(apiKey, task),
     agentLabel: () => removeAgentLabel(apiKey, task),
   };
   // In review the human label goes first: a cut between the two leaves the task labeled.
-  const order: CloseWrite[] =
+  const order: KaneoWrite[] =
     kind === "escalate" ? ["comment", "status", "humanLabel", "agentLabel"] : ["comment", "status", "agentLabel", "humanLabel"];
 
   const applied = [...close.applied];
+  // Saved after each step and not at the end: the dispatcher may stop before they are all done.
+  const done = (name: CloseWrite): void => {
+    applied.push(name);
+    try {
+      savePendingClose(runsDirOf(repoRoot), { ...close, applied });
+    } catch (error) {
+      logError(task, "no pude guardar el avance del cierre pendiente", error);
+    }
+  };
   const errors: unknown[] = [];
   for (const name of order) {
     if (applied.includes(name)) continue;
@@ -99,23 +108,17 @@ async function applyClose(apiKey: string, repoRoot: string, task: Task, close: P
       errors.push(error);
       continue;
     }
-    applied.push(name);
-    // Saved after each write and not at the end: the dispatcher may stop before the loop does.
-    try {
-      savePendingClose(runsDirOf(repoRoot), { ...close, applied });
-    } catch (error) {
-      logError(task, "no pude guardar el avance del cierre pendiente", error);
-    }
+    done(name);
   }
   if (errors.length > 0) throw errors[0];
-  dropPendingClose(runsDirOf(repoRoot), task);
 
-  if (kind === "return") {
-    log(task, "fail", `necesita humano: ${reason}`);
-    return;
+  // Recorded like a write: if the record cannot be dropped, the notices are not sent again.
+  if (!applied.includes("notices")) {
+    log(task, "fail", `necesita ${kind === "return" ? "humano" : "revisión humana"}: ${reason}`);
+    if (kind === "escalate") await sendNotices(repoRoot, task, pr, reason);
+    done("notices");
   }
-  log(task, "fail", `necesita revisión humana: ${reason}`);
-  await sendNotices(repoRoot, task, pr, reason);
+  dropPendingClose(runsDirOf(repoRoot), task);
 }
 
 /** Records the close before its first write, so a later poll finishes it if it fails halfway. */

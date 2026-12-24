@@ -2,7 +2,7 @@
  * Closes that hand a task to a human take several Kaneo writes. What has to be applied is recorded
  * here before the first one, so a later poll can finish a close that failed halfway.
  */
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isRecord } from "./json.ts";
 
@@ -15,11 +15,11 @@ export interface PendingClose {
   pr: number | null;
   /** When the close started, to tell its comment apart from one of an earlier round. */
   since: string;
-  /** Writes that already worked. A retry skips them, so it does not undo what a human did since. */
+  /** Writes and notices already done. A retry skips them, so it does not undo what a human did since. */
   applied: CloseWrite[];
 }
 
-const CLOSE_WRITES = ["comment", "status", "humanLabel", "agentLabel"] as const;
+const CLOSE_WRITES = ["comment", "status", "humanLabel", "agentLabel", "notices"] as const;
 export type CloseWrite = (typeof CLOSE_WRITES)[number];
 
 function isCloseWrite(value: unknown): value is CloseWrite {
@@ -78,11 +78,13 @@ export function readPendingClose(runsDir: string, task: { id: string; number: nu
 }
 
 export function dropPendingClose(runsDir: string, task: { id: string; number: number }): void {
-  const onlyInMemory = unsaved.delete(task.id);
+  const file = closeFile(runsDir, task.number);
   try {
-    rmSync(closeFile(runsDir, task.number), { force: true });
+    rmSync(file, { force: true });
   } catch (error) {
-    // A record kept in memory means the disk was not writable: there may be nothing to remove.
-    if (!onlyInMemory) throw error;
+    // Throws also when the record could never be written, e.g. a file where its folder goes. A record
+    // still on disk is stale: the one in memory must stay, or its old progress would be applied again.
+    if (existsSync(file)) throw error;
   }
+  unsaved.delete(task.id);
 }
