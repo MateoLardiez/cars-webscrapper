@@ -1,4 +1,4 @@
-import type { SiteStatus, UsageSummary } from "@cars-webscrapper/shared";
+import type { SiteStatus } from "@cars-webscrapper/shared";
 import { db } from "../lib/db.js";
 
 export const searchRepository = {
@@ -57,39 +57,29 @@ export const searchRepository = {
   },
 
   // `failureReason` lists the sites that failed in a search that still gave results
-  async markDone(
-    id: number,
-    durationMs: number,
-    usage: UsageSummary | null = null,
-    failureReason: string | null = null
-  ) {
+  async markDone(id: number, durationMs: number, failureReason: string | null = null) {
     const carsFound = await db.car.count({ where: { searchId: id } });
     return db.search.update({
       where: { id },
-      data: { status: "done", durationMs, carsFound, failureReason, ...usage },
+      data: { status: "done", durationMs, carsFound, failureReason },
     });
   },
 
   // A failed search still counts the cars it saved before failing
-  async markFailed(
-    id: number,
-    reason: string,
-    durationMs: number,
-    usage: UsageSummary | null = null
-  ) {
+  async markFailed(id: number, reason: string, durationMs: number) {
     const carsFound = await db.car.count({ where: { searchId: id } });
     return db.search.update({
       where: { id },
-      data: { status: "failed", failureReason: reason, durationMs, carsFound, ...usage },
+      data: { status: "failed", failureReason: reason, durationMs, carsFound },
     });
   },
 
   // A cancelled search is stored as failed, but it counts the cars it saved before stopping
-  async markCancelled(id: number, reason: string, durationMs: number, usage: UsageSummary | null = null) {
+  async markCancelled(id: number, reason: string, durationMs: number) {
     const carsFound = await db.car.count({ where: { searchId: id } });
     return db.search.update({
       where: { id },
-      data: { status: "failed", failureReason: reason, durationMs, carsFound, ...usage },
+      data: { status: "failed", failureReason: reason, durationMs, carsFound },
     });
   },
 

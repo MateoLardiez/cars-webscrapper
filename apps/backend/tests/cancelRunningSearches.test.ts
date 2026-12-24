@@ -80,7 +80,7 @@ describe("cancelRunningSearches", () => {
 
     await service.runSearch(filters, res as unknown as Response);
 
-    expect(mocks.searches.markCancelled).toHaveBeenCalledWith(7, CANCELLED_REASON, expect.any(Number), expect.anything());
+    expect(mocks.searches.markCancelled).toHaveBeenCalledWith(7, CANCELLED_REASON, expect.any(Number));
     expect(mocks.searches.markFailed).not.toHaveBeenCalled();
     expect(res.writableEnded).toBe(true);
   });
