@@ -43,10 +43,14 @@ describe("migration that drops the usage columns", () => {
 
     await applyMigration(MIGRATION);
 
-    const search = await db.search.findUnique({ where: { id: 1 }, include: { cars: true, sites: true } });
-    expect(search).toMatchObject({ query: "old search", carsFound: 1 });
-    expect(search?.cars).toHaveLength(1);
-    expect(search?.sites).toHaveLength(1);
+    // Raw SQL: the generated client follows the latest schema, this database stops at MIGRATION
+    const rows = await db.$queryRawUnsafe<{ query: string; car: string; site: string }[]>(
+      `SELECT "Search"."query", "Car"."name" AS "car", "SiteResult"."site"
+       FROM "Search"
+       JOIN "Car" ON "Car"."searchId" = "Search"."id"
+       JOIN "SiteResult" ON "SiteResult"."searchId" = "Search"."id"`
+    );
+    expect(rows).toEqual([{ query: "old search", car: "Ford Ka", site: "kavak" }]);
     const columns = await db.$queryRawUnsafe<{ name: string }[]>(`SELECT name FROM pragma_table_info('Search')`);
     expect(columns.map((column) => column.name).filter((name) => /tokens|cost/i.test(name))).toEqual([]);
   });
