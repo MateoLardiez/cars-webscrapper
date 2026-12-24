@@ -43,8 +43,10 @@ jobs:
           # Fails instead of overwriting if the server copy has local changes
           git pull --ff-only origin main
           # --wait fails the deploy if the backend does not become healthy
-          docker compose up -d --build --wait
-          docker compose ps
+          # Named here so the deploy does not depend on COMPOSE_FILE in the server's .env
+          compose=(docker compose -f docker-compose.yml -f docker-compose.prod.yml)
+          "${compose[@]}" up -d --build --wait
+          "${compose[@]}" ps
           # Old layers pile up on a 60 GB disk
           docker image prune -f
           REMOTE
