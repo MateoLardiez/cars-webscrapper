@@ -94,12 +94,13 @@ def _brand(car: dict[str, Any]) -> str | None:
 
 # Kavak shows two prices: the cash one ("Precio contado") and a lower one that
 # needs financing part of it. The cash one is what is saved, and what Kavak's own
-# price filter uses. The JSON-LD `offers.price` and the big amount of a card are
-# the financed one.
+# price filter uses. The JSON-LD `offers.price` is the financed one, and the big
+# amount of a card can be too.
 _DETAIL_CASH_PRICE_SELECTOR = (
     '[class*="up-front-payment_upFrontPayment__amount__"] [class*="amount_uki-amount__large__price__"]'
 )
-# A card has the cash price apart only when the financed one differs from it
+# Some cards have the cash price apart. A card with a single amount may be showing
+# either price, and its HTML does not tell which
 _CARD_CASH_PRICE_SELECTOR = '[class*="card-product_cardProduct__price__"]'
 _CARD_AMOUNT_SELECTOR = '[class*="amount_uki-amount__large__price"]'
 
@@ -245,7 +246,7 @@ def parse_listing_cards(html: str, base_url: str) -> list[dict[str, Any]]:
         seen.add(link)
         title = anchor.css("h3")
         subtitle = anchor.css("p")
-        price = _price(anchor, _CARD_CASH_PRICE_SELECTOR)
+        cash_price = _price(anchor, _CARD_CASH_PRICE_SELECTOR)
         # Subtitle: "2019 • 75.368 km • 2.0 TITANIUM • Manual"
         fields = [f.strip() for f in (subtitle[0].get_all_text() if subtitle else "").split("•")]
         name = title[0].get_all_text().replace(" • ", " ") if title else None
@@ -259,7 +260,9 @@ def parse_listing_cards(html: str, base_url: str) -> list[dict[str, Any]]:
                 "year": to_int(fields[0]) if fields else None,
                 "km": parse_es_ar_number(fields[1]) if len(fields) > 1 and "km" in fields[1] else None,
                 "transmission": fields[-1] if len(fields) > 3 else None,
-                "price": price if price is not None else _price(anchor, _CARD_AMOUNT_SELECTOR),
+                "price": cash_price if cash_price is not None else _price(anchor, _CARD_AMOUNT_SELECTOR),
+                # A single amount may be the financed one: the cash price is that or more
+                "price_is_from": cash_price is None,
             }
         )
     return cards

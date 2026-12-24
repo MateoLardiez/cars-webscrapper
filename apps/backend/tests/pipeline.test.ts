@@ -186,6 +186,32 @@ describe("runPipeline", () => {
     expect(saved[0]).toMatchObject({ priceOriginal: 9_000_000, currencyOriginal: "ARS", priceUsd: 9000 });
   });
 
+  it("does not discard a card with a 'from' price for being under the minimum", async () => {
+    // Card 1 shows the financed price, under the minimum, but its cash price is over it
+    const { deps, detailCalls, saved } = setup({
+      pages: {
+        start: page([
+          card(1, { price: 8_000_000, price_is_from: true }),
+          card(2, { price: 20_000_000, price_is_from: true }), // over the maximum: never opened
+          card(3, { price: 8_000_000 }), // a cash price under the minimum: never opened
+          card(4, { price: 20_000_000 }), // a cash price over the maximum: never opened
+          card(5), // a cash price in range
+          card(6, { price: 8_000_000, price_is_from: true }), // the cash price is under the minimum too
+        ]),
+      },
+      listings: {
+        [`${BASE}/1`]: listing(1),
+        [`${BASE}/5`]: listing(5),
+        [`${BASE}/6`]: listing(6, { price_original: 8_500_000 }),
+      },
+    });
+
+    await runPipeline("start", { ...filters, minPriceUsd: 8_900 }, deps);
+
+    expect(detailCalls).toEqual([[`${BASE}/1`, `${BASE}/5`, `${BASE}/6`]]);
+    expect(saved.map((car) => car.link)).toEqual([`${BASE}/1`, `${BASE}/5`]);
+  });
+
   it("saves a card that carries the whole car without opening its page", async () => {
     const { deps, detailCalls, saved } = setup({
       pages: {

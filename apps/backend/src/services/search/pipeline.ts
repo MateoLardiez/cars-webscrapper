@@ -318,7 +318,8 @@ export async function runPipeline(
         seen.add(card.link);
         // Cards are only converted to filter them by price
         const priceUsd = hasPriceFilter(filters) ? await priceInUsd(card.price, deps.toUsd) : null;
-        if (!isCandidate({ ...card, priceUsd, color: null }, filters)) continue;
+        const cardFilters = card.price_is_from ? { ...filters, minPriceUsd: null } : filters;
+        if (!isCandidate({ ...card, priceUsd, color: null }, cardFilters)) continue;
         if (card.listing) complete.push({ url: card.link, listing: card.listing });
         else {
           candidates.push(card.link);

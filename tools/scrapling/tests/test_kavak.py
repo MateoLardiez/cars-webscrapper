@@ -84,7 +84,15 @@ def test_card_with_a_single_price_keeps_it():
         '<span class="card-product_cardProduct__priceSection__2GKb8">Precio desde</span>'
         '<span class="amount_uki-amount__large__price__2NvVx">20.030.000</span></a>'
     )
-    assert parse_listing_cards(html, "https://www.kavak.com/ar/usados")[0]["price"] == 20030000
+    card = parse_listing_cards(html, "https://www.kavak.com/ar/usados")[0]
+    assert card["price"] == 20030000
+    # It may be the financed price, so it is marked as a lower bound
+    assert card["price_is_from"] is True
+
+
+def test_cards_with_the_cash_price_apart_are_not_marked_as_from(list_html):
+    cards = parse_listing_cards(list_html, "https://www.kavak.com/ar/usados/ford")
+    assert [c["price_is_from"] for c in cards] == [False, False, False]
 
 
 def test_details_keep_the_cash_price_not_the_financed_one():
