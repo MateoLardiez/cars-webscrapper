@@ -15,6 +15,15 @@ export interface PendingClose {
   pr: number | null;
   /** When the close started, to tell its comment apart from one of an earlier round. */
   since: string;
+  /** Writes that already worked. A retry skips them, so it does not undo what a human did since. */
+  applied: CloseWrite[];
+}
+
+const CLOSE_WRITES = ["comment", "status", "humanLabel", "agentLabel"] as const;
+export type CloseWrite = (typeof CLOSE_WRITES)[number];
+
+function isCloseWrite(value: unknown): value is CloseWrite {
+  return (CLOSE_WRITES as readonly unknown[]).includes(value);
 }
 
 /** Records that could not be written to disk: they last only as long as this dispatcher. */
@@ -33,6 +42,7 @@ export function savePendingClose(runsDir: string, close: PendingClose): void {
     // Renamed into place, so a cut never leaves half a record.
     writeFileSync(`${file}.tmp`, JSON.stringify(close, null, 2));
     renameSync(`${file}.tmp`, file);
+    unsaved.delete(close.taskId);
   } catch (error) {
     unsaved.set(close.taskId, close);
     throw error;
@@ -47,12 +57,13 @@ function parsePendingClose(raw: unknown): PendingClose | null {
     typeof raw.taskNumber !== "number" ||
     typeof raw.reason !== "string" ||
     (raw.pr !== null && typeof raw.pr !== "number") ||
-    typeof raw.since !== "string"
+    typeof raw.since !== "string" ||
+    !Array.isArray(raw.applied)
   ) {
     return null;
   }
   const { kind, taskId, taskNumber, reason, pr, since } = raw;
-  return { kind, taskId, taskNumber, reason, pr, since };
+  return { kind, taskId, taskNumber, reason, pr, since, applied: raw.applied.filter(isCloseWrite) };
 }
 
 export function readPendingClose(runsDir: string, task: { id: string; number: number }): PendingClose | null {
@@ -67,6 +78,11 @@ export function readPendingClose(runsDir: string, task: { id: string; number: nu
 }
 
 export function dropPendingClose(runsDir: string, task: { id: string; number: number }): void {
-  if (unsaved.delete(task.id)) return;
-  rmSync(closeFile(runsDir, task.number), { force: true });
+  const onlyInMemory = unsaved.delete(task.id);
+  try {
+    rmSync(closeFile(runsDir, task.number), { force: true });
+  } catch (error) {
+    // A record kept in memory means the disk was not writable: there may be nothing to remove.
+    if (!onlyInMemory) throw error;
+  }
 }

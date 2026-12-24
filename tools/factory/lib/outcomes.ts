@@ -13,7 +13,7 @@ import {
   setStatus,
 } from "./kaneo.ts";
 import { log, logChanged, logError } from "./output.ts";
-import { dropPendingClose, readPendingClose, savePendingClose, type PendingClose } from "./pendingClose.ts";
+import { dropPendingClose, readPendingClose, savePendingClose, type CloseWrite, type PendingClose } from "./pendingClose.ts";
 import { needsHumanMerge } from "./profiles.ts";
 import { decideReview, prNumberFromUrl, type ReviewAction } from "./review.ts";
 import { readRun, runFile } from "./runs.ts";
@@ -49,23 +49,27 @@ function closeComment({ kind, reason, pr }: PendingClose): string {
   );
 }
 
-/** Runs every step even if one fails, so as much as possible is applied, then throws the first error. */
-async function attemptAll(steps: (() => Promise<void>)[]): Promise<void> {
-  const errors: unknown[] = [];
-  for (const step of steps) {
-    try {
-      await step();
-    } catch (error) {
-      errors.push(error);
-    }
+/** A desktop notification and a mention on the PR. Never throws: the close is already done. */
+async function sendNotices(repoRoot: string, task: Task, pr: number | null, reason: string): Promise<void> {
+  await notifyDesktop(repoRoot, task, reason);
+  if (!pr) return;
+  try {
+    const user =
+      process.env.FACTORY_NOTIFY_GITHUB_USER ??
+      (await run("gh", ["repo", "view", "--json", "owner", "--jq", ".owner.login"], repoRoot)).stdout.trim();
+    const mention = user ? `@${user} ` : "";
+    const body = `${mention}la factory no pudo cerrar este PR sola: ${reason}. Necesita revisión humana.`;
+    const posted = await run("gh", ["pr", "comment", String(pr), "--body", body], repoRoot);
+    if (posted.code !== 0) logError(task, `no se pudo comentar el PR #${pr}: ${posted.stderr.trim()}`);
+  } catch (error) {
+    logError(task, `no se pudo comentar el PR #${pr}`, error);
   }
-  if (errors.length > 0) throw errors[0];
 }
 
 /**
- * The Kaneo writes of a close, then its notices. All writes can be repeated: status and labels are
- * idempotent, and a retry does not post the comment again. The record is dropped only once all of them
- * worked, and the notices go after that, so they are not repeated either.
+ * The Kaneo writes of a close, then its notices. Every write runs even if another fails. Those that
+ * worked are recorded, so a retry only repeats the failed ones. The record is dropped only once all of
+ * them worked, and the notices go after that, so they are not repeated.
  */
 async function applyClose(apiKey: string, repoRoot: string, task: Task, close: PendingClose, isRetry: boolean): Promise<void> {
   const { kind, reason, pr } = close;
@@ -75,14 +79,35 @@ async function applyClose(apiKey: string, repoRoot: string, task: Task, close: P
     if (isRetry && (await hasComment(apiKey, task, content, Date.parse(close.since) - 60_000))) return;
     await comment(apiKey, task, content);
   };
-  const addHuman = () => addHumanLabel(apiKey, task);
-  const removeAgent = () => removeAgentLabel(apiKey, task);
-  await attemptAll([
-    postComment,
-    () => setStatus(apiKey, task, kind === "escalate" ? IN_REVIEW_STATUS : READY_STATUS),
-    // In review the human label goes first: a cut between the two leaves the task labeled.
-    ...(kind === "escalate" ? [addHuman, removeAgent] : [removeAgent, addHuman]),
-  ]);
+  const writes: Record<CloseWrite, () => Promise<void>> = {
+    comment: postComment,
+    status: () => setStatus(apiKey, task, kind === "escalate" ? IN_REVIEW_STATUS : READY_STATUS),
+    humanLabel: () => addHumanLabel(apiKey, task),
+    agentLabel: () => removeAgentLabel(apiKey, task),
+  };
+  // In review the human label goes first: a cut between the two leaves the task labeled.
+  const order: CloseWrite[] =
+    kind === "escalate" ? ["comment", "status", "humanLabel", "agentLabel"] : ["comment", "status", "agentLabel", "humanLabel"];
+
+  const applied = [...close.applied];
+  const errors: unknown[] = [];
+  for (const name of order) {
+    if (applied.includes(name)) continue;
+    try {
+      await writes[name]();
+      applied.push(name);
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+  if (errors.length > 0) {
+    try {
+      savePendingClose(runsDirOf(repoRoot), { ...close, applied });
+    } catch (error) {
+      logError(task, "no pude guardar el avance del cierre pendiente", error);
+    }
+    throw errors[0];
+  }
   dropPendingClose(runsDirOf(repoRoot), task);
 
   if (kind === "return") {
@@ -90,17 +115,7 @@ async function applyClose(apiKey: string, repoRoot: string, task: Task, close: P
     return;
   }
   log(task, "fail", `necesita revisión humana: ${reason}`);
-  await notifyDesktop(repoRoot, task, reason);
-
-  if (pr) {
-    const user =
-      process.env.FACTORY_NOTIFY_GITHUB_USER ??
-      (await run("gh", ["repo", "view", "--json", "owner", "--jq", ".owner.login"], repoRoot)).stdout.trim();
-    const mention = user ? `@${user} ` : "";
-    const body = `${mention}la factory no pudo cerrar este PR sola: ${reason}. Necesita revisión humana.`;
-    const posted = await run("gh", ["pr", "comment", String(pr), "--body", body], repoRoot);
-    if (posted.code !== 0) logError(task, `no se pudo comentar el PR #${pr}: ${posted.stderr.trim()}`);
-  }
+  await sendNotices(repoRoot, task, pr, reason);
 }
 
 /** Records the close before its first write, so a later poll finishes it if it fails halfway. */
@@ -110,7 +125,13 @@ async function startClose(
   task: Task,
   what: Pick<PendingClose, "kind" | "reason" | "pr">,
 ): Promise<void> {
-  const close: PendingClose = { ...what, taskId: task.id, taskNumber: task.number, since: new Date().toISOString() };
+  const close: PendingClose = {
+    ...what,
+    taskId: task.id,
+    taskNumber: task.number,
+    since: new Date().toISOString(),
+    applied: [],
+  };
   try {
     savePendingClose(runsDirOf(repoRoot), close);
   } catch (error) {
@@ -148,12 +169,14 @@ export async function completePendingCloses(
       log(task, "info", "[dry-run] completaría su cierre pendiente");
       continue;
     }
+    // Set before trying: a close that fails halfway has changed the task too, and the list read before
+    // it must not be used to merge or to pick.
+    changed = true;
     try {
       if (task.status === DONE_STATUS) dropPendingClose(runsDir, task);
       else await applyClose(apiKey, repoRoot, task, close, true);
       // The run this close ended has nothing left to recover.
       rmSync(runFile(runsDir, task.number), { force: true });
-      changed = true;
     } catch (error) {
       logError(task, "no pude completar su cierre, sigue pendiente", error);
     }
@@ -174,14 +197,18 @@ export async function handOverUnrecorded(
   isNewPr: boolean,
   failure: string,
 ): Promise<void> {
-  const reason = `${failure}, y no pude guardarlo en runs/`;
+  let reason = `${failure}, y no pude guardarlo en runs/`;
   await notifyDesktop(repoRoot, task, reason);
-  const url =
-    reportedUrl ??
-    (await findOpenPr(repoRoot, branch).catch((error: unknown) => {
+  let url = reportedUrl;
+  if (!url) {
+    try {
+      url = await findOpenPr(repoRoot, branch);
+    } catch (error) {
+      // Unknown is not "there is no PR": whoever takes the task must look.
       logError(task, "no pude buscar un PR en su rama", error);
-      return null;
-    }));
+      reason += `. Además \`gh\` falló y no sé si la rama \`${branch}\` tiene un PR abierto: revisalo a mano`;
+    }
+  }
   const pr = url ? prNumberFromUrl(url) : null;
   if (url && isNewPr) {
     await linkPullRequest(apiKey, task, url, `Pull request ${pr ?? ""}`.trim()).catch((error: unknown) => {

@@ -755,6 +755,22 @@ describe("dispatcher: a handover that fails halfway", { timeout: 30_000 }, () =>
     expect(output).toContain("no pude guardar el fallo de la corrida");
     expectHandedOver(status);
     expect(merged()).toBe(false);
+    expect(kaneo.comments[0]!.includes("`gh` falló")).toBe(ghFails);
+  });
+
+  it("keeps an agent-task that a human put back while only the human label was pending", async () => {
+    kaneo.tasks[0]!.status = "to-do";
+    kaneo.failWrite = "POST /label";
+    await dispatch();
+    kaneo.tasks[0]!.labels.push("agent-task");
+    kaneo.writes = [];
+
+    const { code, output } = await dispatch();
+
+    expect(code, output).toBe(0);
+    // The handover only adds its label: the task is then free, and an agent takes it as asked.
+    expect(kaneo.writes[0]).toBe("POST /label");
+    expect(prompts(), output).toHaveLength(2);
   });
 
   it("when the handover cannot be recorded: escalates anyway, with no merge", async () => {
