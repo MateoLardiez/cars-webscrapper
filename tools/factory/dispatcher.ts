@@ -20,6 +20,11 @@
  * (launching the agent), outcomes.ts (merge, escalate, requeue), recovery.ts (step 0).
  * This file keeps the arguments, the shutdown handling, the poll and the loop.
  *
+ * Shutdown: the first Ctrl+C (or SIGTERM) takes no new task and lets the running work finish. The
+ * second one (at least 1 second later) sends SIGTERM to every child group, waits 2 seconds, sends
+ * SIGKILL and exits with 130.
+ * The tasks cut this way stay in `in-progress` with their run file, for step 0 of the next run.
+ *
  * Usage:
  *   npx tsx tools/factory/dispatcher.ts                 # run once and exit
  *   npx tsx tools/factory/dispatcher.ts --interval 90   # run every 90 seconds
@@ -67,7 +72,7 @@ import {
   isAgentTask,
   type Task,
 } from "./lib/select.ts";
-import { childGroups, killGroup, setChildEnv } from "./lib/shell.ts";
+import { childGroups, killGroupsBeforeExit, setChildEnv } from "./lib/shell.ts";
 import { CRYSK, PLAYWRIGHT_MCP } from "./lib/versions.ts";
 
 const ENV_FILE = join(homedir(), ".config", "factory", "kaneo.env");
@@ -79,6 +84,9 @@ const USAGE_LIMIT_PAUSE_MS = 15 * 60 * 1000;
 // ---------- graceful shutdown ----------
 
 let stopping = false;
+let stoppingSince = 0;
+/** Under `npx tsx`, npm and tsx forward a Ctrl+C the terminal already sent: repeats this close are the same one. */
+const REPEAT_SIGNAL_MS = 1000;
 let wakeUp: (() => void) | null = null;
 let wakeRequested = false;
 
@@ -117,15 +125,17 @@ function requestWake(): void {
 function onStopSignal(): void {
   if (!stopping) {
     stopping = true;
+    stoppingSince = Date.now();
     const running = inFlight.size > 0 ? `espero a ${inFlight.size} task(s) en curso` : "no hay nada en curso";
     console.log("");
-    log(null, "wait", `cerrando: no tomo tasks nuevas, ${running}. Ctrl+C otra vez corta ya.`);
+    log(null, "wait", `cerrando: no tomo tasks nuevas, ${running}. Otro Ctrl+C, pasado 1 s, corta ya.`);
     requestWake();
     return;
   }
+  if (Date.now() - stoppingSince < REPEAT_SIGNAL_MS) return;
   console.log("");
   log(null, "fail", `corte inmediato: las tasks en curso quedan en ${IN_PROGRESS_STATUS}, la próxima corrida las recupera.`);
-  for (const pid of childGroups) killGroup(pid);
+  killGroupsBeforeExit(childGroups);
   process.exit(130);
 }
 
@@ -422,7 +432,7 @@ async function main(): Promise<void> {
 
   console.log(
     `Polling cada ${intervalSeconds}s, hasta ${maxAgents} agente(s) a la vez con ${model} ` +
-      "(Ctrl+C: termina lo que está en curso y cierra; dos veces: corta ya)",
+      "(Ctrl+C: termina lo que está en curso y cierra; otra vez, pasado 1 s: corta ya)",
   );
   while (!stopping) {
     try {
