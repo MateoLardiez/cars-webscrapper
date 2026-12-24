@@ -94,12 +94,13 @@ def _brand(car: dict[str, Any]) -> str | None:
 
 # Kavak shows two prices: the cash one ("Precio contado") and a lower one that
 # needs financing part of it. The cash one is what is saved, and what Kavak's own
-# price filter uses. The JSON-LD `offers.price` and the big amount of a card are
-# the financed one.
+# price filter uses. The JSON-LD `offers.price` is the financed one, and the big
+# amount of a card can be too.
 _DETAIL_CASH_PRICE_SELECTOR = (
     '[class*="up-front-payment_upFrontPayment__amount__"] [class*="amount_uki-amount__large__price__"]'
 )
-# A card has the cash price apart only when the financed one differs from it
+# Some cards have the cash price apart. A card with a single amount may be showing
+# either price, and its HTML does not tell which
 _CARD_CASH_PRICE_SELECTOR = '[class*="card-product_cardProduct__price__"]'
 _CARD_AMOUNT_SELECTOR = '[class*="amount_uki-amount__large__price"]'
 
