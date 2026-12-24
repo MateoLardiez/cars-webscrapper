@@ -23,66 +23,32 @@ The first build downloads Chromium and its system libraries. That layer is rebui
 
 ## Production
 
-The site runs on an AWS Lightsail Ubuntu server. `docker-compose.prod.yml` adds Caddy, which serves HTTPS in front of nginx and gets and renews the certificate on its own.
+AWS Lightsail (Ubuntu). `docker-compose.prod.yml` adds Caddy for HTTPS.
 
-### New server
+**New server**
 
-1. Give the instance a static IP, point the domain's DNS `A` record to it, and open ports 80 and 443 in the Lightsail firewall.
-2. [Install Docker Engine with the Compose plugin](https://docs.docker.com/engine/install/ubuntu/), then let `ubuntu` run it without `sudo` (`sudo usermod -aG docker ubuntu`, and log in again).
-3. Clone the repo into `~/cars-webscrapper`.
-4. Create `.env` in that folder (it is not committed):
+1. Static IP, DNS `A` record to it, ports 80 and 443 open.
+2. [Install Docker](https://docs.docker.com/engine/install/ubuntu/), add `ubuntu` to the `docker` group and clone the repo into `~/cars-webscrapper`.
+3. Create `.env` with `DOMAIN=<domain>` and `COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml`, and `secrets/.htpasswd` as in [Running with Docker](#running-with-docker).
+4. For deploys from GitHub, authorize a deploy key on the server and set `DEPLOY_HOST`, `DEPLOY_SSH_KEY` and `DEPLOY_KNOWN_HOSTS` (`ssh-keyscan <host>`) in the `production` environment.
 
-   ```bash
-   DOMAIN=cars.example.com
-   # So that commands typed on the server (logs, ps) include the production file
-   COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml
-   ```
-
-5. Create the site's user and password, `secrets/.htpasswd`, as in [Running with Docker](#running-with-docker). Running that command again changes the password, with no restart needed.
-6. Start it with a [manual deploy](#manual-deploy), then check it: `curl -I https://<domain>` must answer `401`.
-
-### Deploying from GitHub
-
-`gh workflow run deploy.yml` connects to the server over SSH, pulls `main` and rebuilds. Add the public half of a deploy key to the server's `~/.ssh/authorized_keys`, and set these secrets in the `production` environment of the GitHub repository:
-
-| Secret | Value |
-| --- | --- |
-| `DEPLOY_HOST` | The server's static IP or host name |
-| `DEPLOY_SSH_KEY` | The private half of the deploy key |
-| `DEPLOY_KNOWN_HOSTS` | Output of `ssh-keyscan <DEPLOY_HOST>`, after checking the fingerprint against the server's |
-
-### Manual deploy
-
-On the server:
+**Deploy:** `gh workflow run deploy.yml`, or on the server:
 
 ```bash
-cd ~/cars-webscrapper
 git pull --ff-only origin main
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build --wait
+docker compose up -d --build --wait
 ```
 
-### Back to a previous version
-
-Going back to older code **does not undo database migrations**: the backend only applies them forward. If the versions in between added one (`apps/backend/prisma/migrations`), the older code may not work with the database.
-
-Save a copy of the database first:
+**Previous version:** database migrations are not undone, so back up first.
 
 ```bash
-cd ~/cars-webscrapper
 docker compose stop backend
 docker compose cp backend:/app/apps/backend/data ~/backup-$(date +%F-%H%M)
-docker compose start backend
-```
-
-Then check out the commit that worked and rebuild:
-
-```bash
-git log --oneline
 git checkout <commit>
 docker compose up -d --build --wait
 ```
 
-If the older code fails with the newer database, restore a copy (searches saved after it are lost):
+If the old code fails with the database, restore the backup (later searches are lost):
 
 ```bash
 docker compose stop backend
@@ -91,7 +57,7 @@ docker compose run --rm --no-deps --user root -v ~/backup-<date>:/backup:ro back
 docker compose up -d --wait
 ```
 
-The next deploy brings `main` back, so revert the bad change there before deploying again. To leave the old version by hand, run `git switch main` and deploy.
+The next deploy brings `main` back, so revert the bad change there first.
 
 ## Running locally
 
