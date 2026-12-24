@@ -95,19 +95,19 @@ async function applyClose(apiKey: string, repoRoot: string, task: Task, close: P
     if (applied.includes(name)) continue;
     try {
       await writes[name]();
-      applied.push(name);
     } catch (error) {
       errors.push(error);
+      continue;
     }
-  }
-  if (errors.length > 0) {
+    applied.push(name);
+    // Saved after each write and not at the end: the dispatcher may stop before the loop does.
     try {
       savePendingClose(runsDirOf(repoRoot), { ...close, applied });
     } catch (error) {
       logError(task, "no pude guardar el avance del cierre pendiente", error);
     }
-    throw errors[0];
   }
+  if (errors.length > 0) throw errors[0];
   dropPendingClose(runsDirOf(repoRoot), task);
 
   if (kind === "return") {

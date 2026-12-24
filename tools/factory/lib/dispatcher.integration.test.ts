@@ -112,6 +112,8 @@ interface Kaneo {
   failWrite?: string | undefined;
   /** The failed write is applied anyway, like a response that got lost. */
   failAfterApply?: boolean;
+  /** The write with this "METHOD /path" never gets an answer. */
+  hangWrite?: string;
 }
 
 function fakeKaneo(kaneo: Kaneo): Server {
@@ -129,6 +131,7 @@ function fakeKaneo(kaneo: Kaneo): Server {
 
       if (request.method !== "GET") {
         kaneo.writes.push(`${request.method} ${path}${body.status ? ` ${body.status}` : ""}`);
+        if (kaneo.hangWrite === `${request.method} ${path}`) return;
         const fails = !request.headers["x-agent"] && kaneo.failWrite === `${request.method} ${path}`;
         if (fails) {
           kaneo.failWrite = undefined;
@@ -771,6 +774,19 @@ describe("dispatcher: a handover that fails halfway", { timeout: 30_000 }, () =>
     // The handover only adds its label: the task is then free, and an agent takes it as asked.
     expect(kaneo.writes[0]).toBe("POST /label");
     expect(prompts(), output).toHaveLength(2);
+  });
+
+  it("keeps the progress of a handover when the dispatcher is killed in the middle of it", async () => {
+    kaneo.tasks[0]!.status = "to-do";
+    kaneo.hangWrite = "POST /label";
+    const first = startDispatcher();
+    await waitFor(() => kaneo.writes.includes("POST /label"));
+    first.child.kill("SIGKILL");
+    await first.done;
+
+    const record = JSON.parse(readFileSync(closeFilePath(), "utf8")) as { applied: string[] };
+
+    expect(record.applied).toEqual(["comment", "status", "agentLabel"]);
   });
 
   it("when the handover cannot be recorded: escalates anyway, with no merge", async () => {
