@@ -5,6 +5,7 @@ import { fetchRunPrs } from "./github.ts";
 import { comment, fetchPrLinks, linkPullRequest, removeHumanLabel, setStatus } from "./kaneo.ts";
 import { log, logChanged, logError } from "./output.ts";
 import { closeDone, escalate, returnToReady } from "./outcomes.ts";
+import { readPendingClose } from "./pendingClose.ts";
 import { newestPrUrl, prNumberFromUrl, runPrUrl, type PrSummary } from "./review.ts";
 import type { RunningAgent } from "../ui/src/lib/runningAgent.ts";
 import { isAgentRunning, readRun, runFile } from "./runs.ts";
@@ -52,7 +53,7 @@ async function failedRun(
   } else if (found) {
     await escalate(apiKey, repoRoot, task, pr, failure);
   } else {
-    await returnToReady(apiKey, task, failure);
+    await returnToReady(apiKey, repoRoot, task, failure);
   }
   rmSync(runFile(runsDir, task.number), { force: true });
   return handed;
@@ -80,6 +81,8 @@ async function finishFailedRun(
  */
 async function recoverTask(apiKey: string, repoRoot: string, task: Task, dryRun: boolean): Promise<Task> {
   const runsDir = runsDirOf(repoRoot);
+  // Its close is already decided: completePendingCloses finishes it.
+  if (readPendingClose(runsDir, task)) return task;
   const stuck = isAgentTask(task) && task.status === IN_PROGRESS_STATUS;
   const agent = readRun(runsDir, task.number);
   if (agent?.taskId !== task.id) {

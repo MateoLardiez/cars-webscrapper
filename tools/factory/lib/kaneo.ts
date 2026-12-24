@@ -215,6 +215,16 @@ export async function comment(apiKey: string, task: Task, content: string): Prom
   await send(apiKey, "POST", `/comment/${task.id}`, { content });
 }
 
+/** Whether the task already has a comment with this text, written at `sinceMs` or later. */
+export async function hasComment(apiKey: string, task: Task, content: string, sinceMs: number): Promise<boolean> {
+  const body = await getJson(apiKey, `/comment/${task.id}`);
+  if (!Array.isArray(body)) throw new Error(`Unexpected response for the comments of task ${task.id}`);
+  return body.some(
+    (raw: unknown) =>
+      isRecord(raw) && raw.content === content && typeof raw.createdAt === "string" && Date.parse(raw.createdAt) >= sinceMs,
+  );
+}
+
 export async function setStatus(apiKey: string, task: Task, status: string): Promise<void> {
   await send(apiKey, "PUT", `/task/status/${task.id}`, { status });
 }

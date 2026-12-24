@@ -75,7 +75,9 @@ fs.appendFileSync(process.env.FAKE_PROMPTS, JSON.stringify(prompt) + "\\n");
     fs.rmSync("tools/factory/runs/CW-17.json");
     return console.log(JSON.stringify({ is_error: false, num_turns: 1, result: "PR_URL: none" }));
   }
-  await fetch(process.env.KANEO_URL + "/api/task/status/" + taskId, { method: "PUT", body: JSON.stringify({ status: "in-progress" }) });
+  // The header keeps the fake Kaneo from spending a test's failure on the agent's own write.
+  await fetch(process.env.KANEO_URL + "/api/task/status/" + taskId, { method: "PUT", headers: { "x-agent": "1" }, body: JSON.stringify({ status: "in-progress" }) });
+  if (state.agentLocksRunFile) fs.chmodSync("tools/factory/runs/CW-17.json", 0o444);
   state = JSON.parse(fs.readFileSync(process.env.FAKE_STATE, "utf8"));
   if (state.agentHangs) return setTimeout(() => {}, 60000);
   // Like an agent and an MCP server that do not end on SIGTERM. The file says both are ready for it.
@@ -115,6 +117,10 @@ interface Kaneo {
   relatedPageSize?: number;
   /** Fails the next write with this "METHOD /path", once, e.g. "DELETE /label/task-17-agent-task/task". */
   failWrite?: string | undefined;
+  /** The failed write is applied anyway, like a response that got lost. */
+  failAfterApply?: boolean;
+  /** The write with this "METHOD /path" never gets an answer. */
+  hangWrite?: string;
 }
 
 function fakeKaneo(kaneo: Kaneo): Server {
@@ -132,11 +138,14 @@ function fakeKaneo(kaneo: Kaneo): Server {
 
       if (request.method !== "GET") {
         kaneo.writes.push(`${request.method} ${path}${body.status ? ` ${body.status}` : ""}`);
-        if (kaneo.failWrite === `${request.method} ${path}`) {
+        if (kaneo.hangWrite === `${request.method} ${path}`) return;
+        const fails = !request.headers["x-agent"] && kaneo.failWrite === `${request.method} ${path}`;
+        if (fails) {
           kaneo.failWrite = undefined;
           response.statusCode = 500;
-          return response.end("boom");
+          if (!kaneo.failAfterApply) return response.end("boom");
         }
+        if (path === "/label") kaneo.tasks.find((task) => task.id === body.taskId)!.labels.push(body.name!);
         if (path.startsWith("/task/status/")) kaneo.tasks.find((task) => task.id === id)!.status = body.status!;
         if (path.startsWith("/comment/")) kaneo.comments.push(body.content!);
         if (path.startsWith("/external-link/")) {
@@ -167,6 +176,9 @@ function fakeKaneo(kaneo: Kaneo): Server {
       }
       if (path.startsWith("/task-relation/")) return reply([]);
       if (path.startsWith("/external-link/")) return reply(kaneo.links[id] ?? []);
+      if (path.startsWith("/comment/")) {
+        return reply(kaneo.comments.map((content) => ({ content, createdAt: new Date().toISOString() })));
+      }
       if (path.startsWith("/project/")) return reply({ workspaceId: "workspace" });
       return reply(kaneo.tasks.find((task) => task.id === id) ?? {});
     });
@@ -188,6 +200,8 @@ interface FakeState {
   /** The agent's run ends on Claude's usage limit. */
   agentHitsLimit?: boolean;
   agentLeavesNoRunFile?: boolean;
+  /** The run file becomes read-only, so the run's failure cannot be written to it. */
+  agentLocksRunFile?: boolean;
   cryskHangs?: boolean;
   cryskFixed?: boolean;
   /** Conclusion of the CI check, or RUNNING or NONE. Unset: SUCCESS. */
@@ -699,6 +713,159 @@ describe("dispatcher: a failed run whose close waits for GitHub", { timeout: 30_
     expect(JSON.parse(readFileSync(stateFile(), "utf8")).prs[0].state).toBe("OPEN");
     expect(prompts()).toHaveLength(1);
     expect(existsSync(runFilePath())).toBe(false);
+  });
+});
+
+describe("dispatcher: a handover that fails halfway", { timeout: 30_000 }, () => {
+  const closeFilePath = (): string => join(runsDir(), "closes", "CW-17.json");
+  const merged = (): boolean =>
+    (JSON.parse(readFileSync(stateFile(), "utf8")) as FakeState).prs.some((pr) => pr.state === "MERGED");
+  const WRITES = [
+    "POST /comment/task-17",
+    "PUT /task/status/task-17",
+    "DELETE /label/task-17-agent-task/task",
+    "POST /label",
+  ];
+
+  function expectHandedOver(status: string): void {
+    expect(kaneo.tasks[0]!.status).toBe(status);
+    expect(kaneo.tasks[0]!.labels).toEqual(["human-revision"]);
+    expect(kaneo.comments).toHaveLength(1);
+    expect(existsSync(closeFilePath())).toBe(false);
+  }
+
+  /** The first dispatch hits the failure; the second one must finish the handover. */
+  async function failThenRetry(write: string): Promise<string> {
+    kaneo.failWrite = write;
+    const first = await dispatch();
+    expect(kaneo.failWrite, first.output).toBeUndefined();
+    expect(existsSync(closeFilePath()), first.output).toBe(true);
+
+    const { code, output } = await dispatch();
+    expect(code, output).toBe(0);
+    return output;
+  }
+
+  it.each(WRITES)("back to to-do, failing %s: the next poll finishes it, with no other agent", async (write) => {
+    kaneo.tasks[0]!.status = "to-do";
+
+    await failThenRetry(write);
+
+    expectHandedOver("to-do");
+    expect(prompts()).toHaveLength(1);
+    expect(existsSync(runFilePath())).toBe(false);
+  });
+
+  it.each(WRITES)("escalating after a run, failing %s: the next poll finishes it, with no merge", async (write) => {
+    kaneo.tasks[0]!.status = "to-do";
+    setState({ prs: [openPr], agentKilled: true });
+
+    await failThenRetry(write);
+
+    expectHandedOver("in-review");
+    expect(merged()).toBe(false);
+    expect(prompts()).toHaveLength(1);
+    expect(existsSync(runFilePath())).toBe(false);
+  });
+
+  it.each(WRITES)("escalating a PR in review, failing %s: the next poll finishes it, with no merge", async (write) => {
+    kaneo.tasks[0]!.status = "in-review";
+    kaneo.links["task-17"] = [linkTo(PR_URL)];
+    // No CI checks: the dispatcher escalates instead of merging. The next poll would find them passed.
+    setState({ prs: [openPr], cryskFixed: true, ci: "NONE" });
+    kaneo.failWrite = write;
+    await dispatch();
+    expect(existsSync(closeFilePath())).toBe(true);
+    setState({ prs: [openPr], cryskFixed: true });
+
+    const { code, output } = await dispatch();
+
+    expect(code, output).toBe(0);
+    expectHandedOver("in-review");
+    expect(merged()).toBe(false);
+    expect(prompts()).toEqual([]);
+  });
+
+  it("does not post the comment again when only its response got lost", async () => {
+    kaneo.tasks[0]!.status = "to-do";
+    kaneo.failAfterApply = true;
+
+    await failThenRetry("POST /comment/task-17");
+
+    expectHandedOver("to-do");
+  });
+
+  it("only reports a pending handover with --dry-run", async () => {
+    kaneo.tasks[0]!.status = "to-do";
+    kaneo.failWrite = "POST /label";
+    await dispatch();
+    kaneo.writes = [];
+
+    const { output } = await dispatch("--dry-run");
+
+    expect(output).toContain("completaría su cierre pendiente");
+    expect(kaneo.writes).toEqual([]);
+    expect(existsSync(closeFilePath())).toBe(true);
+  });
+
+  it.each([
+    ["with its PR reachable", false, "in-review"],
+    ["with GitHub down", true, "to-do"],
+  ])("when the run's failure cannot be written, %s: hands it to a human at once, with no merge", async (_, ghFails, status) => {
+    kaneo.tasks[0]!.status = "to-do";
+    setState({ prs: [openPr], agentKilled: true, agentLocksRunFile: true, ghFails });
+
+    const { code, output } = await dispatch();
+
+    expect(code, output).toBe(0);
+    expect(output).toContain("no pude guardar el fallo de la corrida");
+    expectHandedOver(status);
+    expect(merged()).toBe(false);
+    expect(kaneo.comments[0]!.includes("`gh` falló")).toBe(ghFails);
+  });
+
+  it("keeps an agent-task that a human put back while only the human label was pending", async () => {
+    kaneo.tasks[0]!.status = "to-do";
+    kaneo.failWrite = "POST /label";
+    await dispatch();
+    kaneo.tasks[0]!.labels.push("agent-task");
+    kaneo.writes = [];
+
+    const { code, output } = await dispatch();
+
+    expect(code, output).toBe(0);
+    // The handover only adds its label: the task is then free, and an agent takes it as asked.
+    expect(kaneo.writes[0]).toBe("POST /label");
+    expect(prompts(), output).toHaveLength(2);
+  });
+
+  it("keeps the progress of a handover when the dispatcher is killed in the middle of it", async () => {
+    kaneo.tasks[0]!.status = "to-do";
+    kaneo.hangWrite = "POST /label";
+    const first = startDispatcher();
+    await waitFor(() => kaneo.writes.includes("POST /label"));
+    first.child.kill("SIGKILL");
+    await first.done;
+
+    const record = JSON.parse(readFileSync(closeFilePath(), "utf8")) as { applied: string[] };
+
+    expect(record.applied).toEqual(["comment", "status", "agentLabel"]);
+  });
+
+  it("when the handover cannot be recorded: escalates anyway, with no merge", async () => {
+    kaneo.tasks[0]!.status = "in-review";
+    kaneo.links["task-17"] = [linkTo(PR_URL)];
+    setState({ prs: [openPr], cryskFixed: true, ci: "NONE" });
+    // A file where the folder goes: nothing can be written inside.
+    writeFileSync(join(runsDir(), "closes"), "");
+
+    const { code, output } = await dispatch();
+
+    expect(code, output).toBe(0);
+    expect(output).toContain("no pude guardar el cierre pendiente");
+    expect(kaneo.tasks[0]!.status).toBe("in-review");
+    expect(kaneo.tasks[0]!.labels).toEqual(["human-revision"]);
+    expect(merged()).toBe(false);
   });
 });
 
