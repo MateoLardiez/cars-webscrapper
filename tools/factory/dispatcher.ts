@@ -128,7 +128,7 @@ function onStopSignal(): void {
     stoppingSince = Date.now();
     const running = inFlight.size > 0 ? `espero a ${inFlight.size} task(s) en curso` : "no hay nada en curso";
     console.log("");
-    log(null, "wait", `cerrando: no tomo tasks nuevas, ${running}. Ctrl+C otra vez corta ya.`);
+    log(null, "wait", `cerrando: no tomo tasks nuevas, ${running}. Otro Ctrl+C, pasado 1 s, corta ya.`);
     requestWake();
     return;
   }
@@ -432,7 +432,7 @@ async function main(): Promise<void> {
 
   console.log(
     `Polling cada ${intervalSeconds}s, hasta ${maxAgents} agente(s) a la vez con ${model} ` +
-      "(Ctrl+C: termina lo que está en curso y cierra; dos veces: corta ya)",
+      "(Ctrl+C: termina lo que está en curso y cierra; otra vez, pasado 1 s: corta ya)",
   );
   while (!stopping) {
     try {
