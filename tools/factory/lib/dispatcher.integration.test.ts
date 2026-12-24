@@ -3,7 +3,7 @@
  * `gh`, `claude`, `npx` (crysk) and `notify-send` on the PATH. Nothing outside the temp folder changes.
  */
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -256,10 +256,18 @@ afterEach(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
-/** `asInTerminal`: through the tsx CLI and in its own process group, so a signal to the group is a Ctrl+C. */
+/**
+ * `asInTerminal`: like `npx tsx dispatcher.ts` typed in a shell, in its own process group, so a signal
+ * to the group is a Ctrl+C. npm and the tsx CLI both forward the signals they get.
+ */
 function startDispatcher(args: string[] = [], { asInTerminal = false } = {}) {
-  const loader = asInTerminal ? [TSX_CLI] : ["--import", TSX];
-  const child = spawn(process.execPath, [...loader, DISPATCHER, ...args], {
+  if (asInTerminal) {
+    mkdirSync(join(repo, "node_modules", ".bin"), { recursive: true });
+    symlinkSync(TSX_CLI, join(repo, "node_modules", ".bin", "tsx"));
+  }
+  // `npm exec` is what npx runs; `npx` itself is faked on this PATH.
+  const [command, loader] = asInTerminal ? ["npm", ["exec", "--offline", "--", "tsx"]] : [process.execPath, ["--import", TSX]];
+  const child = spawn(command, [...loader, DISPATCHER, ...args], {
     cwd: repo,
     detached: asInTerminal,
     env: {
@@ -269,6 +277,8 @@ function startDispatcher(args: string[] = [], { asInTerminal = false } = {}) {
       FAKE_STATE: stateFile(),
       FAKE_PROMPTS: join(root, "prompts"),
       FACTORY_CHECKS_TIMEOUT_MS: "200",
+      // bash runs a single command in place of itself, so npm signals the tsx CLI directly (the worst case).
+      npm_config_script_shell: "/bin/bash",
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -499,17 +509,21 @@ describe("dispatcher: a second Ctrl+C", { timeout: 30_000 }, () => {
     kaneo.tasks[0]!.status = "to-do";
     setState({ prs: [], agentIgnoresSigterm: true });
     const { child, output } = startDispatcher([], { asInTerminal: true });
-    // Not "close": a surviving agent would keep the inherited stderr open.
-    const exited = new Promise<number | null>((resolve) => child.once("exit", resolve));
     await waitFor(() => existsSync(`${stateFile()}.ready`) && existsSync(runFilePath()));
     const { pid } = JSON.parse(readFileSync(runFilePath(), "utf8")) as { pid: number };
     try {
       process.kill(-child.pid!, "SIGINT");
       await waitFor(() => output().includes("cerrando"));
+      // The first Ctrl+C alone cuts nothing, however many times it gets forwarded.
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      expect(output()).not.toContain("corte inmediato");
       process.kill(-child.pid!, "SIGINT");
 
-      expect(await exited, output()).toBe(130);
-      await waitFor(() => !groupAlive(pid));
+      // npm may end before the dispatcher does: wait for the whole foreground group.
+      await waitFor(() => !groupAlive(child.pid!));
+      await waitFor(() => !groupAlive(pid)).catch(() => {
+        throw new Error(`the agent survived:\n${output()}`);
+      });
       expect(kaneo.tasks[0]!.status).toBe("in-progress");
       expect(kaneo.tasks[0]!.labels).toContain("agent-task");
       expect(kaneo.comments).toEqual([]);

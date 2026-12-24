@@ -44,14 +44,27 @@ export function killGroup(pid: number, graceMs: number = KILL_GRACE_MS): void {
 /** Time the groups get between SIGTERM and SIGKILL when the dispatcher is about to exit. */
 export const EXIT_GRACE_MS = 2 * 1000;
 
+/** `node -e` script of the backup killer. Arguments: the delay in ms, then the group ids. */
+const KILL_LATER = `
+const [delay, ...pids] = process.argv.slice(1);
+setTimeout(() => {
+  for (const pid of pids) try { process.kill(-pid, "SIGKILL"); } catch {}
+}, Number(delay));
+`;
+
 /**
  * `killGroup` for every group right before `process.exit`, which drops pending timers. The wait blocks
  * the event loop on purpose: no callback runs, so the dispatcher never sees its agents end and does
  * not close their tasks as failed.
+ *
+ * A blocked process cannot acknowledge a signal to the `tsx` CLI, which then SIGKILLs it: another
+ * Ctrl+C, or npm forwarding the same one, does that. So a detached process also sends the SIGKILL.
  */
 export function killGroupsBeforeExit(pids: ReadonlySet<number>): void {
   if (pids.size === 0) return;
   for (const pid of pids) signalGroup(pid, "SIGTERM");
+  const args = ["-e", KILL_LATER, String(EXIT_GRACE_MS), ...[...pids].map(String)];
+  spawn(process.execPath, args, { detached: true, stdio: "ignore", env: {} }).unref();
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, EXIT_GRACE_MS);
   for (const pid of pids) signalGroup(pid, "SIGKILL");
 }

@@ -21,7 +21,8 @@
  * This file keeps the arguments, the shutdown handling, the poll and the loop.
  *
  * Shutdown: the first Ctrl+C (or SIGTERM) takes no new task and lets the running work finish. The
- * second one sends SIGTERM to every child group, waits 2 seconds, sends SIGKILL and exits with 130.
+ * second one (at least 1 second later) sends SIGTERM to every child group, waits 2 seconds, sends
+ * SIGKILL and exits with 130.
  * The tasks cut this way stay in `in-progress` with their run file, for step 0 of the next run.
  *
  * Usage:
@@ -83,6 +84,9 @@ const USAGE_LIMIT_PAUSE_MS = 15 * 60 * 1000;
 // ---------- graceful shutdown ----------
 
 let stopping = false;
+let stoppingSince = 0;
+/** Under `npx tsx`, npm and tsx forward a Ctrl+C the terminal already sent: repeats this close are the same one. */
+const REPEAT_SIGNAL_MS = 1000;
 let wakeUp: (() => void) | null = null;
 let wakeRequested = false;
 
@@ -121,12 +125,14 @@ function requestWake(): void {
 function onStopSignal(): void {
   if (!stopping) {
     stopping = true;
+    stoppingSince = Date.now();
     const running = inFlight.size > 0 ? `espero a ${inFlight.size} task(s) en curso` : "no hay nada en curso";
     console.log("");
     log(null, "wait", `cerrando: no tomo tasks nuevas, ${running}. Ctrl+C otra vez corta ya.`);
     requestWake();
     return;
   }
+  if (Date.now() - stoppingSince < REPEAT_SIGNAL_MS) return;
   console.log("");
   log(null, "fail", `corte inmediato: las tasks en curso quedan en ${IN_PROGRESS_STATUS}, la próxima corrida las recupera.`);
   killGroupsBeforeExit(childGroups);
